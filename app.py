@@ -6,12 +6,13 @@ import flask
 import requests
 import json
 from dotenv import load_dotenv
-from flask import Flask, request, Response, stream_with_context
+from flask import Flask, request, Response, stream_with_context, abort
 from pyfetchtv.api.const.remote_keys import RemoteKey
 from pyfetchtv.api.fetchtv import FetchTV
 from pyfetchtv.api.fetchtv_box_interface import RecordProgramParameters, RecordSeriesParameters
 
 MAX_FILENAME = 255
+BASE_DIR = 'www'
 
 app = Flask(__name__)
 app.debug = False
@@ -140,10 +141,15 @@ def find_program():
 
 @app.route('/<path:filename>')
 def serve_static(filename):
-    # Validate filename to prevent path traversal
-    if '..' in filename or filename.startswith('/'):
-        abort(403)  # Forbidden    
-    return flask.send_from_directory("./", filename)
+    filepath = os.path.join(BASE_DIR, filename)
+    
+    if not filepath.startswith(BASE_DIR):
+        abort(403)
+
+    if not os.path.isfile(filepath):
+        abort(404)
+
+    return flask.send_from_directory("./www", filename)
 
 
 @app.route("/send_remote_key")
