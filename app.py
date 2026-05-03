@@ -140,6 +140,9 @@ def find_program():
 
 @app.route('/<path:filename>')
 def serve_static(filename):
+    # Validate filename to prevent path traversal
+    if '..' in filename or filename.startswith('/'):
+        abort(403)  # Forbidden    
     return flask.send_from_directory("./", filename)
 
 
