@@ -1,5 +1,6 @@
-FetchTV Web UI
-Python 3.15 • Waitress • Flask
+# FetchTV Web UI
+
+Python 3.15 • Waitress • Flask • pyfetchtv 0.5.0
 
 ## Description
 Connects to the FetchTV ecosystem allowing:
@@ -10,13 +11,43 @@ Connects to the FetchTV ecosystem allowing:
 
 ## Running the web client
 
-Create a private, untracked `.env` in this directory with `ACTIVATION_CODE` and
-`PIN` on separate lines in KEY=value format. Keep leading zeroes. Only expose
-the app to trusted users because its routes control the box.
+Run these commands from the repository root. Create a private file named
+`.env` alongside [docker-compose.yaml](docker-compose.yaml). Replace the
+example values with your Fetch activation code and PIN, keeping any leading
+zeroes. Keep this file out of version control.
 
-For Docker Compose, run `docker compose up -d --build`. To rebuild and restart the service, run `./restart.sh`.
+```dotenv
+ACTIVATION_CODE=your_activation_code
+PIN=your_pin
+```
 
-For standalone Docker, run
+### Docker Compose
+
+With Docker and Compose installed, build the image and start the service.
+
+```sh
+docker compose up -d --build
+docker compose ps
+```
+
+Open [FetchTV Web](http://127.0.0.1:5002/index.html) on the Docker host.
+Compose maps port 5002 on the host to port 5001 in the container and binds
+only to the host’s loopback address. To use a browser on another computer,
+run this SSH tunnel there, replacing `user@docker-host` with your SSH login.
+Keep the tunnel open and use the same link.
+
+```sh
+ssh -N -L 5002:127.0.0.1:5002 user@docker-host
+```
+
+Only allow trusted users to reach the app because its routes control the box.
+
+- View logs with `docker compose logs --tail=100 fetchtvweb`.
+- After editing `.env`, run `docker compose up -d --force-recreate fetchtvweb`.
+- After updating the code, run [`./restart.sh`](restart.sh) to rebuild the image, take the Compose project down and start it again.
+- Stop and remove the container with `docker compose down`.
+
+### Standalone Docker
 
 ```sh
 docker build -t fetchtvweb .
@@ -25,8 +56,11 @@ docker run --rm --env-file .env -p 127.0.0.1:5002:5001 fetchtvweb
 
 Open http://localhost:5002/index.html.
 
-For a Python virtual environment, run `python -m pip install -r requirements.txt`
-from this directory, then `python app.py`. The service listens on port 5001.
+### Python virtual environment
+
+In an activated Python 3.15 virtual environment, run `python -m pip install -r requirements.txt`
+and then `python app.py`. Waitress listens on all interfaces on port 5001.
+Restrict network access to trusted users and open http://127.0.0.1:5001/index.html locally.
 Run `python -m unittest test_app` for offline tests.
 
 ## Authentication and health
