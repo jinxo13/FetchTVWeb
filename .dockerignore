@@ -1,0 +1,6 @@
+*
+!requirements.txt
+!vendor/
+!app.py
+!www/
+**/.env*

@@ -1,0 +1,23 @@
+services:
+  fetchtvweb:
+    build: .
+    image: fetchtvweb:latest
+    user: "1000:1000"
+    container_name: fetchtvweb
+    restart: always
+    env_file:
+      - .env
+    ports:
+      - "127.0.0.1:5002:5001"
+
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M

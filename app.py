@@ -1,4 +1,6 @@
 import logging
+import signal
+from waitress import serve
 import os
 from datetime import datetime
 
@@ -15,7 +17,23 @@ MAX_FILENAME = 255
 BASE_DIR = 'www'
 
 app = Flask(__name__)
-app.debug = False
+fetchtv: FetchTV | None = None
+startup_error = "NOT_STARTED"
+
+
+@app.get("/health")
+def health():
+    if fetchtv and fetchtv.is_connected:
+        return {"status": "authenticated"}
+    return {"status": "unavailable", "error": startup_error}, 503
+
+
+@app.before_request
+def require_login():
+    if request.endpoint not in (None, "health", "serve_static", "static"):
+        if not fetchtv or not fetchtv.is_connected:
+            return health()
+
 
 logging.basicConfig(
     level=logging.INFO,
@@ -41,7 +59,7 @@ def __error_response(err: str, status_code: int):
     response = flask.jsonify({'error': err})
     response.headers.add('Access-Control-Allow-Origin', '*')
     response.status_code = status_code
-    logger.error('Bad request', Exception(err))
+    logger.warning('Bad request: %s', err)
     return response
 
 
@@ -59,17 +77,8 @@ def messages():
     return __valid_response(result)
 
 
-def is_not_connected():
-    if fetchtv.is_connected:
-        return False
-    return __error_response('login failed', 200)
-
-
 @app.route("/boxes")
 def boxes():
-    result = is_not_connected()
-    if result:
-        return result
     result = {}
     for v in fetchtv.get_boxes().values():
         result[v.terminal_id] = v.to_dict()
@@ -100,9 +109,6 @@ def epg():
 
 @app.route("/epg_regions")
 def epg_regions():
-    result = is_not_connected()
-    if result:
-        return result
     result = [region.to_dict() for region in fetchtv.epg_regions.values()]
     return __valid_response(result)
 
@@ -114,8 +120,6 @@ def current_program():
         return __error_response('box_id is a mandatory parameter', 400)
     response = flask.jsonify({})
     response.headers.add('Access-Control-Allow-Origin', '*')
-    if is_not_connected():
-        return response
     my_boxes = [box for box in fetchtv.get_boxes().values() if box.terminal_id == box_id]
     if len(my_boxes) == 0:
         return response
@@ -131,8 +135,6 @@ def find_program():
         return __error_response('name is a mandatory parameter', 400)
     response = flask.jsonify({})
     response.headers.add('Access-Control-Allow-Origin', '*')
-    if is_not_connected():
-        return response
     matches = fetchtv.find_program(program_name)
     for match in matches:
         match['program'] = match['program'].to_dict()
@@ -176,9 +178,7 @@ def send_remote_key():
 
 @app.route("/dvb_channels")
 def dvb_channels():
-    result = is_not_connected()
-    if result:
-        return result
+    result = {}
     for box in fetchtv.get_boxes().values():
         result = {k: v.to_dict() for k, v in box.dvb_channels.items()}
         break
@@ -315,12 +315,19 @@ def download():
         filename += f" - {recording.episode_title}"
     filename = create_valid_filename(filename)
 
-    req = requests.get(url, stream=True)
-    logger.info(req.headers['content-length'] + ', ' + req.headers['content-length'])
-    return Response(stream_with_context(req.iter_content(8192)), content_type=req.headers['content-type'], headers={
-        # 'content-length': str(int(req.headers['content-length']) + 1024)
-        'content-disposition': 'filename="' + filename + '"'
-    })
+    try:
+        req = requests.get(url, stream=True, timeout=(5, 60))
+    except requests.RequestException:
+        return __error_response("Recording unavailable", 502)
+    if not req.ok:
+        req.close()
+        return __error_response("Recording unavailable", 502)
+
+    response = Response(stream_with_context(req.iter_content(8192)),
+                        content_type=req.headers.get("content-type", "application/octet-stream"))
+    response.headers.set("Content-Disposition", "attachment", filename=filename.encode("ascii", "replace").decode())
+    response.call_on_close(req.close)
+    return response
 
 
 @app.route("/active_recordings")
@@ -359,12 +366,28 @@ def recordings():
     return __valid_response(result)
 
 
-if __name__ == "__main__":
-    dotenv_path = os.path.join(os.path.dirname(__file__), '.env')
-    load_dotenv(dotenv_path)
+def start_client(client):
+    global fetchtv, startup_error
+    fetchtv = client
+    code = os.getenv("ACTIVATION_CODE")
+    pin = os.getenv("PIN")
+    if not code or not pin:
+        startup_error = "MISSING_CONFIGURATION"
+    elif client.login(code, pin):
+        startup_error = "DISCONNECTED"
+        return
+    else:
+        startup_error = client.login_error or "LOGIN_FAILED"
+    logger.error("FetchTV unavailable (%s). Restart after resolving the issue.", startup_error)
 
-    with FetchTV(ping_sec=30) as fetchtv:
-        if not fetchtv.login(os.environ.get('ACTIVATION_CODE'), os.environ.get('PIN')):
-            logger.error('Login to FetchTV failed, check activation code and pin are correct.')
-        else:
-            app.run(host='0.0.0.0', port=5001)
+
+def shutdown(signum, frame):
+    raise SystemExit(0)
+
+
+if __name__ == "__main__":
+    load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
+    signal.signal(signal.SIGTERM, shutdown)
+    with FetchTV(ping_sec=30) as client:
+        start_client(client)
+        serve(app, host="0.0.0.0", port=5001)

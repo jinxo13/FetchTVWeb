@@ -48,12 +48,7 @@ function getDay(time_msec) {
 }
 
 function request(path, params) {
-    // Change all localhost calls to port 5001, rather than the current url, to support local development
-    let url = ''
-    if (window.location.href.includes('http://localhost')) {
-        url = "http://localhost:5001/"
-    }
-    return fetch(url + path + "?" + new URLSearchParams(params),
+    return fetch(path + "?" + new URLSearchParams(params),
     {
         "method": "GET",
         "headers": {}

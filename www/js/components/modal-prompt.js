@@ -32,7 +32,7 @@ function showModal(title, text, buttons, action) {
   state.prompt.text = text;
   state.prompt.buttons = buttons;
   state.prompt.action = action;
-  $("#promptModal").modal("show");
+  bootstrap.Modal.getOrCreateInstance(document.getElementById("promptModal")).show();
 }
 
 const helpItems = {
