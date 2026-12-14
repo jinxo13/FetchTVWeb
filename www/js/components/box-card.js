@@ -17,11 +17,11 @@ const activeRecordingsElement = myActiveRecordingsElement().recordingsElement;
 
 function flashRemote(clr, id) {
   let cls = (clr === 'green') ? 'text-bg-success' : 'text-bg-danger'
-  let $ele = $('#'+id);
-  $ele.removeClass('text-bg-warning');
-  $ele.addClass(cls);
+  let $ele = document.getElementById(id);
+  $ele.classList.remove('text-bg-warning');
+  $ele.classList.add(cls);
   if (clr === 'green') {
-      setTimeout(function(){ $ele.removeClass(cls); },2000);
+      setTimeout(function(){ $ele.classList.remove(cls); },2000);
   }
 }
 
@@ -61,7 +61,7 @@ const { defineComponent } = Vue;
                 return
             }
             if (btn === 'channel') {
-                $("#"+this.channelsId).modal("show");
+                bootstrap.Modal.getOrCreateInstance(document.getElementById(this.channelsId)).show();
                 return
             }
             if (btn === 'play' || btn === 'pause') {
@@ -71,9 +71,9 @@ const { defineComponent } = Vue;
                 'terminal_id': this.box.terminal_id,
                 'remote_key':  btn.charAt(0).toUpperCase() + btn.slice(1)
             }
-            let $remoteLight = $('#remote-light' + this.box.ip_address)
-            $remoteLight.removeClass('text-bg-danger');
-            $remoteLight.addClass('text-bg-warning');
+            let $remoteLight = document.getElementById(this.remoteId)
+            $remoteLight.classList.remove('text-bg-danger');
+            $remoteLight.classList.add('text-bg-warning');
             utils.request("send_remote_key", params)
             .then(response => {
                 if(response.ok){

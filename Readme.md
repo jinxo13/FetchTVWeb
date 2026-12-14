@@ -1,5 +1,5 @@
 FetchTV Web UI
-Compatible with Python 3.7
+Python 3.15 • Waitress • Flask
 
 ## Description
 Connects to the FetchTV ecosystem allowing:
@@ -8,36 +8,43 @@ Connects to the FetchTV ecosystem allowing:
 - Listing and deleting recordings
 - Watching recordings (using VLC plugin/mobile app)
 
-## Installing
+## Running the web client
 
-### 1. Running with Docker
-1. Create a .env file containing your FetchTV credentials
-ACTIVATION_CODE=xxx
-PIN=yyy
+Create a private, untracked `.env` in this directory with `ACTIVATION_CODE` and
+`PIN` on separate lines in KEY=value format. Keep leading zeroes. Only expose
+the app to trusted users because its routes control the box.
 
-2. Change the exposed port from ```5002``` if required in start.sh
-```docker run -p 5002:5001 --env-file .env --name fetchtvweb fetchtvweb```
+For Docker Compose, run `docker compose up -d --build`. To rebuild and restart the service, run `./restart.sh`.
 
-3. Run start.sh
+For standalone Docker, run
 
-4. Navigate to:
-```http://<server>:5002/index.html```
-
-### 2. Running stand alone
-1. Create a .env file containing your FetchTV credentials
-```
-ACTIVATION_CODE=xxx
-PIN=yyy
+```sh
+docker build -t fetchtvweb .
+docker run --rm --env-file .env -p 127.0.0.1:5002:5001 fetchtvweb
 ```
 
-2. Install Python requirements
-```pip install -r requirements.txt```
+Open http://localhost:5002/index.html.
 
-3. Start the application
-```python3 app.py```
+For a Python virtual environment, run `python -m pip install -r requirements.txt`
+from this directory, then `python app.py`. The service listens on port 5001.
+Run `python -m unittest test_app` for offline tests.
 
-4. Navigate to:
-```http://<server>:5001/index.html```
+## Authentication and health
+
+The server makes one login attempt at startup. On failure the UI shows an
+error code and the API returns HTTP 503. Resolve the cause before restarting.
+Recreate the container if the environment file changed. Do not configure an
+automatic restart on unhealthy status. The image checks `/health` for a
+successful login. This does not verify that a physical box is reachable.
+
+## Updating dependencies
+
+The source archive in `vendor/` contains pyfetchtv v0.5.0 from the revision
+listed in `vendor/revision`. After testing and committing library changes,
+run `sh vendor/update.sh` with the library in a sibling directory. Review
+the revision and SHA256SUMS, refresh package pins and rebuild the image.
+The web client serves Bootstrap 5.3.9, Bootstrap Icons 1.13.2 and Vue 3.5.47
+from `www/js/ext/`.
 
 ## Screenshots
 ### FetchTV Box control/info

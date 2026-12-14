@@ -18,7 +18,7 @@ export default()=>({
 function showModal(match) {
     state.selectedProgram = match;
     utils.sleep(200).then(() => {
-        $('#guideModal').modal("show")
+        bootstrap.Modal.getOrCreateInstance(document.getElementById("guideModal")).show()
     })
 }
 
