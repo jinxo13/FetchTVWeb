@@ -208,12 +208,12 @@ class ReadEndpointTests(AppTestCase):
         channels = {"500": EpgChannel({"epg_id": 500, "name": "ABC", "regions": [1]}),
                     "501": EpgChannel({"epg_id": 501, "name": "Not in guide", "regions": [1]})}
         self.client.epg_channels = channels
-        self.client.epg_regions = {"1": EpgRegion(["QLD", "Brisbane"], "1"), "2": EpgRegion(["NSW", "Sydney"], "2")}
+        self.client.epg_regions = {"1": EpgRegion(["SA", "Adelaide"], "1"), "2": EpgRegion(["NSW", "Sydney"], "2")}
         self.client.get_epg.return_value = {"500": [Program(program_row(), {})]}
         result = self.get("/epg", for_date="2026-12-17T18:00:00").json
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["channel"]["name"], "ABC")
-        self.assertEqual([r["location"] for r in result[0]["regions"]], ["Brisbane"])
+        self.assertEqual([r["location"] for r in result[0]["regions"]], ["Adelaide"])
         self.assertEqual(result[0]["programs"][0]["epg_channel_id"], "500")
         self.assertEqual(self.get("/epg").status_code, 200)  # defaults to now
 
@@ -221,8 +221,8 @@ class ReadEndpointTests(AppTestCase):
         self.assertEqual(self.get("/epg", for_date="yesterday").status_code, 400)
 
     def test_epg_regions(self):
-        self.client.epg_regions = {"1": EpgRegion(["QLD", "Brisbane"], "1")}
-        self.assertEqual(self.get("/epg_regions").json[0]["state"], "QLD")
+        self.client.epg_regions = {"1": EpgRegion(["SA", "Adelaide"], "1")}
+        self.assertEqual(self.get("/epg_regions").json[0]["state"], "SA")
 
 
 class ActionEndpointTests(AppTestCase):
@@ -455,6 +455,24 @@ class StreamCommandTests(unittest.TestCase):
         self.assertEqual(command[-3:], ["-f", "mp4", "pipe:1"])
         self.assertEqual(command[command.index("-i") + 1], "http://box/x")
 
+    def test_a_recording_that_is_still_growing_is_never_seeked(self):
+        command = app.ffmpeg_command("http://box/x", H264)
+        self.assertEqual(command[command.index("-seekable") + 1], "0")
+        self.assertLess(command.index("-seekable"), command.index("-i"), "an input option goes before -i")
+
+    def test_probe_failures_are_logged_with_the_reason(self):
+        result = Mock(stdout=b"", stderr=b"Server returned 404 Not Found\n")
+        with patch.object(app.subprocess, "run", return_value=result), \
+                patch.object(app.logger, "warning") as warning:
+            self.assertIsNone(app.probe_streams("http://box/x"))
+        self.assertIn("404", str(warning.call_args))
+
+    def test_a_probe_that_finds_no_video_is_logged(self):
+        result = Mock(stdout=b'{"streams": []}', stderr=b"nothing")
+        with patch.object(app.subprocess, "run", return_value=result), patch.object(app.logger, "warning") as warning:
+            self.assertIsNone(app.probe_streams("http://box/x"))
+        self.assertIn("no video", str(warning.call_args))
+
     def test_only_http_inputs_are_allowed(self):
         command = app.ffmpeg_command("http://box/x", H264)
         self.assertEqual(command[command.index("-protocol_whitelist") + 1], "http,tcp")
@@ -505,6 +523,25 @@ class StreamCommandTests(unittest.TestCase):
         once()
         once()
         release.assert_called_once()
+
+
+class FfmpegErrorLogTests(unittest.TestCase):
+    def run_it(self, video, complaint):
+        def popen(command, **kwargs):
+            kwargs["stderr"].write(complaint)
+            return FakeProcess(video)
+        release = Mock()
+        with patch.object(app.subprocess, "Popen", side_effect=popen), patch.object(app.logger, "warning") as warning:
+            list(app.run_ffmpeg(["ffmpeg"], release))
+        release.assert_called_once()
+        return warning
+
+    def test_ffmpegs_complaint_is_logged_when_it_produced_nothing(self):
+        warning = self.run_it(b"", b"Connection refused")
+        self.assertIn("Connection refused", str(warning.call_args))
+
+    def test_nothing_is_logged_when_the_video_flowed(self):
+        self.run_it(b"data", b"a harmless warning").assert_not_called()
 
 
 class StreamTests(AppTestCase):
