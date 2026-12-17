@@ -41,7 +41,7 @@ const helpItems = {
     <ol>
       <li>Install VLC</li>
       <li>Install the "Open in VLC" browser addon</li>
-      </li>Right-click
+      <li>Right-click
         <svg class="bi" width="22" height="22" fill="currentColor">
             <use xlink:href="./img/bootstrap-icons-1.8.3/bootstrap-icons.svg#tv"/>
             <title></title>
@@ -50,7 +50,7 @@ const helpItems = {
     </ol>
     `,
     'watch-live': `
-    Click on record, then watch the recording :).
+    Press the watch button on a box to record the current program and watch it as it is recorded.
     `
 }
 
@@ -75,7 +75,7 @@ const promptElement = defineComponent({
           </div>
           <div class="modal-footer">
             <template v-for="btn in state.prompt.buttons">
-                <button @click="state.prompt.action(btn.label)" type="button" :class="['btn', (btn.primary) ? 'btn-primary' : 'btn-secondary']" data-bs-dismiss="modal">{{ btn.label }}</button>
+                <button @click="state.prompt.action && state.prompt.action(btn.label)" type="button" :class="['btn', (btn.primary) ? 'btn-primary' : 'btn-secondary']" data-bs-dismiss="modal">{{ btn.label }}</button>
             </template>
           </div>
         </div>

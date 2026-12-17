@@ -36,7 +36,7 @@ const seriesElement = defineComponent({
             if (!this.series) {
                 return []
             }
-            return this.series.sort(function(a, b){ return a.name.localeCompare(b.name) })
+            return [...this.series].sort(function(a, b){ return a.name.localeCompare(b.name) })
         }
     },
     template: `

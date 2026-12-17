@@ -52,7 +52,7 @@ const seriesItemElement = defineComponent({
                 let channels = this.box.channels
                 let channel = Object.values(channels).filter(function(c) { return c.id === channel_id})
                 //TODO: Replace not found with icon
-                store.channelIcons[channel_id] = (channel.length > 0) ? channel[0].image_url : 'not_found'
+                store.channelIcons[channel_id] = (channel.length > 0) ? channel[0].image_url : ''
             }
             return store.channelIcons[channel_id]
         },

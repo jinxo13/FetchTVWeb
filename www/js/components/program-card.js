@@ -75,7 +75,7 @@ const programElement = defineComponent({
                     return channel.image_url;
                 }
             }
-            return "not_found";
+            return "";
         }
     },
     template: `

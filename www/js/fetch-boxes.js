@@ -8,6 +8,7 @@ import myFetchRecordings from "./components/recordings-card.js";
 import myTvGuideElement from "./components/tvguide-grid.js";
 import mySearchGuideElement from "./components/search-guide-card.js";
 import myProgramRecord from "./components/program-record-card.js";
+import myPlayer from "./components/player-modal.js";
 
 let utils = myUtils()
 const boxElement = myFetchBox().boxElement
@@ -17,6 +18,7 @@ const seriesRecordingsElement = mySeriesRecordingsElement().seriesElement;
 const tvGuideElement = myTvGuideElement().guideElement;
 const searchGuideElement = mySearchGuideElement().searchGuideElement;
 const programRecordElement = myProgramRecord().programRecordElement;
+const playerElement = myPlayer().playerElement;
 
 const { createApp } = Vue;
 
@@ -47,6 +49,10 @@ const { createApp } = Vue;
           for (let key in response) {
             processMessage(response[key])
           }
+        })
+        .catch(err => {
+            // The server is unreachable for the moment, try again on the next tick
+            console.log(err);
         })
       }, 1000);
     }
@@ -159,11 +165,6 @@ const { createApp } = Vue;
       return {
       }
     },
-    methods: {
-        setEpgDay(day) {
-            alert(day);
-        }
-    },
     computed: {
         allChannels() {
             let result = {}
@@ -184,6 +185,7 @@ const { createApp } = Vue;
         'series-recordings-card': seriesRecordingsElement,
         'modal-prompt': prompt.promptElement,
         'program-record-card': programRecordElement,
+        'player-modal': playerElement,
         'tv-guide-grid': tvGuideElement,
         'search-guide-card': searchGuideElement
     },
@@ -195,6 +197,7 @@ const { createApp } = Vue;
 
     <modal-prompt/>
     <program-record-card/>
+    <player-modal/>
 
     <div class="tab-content" id="myTabContent">
       

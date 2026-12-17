@@ -13,3 +13,4 @@ build
 /htmlcov/
 /.scannerwork/
 /.idea/
+node_modules/

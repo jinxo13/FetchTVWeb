@@ -2,9 +2,11 @@ import myUtils from "../utils.js";
 import myStore from "../store.js";
 import myCustomElements from "./custom-elements.js";
 import myModalPrompt from "./modal-prompt.js";
+import myWatch from "../watch.js";
 
 const { defineComponent } = Vue;
 const prompt = myModalPrompt();
+const watch = myWatch();
 const utils = myUtils();
 const customElements = myCustomElements()
 const store = myStore()
@@ -42,6 +44,9 @@ const recordingElement = defineComponent({
         recordingVideoUrl() {
             return this.recording.dlna_url + '.mpg'
         },
+        downloadUrl() {
+            return 'download?' + new URLSearchParams({terminal_id: this.recording.terminal_id, recording_id: this.recording.id})
+        },
         recordingProgramStartTime() {
             return utils.getTime(this.recording.program_start)
         },
@@ -67,6 +72,9 @@ const recordingElement = defineComponent({
     methods: {
         getDuration() {
             let duration = (this.recording.record_end - this.recording.record_start)/1000
+            if (!(duration >= 1)) {
+                return '0 sec'
+            }
             let i = Math.min(Math.floor(Math.log(duration) / Math.log(60)), 2);
             return (duration / Math.pow(60, i)).toFixed(2) * 1 + ' ' + ['sec', 'min', 'hr'][i];
         },
@@ -75,6 +83,9 @@ const recordingElement = defineComponent({
         },
         getTitle(channel_id) {
             return channel_id in this.box.channels ? this.box.channels[channel_id].description : '';
+        },
+        playClicked() {
+            watch.watchRecording(this.recording)
         },
         watchClicked() {
             prompt.showModalOk('Help', prompt.helpItems['watch'])
@@ -98,7 +109,8 @@ const recordingElement = defineComponent({
             e.preventDefault();
             let myRecording = this.recording
             prompt.showModalYesNo('Delete?',
-                'Are you sure you want to delete:<br><b>' + this.recording.name + '</b> ' + this.recordingTitle + '?',
+                'Are you sure you want to delete:<br><b>' + utils.escapeHtml(this.recording.name) + '</b> ' +
+                    utils.escapeHtml(this.recordingTitle) + '?',
                 function() {
                     let params = {
                         "terminal_id": myRecording.terminal_id,
@@ -121,12 +133,15 @@ const recordingElement = defineComponent({
         <img style="background-color: black; width: 2.5em" :title="this.getTitle(this.recording.channel_id)" :src="this.getIcon(this.recording.channel_id)"/>
         {{ this.recording.name }}
           <div class="btn-group btn-group-sm me-2" role="group" aria-label="Second group">
-            <a @click.prevent="watchClicked()" :href="recordingVideoUrl" type="button" class="btn btn-outline-secondary">
-              <svg-icon name="tv" title="watch"/>
-            </a>
-            <button @click="remoteClicked(btn)" type="button" class="btn btn-outline-secondary" :disabled="false">
-              <svg-icon name="cast"/>
+            <button @click="playClicked()" type="button" class="btn btn-outline-secondary" aria-label="watch">
+              <svg-icon name="play-circle" title="watch"/>
             </button>
+            <a @click.prevent="watchClicked()" :href="recordingVideoUrl" type="button" class="btn btn-outline-secondary">
+              <svg-icon name="tv" title="open in VLC"/>
+            </a>
+            <a v-if="this.type == 'stored'" :href="downloadUrl" class="btn btn-outline-secondary" aria-label="download">
+              <svg-icon name="download" title="download"/>
+            </a>
             <button v-if="this.type == 'record'" @click="cancel_clicked()" type="button" class="btn btn-outline-secondary" :disabled="false">
               <svg-icon name="x-circle" title="cancel"/>
             </button>

@@ -1,0 +1,52 @@
+// Gives the browser code what it expects: a DOM, the Vue and bootstrap globals and fetch.
+import { JSDOM } from 'jsdom';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+
+export const modal = { shown: 0, show() { modal.shown++; }, hide() {} };
+
+export function setupBrowser() {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>',
+        { url: 'http://192.168.1.5:5002/index.html', pretendToBeVisual: true });
+    const { window } = dom;
+    globalThis.window = window;
+    globalThis.document = window.document;
+    for (const name of ['Node', 'Element', 'HTMLElement', 'Event', 'MouseEvent', 'SVGElement']) {
+        globalThis[name] = window[name];
+    }
+    Object.defineProperty(globalThis, 'navigator', { value: window.navigator, configurable: true });
+    // jsdom does not implement media playback
+    window.HTMLMediaElement.prototype.play = function () { this.__played = true; return Promise.resolve(); };
+    window.HTMLMediaElement.prototype.load = function () { this.__loaded = true; };
+    // The page loads these as plain scripts. Running the file defines the global `Vue`.
+    const vue = fileURLToPath(new URL('../www/js/ext/vue.global.prod.js', import.meta.url));
+    vm.runInThisContext(readFileSync(vue, 'utf8'));
+    globalThis.bootstrap = { Modal: { getOrCreateInstance: () => modal } };
+    return dom;
+}
+
+/** Replaces fetch. `handler(path, params)` returns {ok, status, json} or a plain object (200). */
+export function stubFetch(handler) {
+    const calls = [];
+    globalThis.fetch = async (url) => {
+        const [path, query = ''] = String(url).split('?');
+        const params = Object.fromEntries(new URLSearchParams(query));
+        calls.push({ path, params });
+        const reply = await handler(path, params);
+        const ok = reply && reply.ok !== undefined ? reply.ok : true;
+        const body = reply && reply.ok !== undefined ? reply.json : reply;
+        return { ok, status: reply?.status ?? (ok ? 200 : 500), statusText: '', json: async () => body };
+    };
+    return calls;
+}
+
+export function mount(component, props = {}) {
+    const root = document.createElement('div');
+    document.body.appendChild(root);
+    const app = Vue.createApp(component, props);
+    const vm = app.mount(root);
+    return { app, vm, root, unmount() { app.unmount(); root.remove(); } };
+}
+
+export const tick = () => Vue.nextTick();

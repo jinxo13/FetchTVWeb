@@ -34,11 +34,20 @@ const programElement = myProgramElement().programElement
     methods: {
         findPrograms() {
             this.searching = true;
-            utils.request('find_program', {'name': this.searchQuery}).then(response => {
+            utils.request('find_program', {'name': this.searchQuery || ''}).then(response => {
+                if (!response.ok) {
+                    throw new Error('Search failed: ' + response.status);
+                }
                 return response.json();
             })
             .then(response => {
                 this.foundPrograms = Array.isArray(response) ? response : [];
+            })
+            .catch(err => {
+                this.foundPrograms = [];
+                console.log(err);
+            })
+            .finally(() => {
                 this.searching = false;
             })
         },

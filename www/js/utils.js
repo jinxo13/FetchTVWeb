@@ -6,6 +6,7 @@ export default ()=>({
     request,
     getFileSize,
     displayData,
+    escapeHtml,
     sleep
 })
 
@@ -20,27 +21,36 @@ function sleep (time) {
 }
 
 function displayData(data) {
-  window.open('data:application/json;' + (window.btoa?'base64,'+btoa(JSON.stringify(data)):JSON.stringify(data)));
+  // Browsers block navigating to data: URLs, so show the JSON from a blob instead
+  const blob = new Blob([JSON.stringify(data, null, 2)], {type: 'application/json'});
+  window.open(URL.createObjectURL(blob));
+}
+
+// Text from the guide or the box (programme and recording names) must never be treated as HTML
+function escapeHtml(text) {
+  return String(text ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 }
 
 function getFileSize(size) {
+    if (!size || size < 1) {
+        return '0 B';
+    }
     let i = Math.floor(Math.log(size) / Math.log(1024));
+    i = Math.min(i, 4);
     return (size / Math.pow(1024, i)).toFixed(2) * 1 + ' ' + ['B', 'kB', 'MB', 'GB', 'TB'][i];
 }
 
+// Locale aware, without splitting a formatted string (that only worked for some locales)
 function getTime(time_msec) {
-    let result = new Date(time_msec).toLocaleString().split(' ');
-    return (result[1] + ' ' + result[2]).replace(/:.. /, ' ')
+    return new Date(time_msec).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})
 }
 
 function getDateTime(time_msec) {
-    let result = new Date(time_msec).toLocaleString().split(' ');
-    return (result[0].replace(',', '') + ' ' + result[1] + ' ' + result[2]).replace(/:.. /, ' ')
+    return getDate(time_msec) + ' ' + getTime(time_msec)
 }
 
 function getDate(time_msec) {
-    let result = new Date(time_msec).toLocaleString().split(' ');
-    return result[0]
+    return new Date(time_msec).toLocaleDateString()
 }
 
 function getDay(time_msec) {

@@ -1,0 +1,409 @@
+import { test, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { setupBrowser, stubFetch, mount, tick, modal } from './helpers.js';
+
+setupBrowser();
+document.body.insertAdjacentHTML('beforeend', '<div id="playerModal"></div><div id="promptModal"></div>');
+const store = (await import('../www/js/store.js')).default();
+const state = store.state;
+const prompt = (await import('../www/js/components/modal-prompt.js')).default();
+const boxElement = (await import('../www/js/components/box-card.js')).default().boxElement;
+const recordingElement = (await import('../www/js/components/recording-card.js')).default().recordingElement;
+const playerElement = (await import('../www/js/components/player-modal.js')).default().playerElement;
+const watch = (await import('../www/js/watch.js')).default();
+const seriesRecordingsElement = (await import('../www/js/components/series-recordings-card.js')).default().seriesElement;
+const searchGuideElement = (await import('../www/js/components/search-guide-card.js')).default().searchGuideElement;
+
+const TID = '100|AA:BB';
+const boxData = (over = {}) => ({
+    terminal_id: TID, label: 'Lounge', ip_address: '192.0.2.10',
+    hardware: { name: 'Gen4', type: 'PVR' }, storage: { free_space: 100, recordings_space: 400 },
+    recordings: { items: 3, pending_delete: [] },
+    state: { play_state: 'LIVE', channel_id: '10' },
+    ...over,
+});
+const addBox = (over) => {
+    store.setBox(TID, boxData(over));
+    return state.boxes[TID];
+};
+const recordingData = (over = {}) => ({
+    id: 1, terminal_id: TID, name: 'Show', season: '2', episode: '3', episode_title: 'Pilot', channel_id: '10',
+    program_start: 1_700_000_000_000, record_start: 1_700_000_000_000, record_end: 1_700_000_600_000,
+    size: 2048, description: 'About', dlna_url: 'http://box/web/7', ...over,
+});
+
+let view;
+beforeEach(() => {
+    state.boxes = {};
+    state.prompt.text = '';
+    modal.shown = 0;
+    watch.closePlayer();
+});
+afterEach(() => { view?.unmount(); view = null; });
+
+const buttons = (label) => view.root.querySelector(`button[aria-label="${label}"]`);
+
+test('the record button is red and the other remote buttons are not', async () => {
+    stubFetch(() => ({}));
+    view = mount(boxElement, { box: addBox() });
+    assert.match(buttons('record').className, /\bbtn-danger\b/);
+    for (const name of ['channel', 'pause', 'play', 'stop']) {
+        assert.match(buttons(name).className, /btn-outline-secondary/);
+        assert.doesNotMatch(buttons(name).className, /btn-danger/);
+    }
+});
+
+test('remote buttons follow the play state sent by the server (upper case)', async () => {
+    const disabled = (playState) => {
+        view?.unmount();
+        view = mount(boxElement, { box: addBox({ state: { play_state: playState, channel_id: '10' } }) });
+        return ['pause', 'play', 'stop', 'record'].map((name) => buttons(name).disabled);
+    };
+    assert.deepEqual(disabled('LIVE'), [false, true, true, false]);
+    assert.deepEqual(disabled('PLAYING'), [false, true, false, false]);
+    assert.deepEqual(disabled('PAUSED'), [true, false, false, false]);
+    assert.deepEqual(disabled('IDLE'), [true, true, true, true]);
+});
+
+test('pressing record sends the Record key to the box', async () => {
+    const calls = stubFetch(() => ({ result: 'key sent' }));
+    view = mount(boxElement, { box: addBox() });
+    buttons('record').click();
+    await tick();
+    assert.deepEqual(calls[0], { path: 'send_remote_key', params: { terminal_id: TID, remote_key: 'Record' } });
+});
+
+test('play and pause both send PlayPause', async () => {
+    const calls = stubFetch(() => ({}));
+    view = mount(boxElement, { box: addBox({ state: { play_state: 'PAUSED', channel_id: '10' } }) });
+    buttons('play').click();
+    view.unmount();
+    view = mount(boxElement, { box: addBox({ state: { play_state: 'PLAYING', channel_id: '10' } }) });
+    buttons('pause').click();
+    assert.deepEqual(calls.map((c) => c.params.remote_key), ['PlayPause', 'PlayPause']);
+});
+
+test('the status light shows success and failure of a key press', async () => {
+    stubFetch(() => ({ ok: false, status: 500, json: {} }));
+    view = mount(boxElement, { box: addBox() });
+    buttons('record').click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.ok(view.root.querySelector('.rounded-circle').classList.contains('text-bg-danger'));
+});
+
+test('the box card shows counts, storage and play state', async () => {
+    view = mount(boxElement, { box: addBox({ recordings: { items: 3, pending_delete: 1 } }) });
+    const text = view.root.textContent;
+    assert.match(text, /Lounge/);
+    assert.match(text, /Gen4 \(PVR\) - 192\.0\.2\.10/);
+    assert.match(text, /75% \(100 MB remains\)/);
+    assert.deepEqual([...view.root.querySelectorAll('.badge.bg-dark')].map((e) => e.textContent), ['2', '1']);
+    assert.match(view.root.querySelector('.badge.rounded-pill').className, /bg-warning/);
+});
+
+test('an empty pending delete list is shown as 0 and a box without storage as 0%', async () => {
+    view = mount(boxElement, { box: addBox({ storage: { free_space: 0, recordings_space: 0 } }) });
+    assert.deepEqual([...view.root.querySelectorAll('.badge.bg-dark')].map((e) => e.textContent), ['3', '0']);
+    assert.match(view.root.textContent, /0%/);
+    assert.doesNotMatch(view.root.textContent, /NaN/);
+});
+
+test('an idle box has a dark status badge', async () => {
+    view = mount(boxElement, { box: addBox({ state: { play_state: 'IDLE', channel_id: '' } }) });
+    assert.match(view.root.querySelector('.badge.rounded-pill').className, /bg-dark/);
+});
+
+test('the watch button starts live TV', async () => {
+    const calls = stubFetch((path) => (path === 'active_recordings'
+        ? [{ id: 8, terminal_id: TID, channel_id: '10', record_start: 0, record_end: Date.now() + 60000 }] : {}));
+    view = mount(boxElement, { box: addBox() });
+    buttons('watch live').click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(calls[0].path, 'active_recordings');
+    assert.equal(state.player.src, `stream?terminal_id=${encodeURIComponent(TID)}&recording_id=8`);
+    assert.equal(buttons('watch live').disabled, false);
+});
+
+test('the watch button is disabled while the box is idle', async () => {
+    view = mount(boxElement, { box: addBox({ state: { play_state: 'IDLE', channel_id: '' } }) });
+    assert.equal(buttons('watch live').disabled, true);
+});
+
+// ---- recordings ----
+
+const mountRecording = (recording, type) => {
+    addBox({ channels: { 10: { image_url: 'abc.png', description: 'ABC' } } });
+    view = mount(recordingElement, { recording, type });
+    return view;
+};
+
+test('a stored recording can be watched, downloaded and deleted', async () => {
+    mountRecording(recordingData(), 'stored');
+    assert.ok(buttons('watch'));
+    const download = view.root.querySelector('a[aria-label="download"]');
+    assert.equal(download.getAttribute('href'), `download?terminal_id=${encodeURIComponent(TID)}&recording_id=1`);
+    assert.equal(view.root.querySelector('svg title:not(:empty)') !== null, true);
+    assert.match(view.root.textContent, /S2E3 - Pilot/);
+    assert.match(view.root.textContent, /2 MB/);
+});
+
+test('a scheduled recording can be cancelled but not downloaded', async () => {
+    mountRecording(recordingData(), 'record');
+    assert.equal(view.root.querySelector('a[aria-label="download"]'), null);
+    assert.ok(view.root.querySelector('svg title') !== null);
+    assert.match(view.root.textContent, /Future|Scheduled|Recording/);
+});
+
+test('watching a recording opens the player on its stream', async () => {
+    mountRecording(recordingData(), 'stored');
+    buttons('watch').click();
+    assert.equal(state.player.src, `stream?terminal_id=${encodeURIComponent(TID)}&recording_id=1`);
+    assert.equal(modal.shown, 1);
+});
+
+test('the delete confirmation shows names as text, never as markup', async () => {
+    mountRecording(recordingData({ name: '<img src=x onerror="window.__xss=1">Evil', episode_title: '<b>t</b>' }), 'stored');
+    const del = [...view.root.querySelectorAll('button')].find((b) => b.querySelector('title')?.textContent === 'delete');
+    del.click();
+    assert.ok(!state.prompt.text.includes('<img'), state.prompt.text);
+    assert.ok(state.prompt.text.includes('&lt;img'));
+    assert.ok(state.prompt.text.includes('&lt;b&gt;'));
+});
+
+test('confirming a delete sends the request and a failure is reported', async () => {
+    const calls = stubFetch(() => ({ ok: false, status: 500, json: {} }));
+    mountRecording(recordingData(), 'stored');
+    const del = [...view.root.querySelectorAll('button')].find((b) => b.querySelector('title')?.textContent === 'delete');
+    del.click();
+    state.prompt.action('Yes');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(calls[0], { path: 'delete_recording', params: { terminal_id: TID, recording_id: '1' } });
+    assert.equal(state.prompt.title, 'Error');
+});
+
+test('cancelling a recording asks first', async () => {
+    const calls = stubFetch(() => ({}));
+    mountRecording(recordingData(), 'record');
+    const cancel = [...view.root.querySelectorAll('button')].find((b) => b.querySelector('title')?.textContent === 'cancel');
+    cancel.click();
+    assert.equal(state.prompt.title, 'Confirm?');
+    state.prompt.action('No');
+    assert.equal(calls.length, 0);
+    state.prompt.action('Yes');
+    assert.equal(calls[0].path, 'cancel_recording');
+});
+
+test('a zero length recording has no NaN in its heading', async () => {
+    mountRecording(recordingData({ record_end: 1_700_000_000_000, size: 0 }), 'stored');
+    assert.doesNotMatch(view.root.textContent, /NaN|Infinity/);
+});
+
+// ---- prompt ----
+
+test('buttons of an Ok-only prompt can be clicked', async () => {
+    const element = prompt.promptElement;
+    view = mount(element);
+    const errors = [];
+    view.app.config.errorHandler = (err) => errors.push(err);
+    prompt.showModalOk('Title', 'Text');
+    await tick();
+    assert.equal(state.prompt.action, undefined);
+    view.root.querySelector('.modal-footer button').click();   // used to throw "action is not a function"
+    assert.deepEqual(errors, []);
+    assert.equal(view.root.querySelector('.modal-title').textContent, 'Title');
+});
+
+// ---- player ----
+
+const video = () => view.root.querySelector('video');
+
+test('the player plays the stream and stops when closed', async () => {
+    view = mount(playerElement);
+    state.player.title = 'Show';
+    state.player.src = 'stream?x=1';
+    await tick();
+    assert.equal(video().getAttribute('src'), 'stream?x=1');
+    assert.equal(video().__played, true);
+    document.getElementById('playerModal').dispatchEvent(new window.Event('hidden.bs.modal'));
+    await tick();
+    assert.equal(state.player.src, '');
+    assert.equal(video().hasAttribute('src'), false);
+    assert.equal(video().__loaded, true);
+});
+
+test('a live recording made for the player can be kept, and closing the player removes it otherwise', async () => {
+    view = mount(playerElement);
+    await tick();
+    assert.equal(view.root.querySelector('#keepRecording'), null, 'nothing to keep when watching a stored recording');
+    state.player.cleanup = { terminal_id: TID, program_id: 77, recording_id: 5 };
+    await tick();
+    const keep = view.root.querySelector('#keepRecording');
+    keep.click();
+    await tick();
+    assert.equal(state.player.keep, true);
+    // keeping it means the player closing leaves it alone
+    const calls = stubFetch(() => ({}));
+    document.getElementById('playerModal').dispatchEvent(new window.Event('hidden.bs.modal'));
+    await watch.idle();
+    assert.deepEqual(calls, []);
+    state.player.keep = false;
+    state.player.cleanup = { terminal_id: TID, program_id: 77, recording_id: 5 };
+    document.getElementById('playerModal').dispatchEvent(new window.Event('hidden.bs.modal'));
+    await watch.idle();
+    assert.deepEqual(calls.map((c) => c.path), ['cancel_recording', 'delete_recording']);
+});
+
+test('the player shows status and errors', async () => {
+    view = mount(playerElement);
+    state.player.status = 'Starting a recording';
+    state.player.error = 'Nope';
+    await tick();
+    assert.match(view.root.querySelector('[role=status]').textContent, /Starting a recording/);
+    assert.match(view.root.querySelector('[role=alert]').textContent, /Nope/);
+});
+
+test('a playback error is reported, and a live stream is retried first', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    view = mount(playerElement);
+    state.player.src = 'stream?x=1';
+    state.player.live = true;
+    await tick();
+    video().dispatchEvent(new window.Event('error'));
+    assert.match(state.player.status, /Waiting for the recording to start \(1\)/);
+    video().removeAttribute('src');
+    t.mock.timers.tick(3000);
+    assert.equal(video().getAttribute('src'), 'stream?x=1');
+    for (let i = 0; i < 5; i++) video().dispatchEvent(new window.Event('error'));
+    assert.match(state.player.error, /could not be played/);
+    video().dispatchEvent(new window.Event('playing'));
+    assert.equal(state.player.error, '');
+    assert.equal(state.player.status, '');
+});
+
+test('a recording that fails to play is not retried', async () => {
+    view = mount(playerElement);
+    state.player.src = 'stream?x=1';
+    state.player.live = false;
+    await tick();
+    video().dispatchEvent(new window.Event('error'));
+    assert.match(state.player.error, /could not be played/);
+    state.player.src = '';
+    await tick();
+    state.player.error = '';
+    video().dispatchEvent(new window.Event('error'));  // the video was cleared: not an error
+    assert.equal(state.player.error, '');
+});
+
+test('there is no cast button when the browser cannot cast', async () => {
+    view = mount(playerElement);
+    await tick();
+    assert.equal(view.vm.castSupported, false);
+    assert.equal(view.root.textContent.includes('Cast'), false);
+});
+
+const withRemotePlayback = (remote) => {
+    Object.defineProperty(window.HTMLMediaElement.prototype, 'remote', { value: remote, configurable: true });
+    return () => delete window.HTMLMediaElement.prototype.remote;
+};
+
+test('casting prompts for a device once one is available', async (t) => {
+    let notify;
+    const prompts = [];
+    t.after(withRemotePlayback({
+        watchAvailability: (callback) => { notify = callback; return Promise.resolve(1); },
+        prompt: () => { prompts.push(1); return Promise.resolve(); },
+    }));
+    view = mount(playerElement);
+    await tick();
+    const cast = () => [...view.root.querySelectorAll('button')].find((b) => b.textContent.includes('Cast'));
+    assert.equal(cast().disabled, true, 'no device yet');
+    notify(true);
+    await tick();
+    assert.equal(cast().disabled, false);
+    assert.match(cast().title, /Chromecast or AirPlay/);
+    cast().click();
+    assert.equal(prompts.length, 1);
+});
+
+test('casting: closing the picker is fine, other failures are shown', async (t) => {
+    const failures = [];
+    t.after(withRemotePlayback({
+        watchAvailability: () => Promise.resolve(1),
+        prompt: () => Promise.reject(failures.shift()),
+    }));
+    view = mount(playerElement);
+    view.vm.castAvailable = true;
+    await tick();
+    for (const name of ['NotAllowedError', 'AbortError']) {
+        failures.push(Object.assign(new Error('x'), { name }));
+        view.vm.cast();
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        assert.equal(state.player.error, '');
+    }
+    failures.push(Object.assign(new Error('no route'), { name: 'NotSupportedError' }));
+    view.vm.cast();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(state.player.error, 'Casting failed: no route');
+});
+
+test('casting: browsers that cannot report availability still get a button', async (t) => {
+    t.after(withRemotePlayback({ watchAvailability: () => Promise.reject(new Error('unsupported')), prompt: () => Promise.resolve() }));
+    view = mount(playerElement);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(view.vm.castAvailable, true);
+    view.unmount();
+    const restore = withRemotePlayback({ watchAvailability: () => { throw new Error('unsupported'); }, prompt: () => Promise.resolve() });
+    view = mount(playerElement);
+    assert.equal(view.vm.castAvailable, true);
+    restore();
+});
+
+test('casting from localhost explains why it will not work', async (t) => {
+    t.after(withRemotePlayback({ watchAvailability: () => Promise.resolve(1), prompt: () => Promise.resolve() }));
+    view = mount(playerElement);
+    assert.match(view.vm.castHint, /Chromecast or AirPlay/, 'this page is opened with a network address');
+    view.vm.hostname = 'localhost';
+    assert.match(view.vm.castHint, /network address, not localhost/);
+});
+
+// ---- series and search ----
+
+test('series are listed by name without reordering the data they came from', async () => {
+    addBox({ channels: {} });
+    const series = [
+        { id: 'S2', name: 'Zebra', terminal_id: TID, channel_id: '10', latest_season: '1', latest_episode: '2' },
+        { id: 'S1', name: 'Alpha', terminal_id: TID, channel_id: '10', latest_season: '1', latest_episode: '3' },
+    ];
+    view = mount(seriesRecordingsElement, { series });
+    const names = [...view.root.querySelectorAll('h5.mb-1')].map((e) => e.textContent.replace('cancel', '').trim());
+    assert.deepEqual(names, ['Alpha', 'Zebra']);
+    assert.deepEqual(series.map((s) => s.id), ['S2', 'S1'], 'the original order is untouched');
+    view.unmount();
+    view = mount(seriesRecordingsElement, { series: null });
+    assert.match(view.root.textContent, /None/);
+});
+
+test('searching the guide shows results, and a failed search stops the spinner', async () => {
+    const program = { title: 'News', start: 1, end: 2, series_no: '', episode_no: '', episode_title: '', synopsis: 's', series_link: 'SL' };
+    stubFetch(() => [{ match: 1, program, program_ids: [1], epg_channels: ['500'] }]);
+    view = mount(searchGuideElement);
+    view.vm.searchQuery = 'news';
+    await view.vm.findPrograms();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(view.vm.foundPrograms.length, 1);
+    assert.equal(view.vm.searching, false);
+
+    const calls = stubFetch(() => ({ ok: false, status: 400, json: {} }));
+    const log = console.log;
+    console.log = () => {};
+    try {
+        view.vm.searchQuery = null;
+        view.vm.findPrograms();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+    } finally {
+        console.log = log;
+    }
+    assert.deepEqual(calls[0].params, { name: '' });
+    assert.equal(view.vm.searching, false, 'the spinner is not left running');
+    assert.deepEqual(view.vm.foundPrograms, []);
+});

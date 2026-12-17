@@ -4,6 +4,7 @@ import myActiveRecordingsElement from "./active-recordings-card.js";
 import myUtils from "../utils.js";
 import myCustomElements from "./custom-elements.js";
 import myChannelElement from "./modal-channels.js";
+import myWatch from "../watch.js";
 
 export default()=>({
     boxElement
@@ -13,6 +14,7 @@ const utils = myUtils()
 const customElements = myCustomElements()
 const channelElement = myChannelElement().channelElement
 const prompt = myModalPrompt()
+const watch = myWatch()
 const activeRecordingsElement = myActiveRecordingsElement().recordingsElement;
 
 function flashRemote(clr, id) {
@@ -54,7 +56,8 @@ const { defineComponent } = Vue;
         getData: utils.getData,
         displayData: utils.displayData,
         watchClicked() {
-            prompt.showModalOk('Help', prompt.helpItems['watch-live'])
+            // Live TV: record the current program and play the recording as it is made
+            return watch.watchLive(this.box)
         },
         remoteClicked: function(btn) {
             if (!this.box) {
@@ -91,14 +94,15 @@ const { defineComponent } = Vue;
             if (!this.box) {
                 return
             }
-            let playState = this.box.state.play_state;
-            if (playState == 'Idle') {
+            // The server sends the play state in upper case (LIVE, PLAYING, PAUSED, IDLE)
+            let playState = String(this.box.state.play_state).toLowerCase();
+            if (playState == 'idle') {
                 return true;
             }
             switch(btn) {
-                case 'play': return ['Live', 'Playing'].includes(playState);
-                case 'pause': return ['Paused'].includes(playState);
-                case 'stop': return ['Live'].includes(playState);
+                case 'play': return ['live', 'playing'].includes(playState);
+                case 'pause': return ['paused'].includes(playState);
+                case 'stop': return ['live'].includes(playState);
             }
             return false
         },
@@ -143,11 +147,7 @@ const { defineComponent } = Vue;
             if (!this.box) {
                 return 'bg-secondary'
             }
-            switch (this.box.state.play_state) {
-                case 'Idle': return 'bg-dark';
-                case 'Live': return 'bg-warning';
-                default: return 'bg-warning';
-            }
+            return (String(this.box.state.play_state).toLowerCase() == 'idle') ? 'bg-dark' : 'bg-warning'
         },
         isAlive() {
             return this.box.lastReceived >= new Date() - 1 * 60 * 1000 // 1 minute
@@ -155,8 +155,16 @@ const { defineComponent } = Vue;
         boxState() {
             return (this.box) ? this.box.state.play_state : 'Unknown'
         },
+        pendingDeleteCount() {
+            // The server sends a count, or an empty list when there is nothing pending
+            let pending = this.box.recordings.pending_delete
+            return Array.isArray(pending) ? pending.length : pending
+        },
+        recordingCount() {
+            return this.box.recordings.items - this.pendingDeleteCount
+        },
         usedSpace() {
-            if (this.box) {
+            if (this.box && this.box.storage.recordings_space > 0) {
               return Math.round((this.box.storage.recordings_space - this.box.storage.free_space)/this.box.storage.recordings_space * 100);
             }
             return 0
@@ -176,13 +184,16 @@ const { defineComponent } = Vue;
     mounted() {
         // Force isAlive recheck every 10 seconds
         let myBox = this.box
-        setInterval(function() {
+        this.aliveTimer = setInterval(function() {
             myBox.lastReceived = new Date(myBox.lastReceived)
         }, 10000);
     },
+    beforeUnmount() {
+        clearInterval(this.aliveTimer)
+    },
     template: `
     <br>
-    <div class="card" style="width: 30em">
+    <div class="card" style="width: 30em; max-width: 100%">
       <div class="card-body">
         <h5 class="card-title">
           {{ (this.box) ? this.box.label : 'Fetch TV Box - Not Found' }}
@@ -193,11 +204,11 @@ const { defineComponent } = Vue;
         </h6>
 
                     <p/>
-              <div class="progress" style="width: 25em">
+              <div class="progress" style="width: 25em; max-width: 100%">
                   <div class="progress-bar" role="progressbar" :style="{width: usedSpace + '%'}">{{usedSpace}}% ({{usedSpaceLabel}})</div>
               </div>
-        Recordings <span class="badge bg-dark">{{ (this.box) ? this.box.recordings.items - this.box.recordings.pending_delete: 'Unknown' }}</span>
-        Pending Delete <span class="badge bg-dark">{{ (this.box) ? this.box.recordings.pending_delete : 'Unknown' }}</span>
+        Recordings <span class="badge bg-dark">{{ (this.box) ? this.recordingCount : 'Unknown' }}</span>
+        Pending Delete <span class="badge bg-dark">{{ (this.box) ? this.pendingDeleteCount : 'Unknown' }}</span>
 
         <modal-channels v-if="this.box.channels" :boxId="this.box.terminal_id"/>
         <p/>
@@ -225,15 +236,15 @@ const { defineComponent } = Vue;
 
                 <div class="btn-group btn-group-sm me-2" role="group" aria-label="Second group">
                   <template v-for="btn in ['channel', 'pause', 'play', 'stop', 'record']">
-                    <button @click="remoteClicked(btn)" type="button" class="btn btn-outline-secondary" :disabled="checkDisabled(btn)">
+                    <button @click="remoteClicked(btn)" type="button" :class="['btn', (btn == 'record') ? 'btn-danger' : 'btn-outline-secondary']" :aria-label="btn" :disabled="checkDisabled(btn)">
                       <svg-icon :name="getBtnImageName(btn)" :title="btn"/>
                     </button>
                   </template>
                  </div>
 
                  <div class="btn-group btn-group-sm me-2" role="group" aria-label="Second group">
-                   <button @click="watchClicked()" type="button" class="btn btn-outline-secondary" :disabled="checkDisabled('watch')">
-                      <svg-icon name="tv" title="watch"/>
+                   <button @click="watchClicked()" type="button" class="btn btn-outline-secondary" aria-label="watch live" :disabled="checkDisabled('watch')">
+                      <svg-icon name="tv" title="watch live"/>
                    </button>
                  </div>
            </p>

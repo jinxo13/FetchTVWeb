@@ -1,0 +1,262 @@
+import myStore from "./store.js";
+import myUtils from "./utils.js";
+
+export default ()=>({
+    streamUrl,
+    findLiveRecording,
+    showPlayer,
+    closePlayer,
+    watchRecording,
+    watchLive,
+    idle,
+    latestMessageTime,
+    recordingFailed,
+    LIVE_POLL_COUNT,
+    LIVE_POLL_MSEC
+})
+
+const store = myStore();
+const state = store.state;
+const utils = myUtils();
+
+// How long to wait for the box to start recording the current program
+const LIVE_POLL_COUNT = 15;
+const LIVE_POLL_MSEC = 2000;
+
+function streamUrl(terminalId, recordingId) {
+    return 'stream?' + new URLSearchParams({terminal_id: terminalId, recording_id: recordingId});
+}
+
+/**
+ * The recording in progress on a channel: the latest one that has started and not yet ended.
+ */
+function findLiveRecording(recordings, terminalId, channelId, now) {
+    const live = (recordings || []).filter(function (rec) {
+        return rec.terminal_id === terminalId && String(rec.channel_id) === String(channelId) &&
+            rec.record_start <= now && now <= rec.record_end
+    });
+    live.sort(function (a, b) { return b.record_start - a.record_start });
+    return live.length > 0 ? live[0] : null;
+}
+
+// Identifies the current use of the player, so that a live lookup that finishes after the player
+// was closed (or reopened for something else) does not start playing
+let playerSession = 0;
+
+function showPlayer(title, src, options = {}) {
+    cleanUpRecording()
+    playerSession++;
+    state.player.title = title;
+    state.player.src = src;
+    state.player.live = !!options.live;
+    state.player.cleanup = null;
+    state.player.keep = false;
+    state.player.status = options.status || '';
+    state.player.error = options.error || '';
+    bootstrap.Modal.getOrCreateInstance(document.getElementById("playerModal")).show();
+}
+
+/**
+ * Live TV records the program in order to play it. When the player closes, a recording that was
+ * started for it is cancelled (which stops and deletes it), unless the user chose to keep it.
+ */
+function cleanUpRecording(request = utils.request) {
+    const cleanup = state.player.cleanup;
+    state.player.cleanup = null;
+    if (!cleanup || state.player.keep) {
+        return;
+    }
+    removeRecording(request, cleanup.terminal_id, cleanup.program_id, cleanup.recording_id);
+}
+
+function closePlayer(request) {
+    cleanUpRecording(request);
+    playerSession++;
+    // Dropping the source closes the connection, which stops the server's ffmpeg
+    state.player.src = '';
+    state.player.status = '';
+    state.player.error = '';
+}
+
+function watchRecording(recording) {
+    const title = recording.name + (recording.episode_title ? ' - ' + recording.episode_title : '');
+    showPlayer(title, streamUrl(recording.terminal_id, recording.id));
+}
+
+async function errorOf(response) {
+    try {
+        return (await response.json()).error || ('Server returned ' + response.status);
+    } catch (err) {
+        return 'Server returned ' + response.status;
+    }
+}
+
+// Clean-up that carries on after the player has gone, so that tests can wait for it
+const background = new Set();
+
+function track(promise) {
+    background.add(promise);
+    promise.finally(function () { background.delete(promise) });
+    return promise;
+}
+
+function idle() {
+    return Promise.all([...background]);
+}
+
+/**
+ * Stop a recording and delete it. Both are needed: cancelling stops it but leaves what was
+ * recorded in Stored. Cancelling a recording that has already finished does no harm.
+ */
+function removeRecording(request, terminalId, programId, recordingId) {
+    return track((async function () {
+        try {
+            await request('cancel_recording', {terminal_id: terminalId, program_id: programId});
+        } catch (err) {
+            console.log('Could not stop the live recording: ' + err);
+        }
+        try {
+            await request('delete_recording', {terminal_id: terminalId, recording_id: recordingId});
+        } catch (err) {
+            console.log('Could not delete the live recording: ' + err);
+        }
+    })());
+}
+
+/**
+ * The player was closed after the box was told to record, but before the recording showed up.
+ * Look for it for a while and cancel it, so closing the player does not leave a recording behind.
+ */
+function cancelLater(request, box, channelId, deps) {
+    return track(cancelLaterNow(request, box, channelId, deps));
+}
+
+async function cancelLaterNow(request, box, channelId, deps) {
+    const sleep = deps.sleep || utils.sleep;
+    const now = deps.now || (() => Date.now());
+    for (let i = 0; i < LIVE_POLL_COUNT; i++) {
+        await sleep(LIVE_POLL_MSEC);
+        let recording = null;
+        try {
+            recording = findLiveRecording(await fetchActiveRecordings(request, box.terminal_id), box.terminal_id, channelId, now());
+        } catch (err) {
+            return;
+        }
+        if (recording) {
+            await removeRecording(request, box.terminal_id, recording.program_id, recording.id);
+            return;
+        }
+    }
+}
+
+async function fetchMessages(request, since) {
+    try {
+        const response = await request('messages', {time: since});
+        const list = response.ok ? await response.json() : [];
+        return Array.isArray(list) ? list : [];
+    } catch (err) {
+        return [];
+    }
+}
+
+/** The time of the newest message the server has, so later messages can be told apart */
+async function latestMessageTime(request) {
+    const times = (await fetchMessages(request, 0)).map(function (msg) { return Number(msg.time) || 0 });
+    return Math.max(0, ...times);
+}
+
+/** True if the box reported, after `since`, that it could not start a recording */
+async function recordingFailed(request, terminalId, since) {
+    const messages = await fetchMessages(request, since);
+    return messages.some(function (msg) {
+        return msg.command === 'RECORD_PROGRAM_FAILURE' && msg.terminal_id === terminalId && Number(msg.time) > since
+    });
+}
+
+async function fetchActiveRecordings(request, terminalId) {
+    const response = await request('active_recordings', {terminal_id: terminalId});
+    return response.ok ? await response.json() : [];
+}
+
+/**
+ * Live TV: the box cannot stream what it is showing, so record the current program and play the
+ * recording while it is being made. An existing recording of the program is used if there is one.
+ */
+async function watchLive(box, deps = {}) {
+    const request = deps.request || utils.request;
+    const sleep = deps.sleep || utils.sleep;
+    const now = deps.now || (() => Date.now());
+    const channelId = box.state.channel_id;
+    const title = box.current_program.title || 'Live TV';
+    if (!channelId) {
+        showPlayer(title, '', {error: 'The box is not showing a channel.'});
+        return false;
+    }
+    showPlayer(title, '', {status: 'Looking for a recording of this program...'});
+    const session = playerSession;
+    let recording = findLiveRecording(await fetchActiveRecordings(request, box.terminal_id), box.terminal_id, channelId, now());
+    if (session !== playerSession) {
+        return false;
+    }
+    let started = false;
+    if (!recording) {
+        state.player.status = 'Starting a recording of this program...';
+        const since = await latestMessageTime(request);
+        if (session !== playerSession) {
+            return false;
+        }
+        const response = await request('send_remote_key', {terminal_id: box.terminal_id, remote_key: 'Record'});
+        if (response.ok) {
+            started = true;
+        }
+        if (session !== playerSession) {
+            if (started) {
+                cancelLater(request, box, channelId, deps);
+            }
+            return false;
+        }
+        if (!response.ok) {
+            state.player.status = '';
+            state.player.error = await errorOf(response);
+            return false;
+        }
+        for (let i = 0; i < LIVE_POLL_COUNT && !recording; i++) {
+            await sleep(LIVE_POLL_MSEC);
+            if (session !== playerSession) {
+                cancelLater(request, box, channelId, deps);
+                return false;
+            }
+            recording = findLiveRecording(await fetchActiveRecordings(request, box.terminal_id), box.terminal_id, channelId, now());
+            if (!recording && await recordingFailed(request, box.terminal_id, since)) {
+                if (session === playerSession) {
+                    state.player.status = '';
+                    state.player.error = 'The box could not start a recording. It may already be recording as many programs as it can.';
+                }
+                return false;
+            }
+        }
+        if (session !== playerSession) {
+            if (recording) {
+                removeRecording(request, box.terminal_id, recording.program_id, recording.id);
+            } else {
+                cancelLater(request, box, channelId, deps);
+            }
+            return false;
+        }
+    }
+    if (!recording) {
+        state.player.status = '';
+        state.player.error = 'The box did not start recording. Check that a tuner is free and try again.';
+        return false;
+    }
+    if (started) {
+        // Remove the recording again when the player closes, unless the user wants to keep it
+        state.player.cleanup = {terminal_id: box.terminal_id, program_id: recording.program_id, recording_id: recording.id};
+        state.player.status = 'A recording was started to play this. It is deleted when you close the player.';
+    } else {
+        state.player.status = '';
+    }
+    state.player.live = true;
+    state.player.src = streamUrl(box.terminal_id, recording.id);
+    return true;
+}

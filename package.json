@@ -1,0 +1,13 @@
+{
+  "name": "fetchtvweb",
+  "private": true,
+  "type": "module",
+  "description": "Test setup for the FetchTV Web UI (the app itself needs no build step)",
+  "scripts": {
+    "test": "node --test \"test/*.test.js\"",
+    "test:coverage": "node --test --experimental-test-coverage \"test/*.test.js\""
+  },
+  "devDependencies": {
+    "jsdom": "^31.3.0"
+  }
+}

@@ -17,6 +17,7 @@ const state = reactive({
     epgRegions: null,
     selectedProgram: null,
     recordings: [],
+    player: { 'title': '', 'src': '', 'status': '', 'error': '', 'live': false, 'cleanup': null, 'keep': false},
     prompt: { 'title': 'Prompt', 'text': 'Do something....', 'buttons': [], 'action': false}
 })
 
