@@ -8,7 +8,7 @@ export const modal = { shown: 0, show() { modal.shown++; }, hide() {} };
 
 export function setupBrowser() {
     const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>',
-        { url: 'http://192.168.1.5:5002/index.html', pretendToBeVisual: true });
+        { url: 'http://192.168.1.10:5002/index.html', pretendToBeVisual: true });
     const { window } = dom;
     globalThis.window = window;
     globalThis.document = window.document;

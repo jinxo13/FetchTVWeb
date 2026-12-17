@@ -208,12 +208,12 @@ class ReadEndpointTests(AppTestCase):
         channels = {"500": EpgChannel({"epg_id": 500, "name": "ABC", "regions": [1]}),
                     "501": EpgChannel({"epg_id": 501, "name": "Not in guide", "regions": [1]})}
         self.client.epg_channels = channels
-        self.client.epg_regions = {"1": EpgRegion(["QLD", "Brisbane"], "1"), "2": EpgRegion(["NSW", "Sydney"], "2")}
+        self.client.epg_regions = {"1": EpgRegion(["SA", "Adelaide"], "1"), "2": EpgRegion(["NSW", "Sydney"], "2")}
         self.client.get_epg.return_value = {"500": [Program(program_row(), {})]}
         result = self.get("/epg", for_date="2026-12-17T18:00:00").json
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["channel"]["name"], "ABC")
-        self.assertEqual([r["location"] for r in result[0]["regions"]], ["Brisbane"])
+        self.assertEqual([r["location"] for r in result[0]["regions"]], ["Adelaide"])
         self.assertEqual(result[0]["programs"][0]["epg_channel_id"], "500")
         self.assertEqual(self.get("/epg").status_code, 200)  # defaults to now
 
@@ -221,8 +221,8 @@ class ReadEndpointTests(AppTestCase):
         self.assertEqual(self.get("/epg", for_date="yesterday").status_code, 400)
 
     def test_epg_regions(self):
-        self.client.epg_regions = {"1": EpgRegion(["QLD", "Brisbane"], "1")}
-        self.assertEqual(self.get("/epg_regions").json[0]["state"], "QLD")
+        self.client.epg_regions = {"1": EpgRegion(["SA", "Adelaide"], "1")}
+        self.assertEqual(self.get("/epg_regions").json[0]["state"], "SA")
 
 
 class ActionEndpointTests(AppTestCase):
