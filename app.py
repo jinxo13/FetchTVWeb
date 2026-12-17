@@ -3,6 +3,7 @@ import logging
 import shutil
 import signal
 import subprocess
+import tempfile
 import threading
 from waitress import serve
 import os
@@ -339,6 +340,11 @@ def delete_recording():
     return __valid_response({'result': 'recording deleted'})
 
 
+def tail(text, size: int = 600) -> str:
+    """The end of a tool's error output, for the log"""
+    return text[-size:].decode('utf-8', 'replace').strip() if isinstance(text, bytes) else ''
+
+
 def pick_streams(info: dict) -> dict | None:
     """Choose what to play from ffprobe's description of a recording.
 
@@ -361,20 +367,26 @@ def pick_streams(info: dict) -> dict | None:
 
 def probe_streams(url: str) -> dict | None:
     """What to play from a recording (see pick_streams), or None if it cannot be read yet"""
-    command = [FFPROBE, '-v', 'error', '-protocol_whitelist', 'http,tcp', '-show_programs', '-show_streams',
-               '-of', 'json', url]
+    command = [FFPROBE, '-v', 'error', '-protocol_whitelist', 'http,tcp', '-seekable', '0', '-show_programs',
+               '-show_streams', '-of', 'json', url]
+    result = None
     try:
         result = subprocess.run(command, capture_output=True, timeout=PROBE_TIMEOUT_SEC)
         chosen = pick_streams(json.loads(result.stdout))
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError):
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError) as err:
+        detail = tail(getattr(result, 'stderr', b'')) or err
+        logger.warning('ffprobe could not read %s: %s', url, detail)
         return None
+    if not chosen:
+        logger.warning('ffprobe found no video in %s: %s', url, tail(result.stderr))
     if chosen and chosen['services'] > 1:
         logger.warning('%s has %d services with video, playing the first', url, chosen['services'])
     return chosen
 
 
 def ffmpeg_command(url: str, chosen: dict) -> list:
-    command = [FFMPEG, '-v', 'error', '-nostdin', '-protocol_whitelist', 'http,tcp', '-i', url,
+    # -seekable 0: a recording that is still being made advertises a huge length, so never seek in it
+    command = [FFMPEG, '-v', 'warning', '-nostdin', '-protocol_whitelist', 'http,tcp', '-seekable', '0', '-i', url,
                '-map', f"0:{chosen['video']}"]
     if chosen.get('audio') is not None:
         command += ['-map', f"0:{chosen['audio']}"]
@@ -405,18 +417,28 @@ def release_once(release):
 
 def run_ffmpeg(command: list, release):
     """Yield ffmpeg's output. Ffmpeg is stopped when the browser goes away or the stream ends."""
-    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    errors = tempfile.TemporaryFile()
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=errors)
+    sent = 0
     try:
         while True:
             chunk = process.stdout.read(STREAM_CHUNK_SIZE)
             if not chunk:
                 return
+            sent += len(chunk)
             yield chunk
     finally:
         process.kill()
         process.wait()
         process.stdout.close()
-        release()
+        try:
+            errors.seek(0)
+            message = tail(errors.read())
+            if message and not sent:
+                logger.warning('ffmpeg produced no video: %s', message)
+        finally:
+            errors.close()
+            release()
 
 
 @app.route("/stream")
