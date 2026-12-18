@@ -62,7 +62,7 @@ STREAM_WAIT_SEC = 5
 SERVER_THREADS = MAX_STREAMS * 2 + 6
 ACTION_ENDPOINTS = frozenset({
     'stream', 'stream_info', 'login', 'logout',
-    'send_remote_key', 'change_channel', 'cancel_recording', 'cancel_series', 'record_series',
+    'send_remote_key', 'set_standby', 'change_channel', 'cancel_recording', 'cancel_series', 'record_series',
     'record_program', 'delete_recording', 'delete_recordings', 'download',
     'start_channel_scan', 'stop_channel_scan', 'set_channel_region', 'forget_channel_scan',
 })
@@ -368,6 +368,60 @@ def send_remote_key():
     else:
         box.send_key(RemoteKey[remote_key])
     return __valid_response({'result': 'key sent'})
+
+
+# How long to wait for the box to say whether it is in standby, and when to ask again after the power key
+STANDBY_ANSWER_SEC = 5.0
+STANDBY_RECHECK_SEC = (3.0, 10.0)
+
+
+def __fresh_box(terminal_id: str, timeout: float):
+    """Asks the box for its whole state and waits for it (pyfetchtv replaces the box when it arrives), or None"""
+    old = fetchtv.get_box(terminal_id)
+    old.is_alive()
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        box = fetchtv.get_box(terminal_id)
+        if box is not None and box is not old:
+            return box
+        time.sleep(0.1)
+    return None
+
+
+def __ask_state_later(terminal_id: str) -> None:
+    """Asks the box for its state again a little later, so pages learn that it went to standby or woke"""
+    def ask():
+        box = fetchtv.get_box(terminal_id)
+        if box is not None:
+            box.is_alive()
+    for delay in STANDBY_RECHECK_SEC:
+        timer = threading.Timer(delay, ask)
+        timer.daemon = True
+        timer.start()
+
+
+@app.get("/set_standby")
+def set_standby():
+    """Puts the box in standby (standby=true) or wakes it (standby=false).
+
+    The box only has a power key, which toggles. So it is asked whether it is in standby first, and the key is
+    pressed only when it is not already as asked: it can never be toggled the wrong way by a stale state.
+    """
+    terminal_id = request.args.get('terminal_id', default='')
+    standby = request.args.get('standby', default='')
+    if not terminal_id or standby not in ('true', 'false'):
+        return __error_response('terminal_id and standby (true or false) are mandatory parameters', 400)
+    if not fetchtv.get_box(terminal_id):
+        return __error_response(NO_SUCH_BOX, 422)
+    want = standby == 'true'
+    box = __fresh_box(terminal_id, STANDBY_ANSWER_SEC)
+    if box is None:
+        return __error_response('The box did not say whether it is in standby. Try again.', 504)
+    if bool(box.is_in_standby) == want:
+        return __valid_response({'result': 'unchanged', 'standby': want})
+    box.send_key(RemoteKey.Power)
+    __ask_state_later(terminal_id)
+    return __valid_response({'result': 'key sent', 'standby': want})
 
 
 @app.get("/dvb_channels")

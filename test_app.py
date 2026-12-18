@@ -324,6 +324,52 @@ class ActionEndpointTests(AppTestCase):
         self.assertEqual(cross.status_code, 403)
 
 
+class StandbyTests(AppTestCase):
+    """The power key toggles, so the box is asked for its state first and the key pressed only when needed"""
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(patch.object(app, "STANDBY_ANSWER_SEC", 0.5))
+        self.enterContext(patch.object(app, "STANDBY_RECHECK_SEC", ()))  # no timers outliving a test
+        self.standby = False
+
+        def answer(_terminal_id):  # the box's I_AM_ALIVE: pyfetchtv makes a new box from it
+            self.box = FetchTvBox(self.handler, {**box_json(), "standby": self.standby})
+
+        self.handler.send_is_alive.side_effect = answer
+
+    def test_the_box_is_put_in_standby_and_asked_again_later(self):
+        app.STANDBY_RECHECK_SEC = (0.01,)
+        response = self.get("/set_standby", terminal_id=TID, standby="true")
+        self.assertEqual(response.json, {"result": "key sent", "standby": True})
+        self.handler.send_remote_key.assert_called_once_with(TID, RemoteKey.Power)
+        time.sleep(0.2)
+        self.assertEqual(self.handler.send_is_alive.call_count, 2, "asked once before, and again after")
+
+    def test_nothing_is_pressed_when_the_box_is_already_as_asked(self):
+        self.standby = True
+        self.assertEqual(self.get("/set_standby", terminal_id=TID, standby="true").json["result"], "unchanged")
+        self.assertEqual(self.get("/set_standby", terminal_id=TID, standby="false").json["result"], "key sent")
+        self.handler.send_remote_key.assert_called_once_with(TID, RemoteKey.Power)
+
+    def test_no_answer_from_the_box_presses_nothing(self):
+        self.handler.send_is_alive.side_effect = None
+        response = self.get("/set_standby", terminal_id=TID, standby="true")
+        self.assertEqual(response.status_code, 504)
+        self.handler.send_remote_key.assert_not_called()
+
+    def test_bad_requests(self):
+        self.assertEqual(self.get("/set_standby", terminal_id=TID, standby="maybe").status_code, 400)
+        self.assertEqual(self.get("/set_standby", terminal_id="nope", standby="true").status_code, 422)
+        cross = self.http.get("/set_standby", query_string={"terminal_id": TID, "standby": "true"},
+                              headers={"Sec-Fetch-Site": "cross-site"})
+        self.assertEqual(cross.status_code, 403)
+
+    def test_the_page_is_told_whether_the_box_is_in_standby(self):
+        self.client.get_boxes.return_value = {TID: FetchTvBox(self.handler, {**box_json(), "standby": True})}
+        self.assertIs(self.get("/boxes").json[TID]["is_in_standby"], True)
+
+
 class BoxFolderTestCase(AppTestCase):
     """Recordings served by a stand-in for the box's DLNA server"""
 

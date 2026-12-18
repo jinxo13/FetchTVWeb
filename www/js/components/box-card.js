@@ -60,6 +60,35 @@ const { defineComponent } = Vue;
             return actions.act(this.remoteKey(btn), 'send_remote_key', {'terminal_id': this.box.terminal_id, 'remote_key': key},
                 {failure: 'The box did not take the ' + btn + ' key'})
         },
+        /** Standby or wake. Asks first if the TV is showing something, then waits for the box to report it. */
+        async powerClicked() {
+            if (!this.box) {
+                return
+            }
+            const terminalId = this.box.terminal_id
+            const want = !this.standby
+            if (want && this.watching) {
+                const yes = await prompt.confirmAction({title: 'Put the box in standby?',
+                    text: 'The TV is showing <b>' + utils.escapeHtml(this.currentProgramTitle) + '</b>. Standby turns the ' +
+                        'picture off for anyone watching.<br>Scheduled recordings still happen.',
+                    confirm: 'Standby', dismiss: 'Leave it on', danger: false})
+                if (!yes) {
+                    return
+                }
+            }
+            const key = this.remoteKey('power')
+            const ok = await actions.act(key, 'set_standby', {terminal_id: terminalId, standby: String(want)},
+                {failure: want ? 'Could not put the box in standby' : 'Could not wake the box'})
+            if (!ok) {
+                return
+            }
+            const done = await actions.waitFor(key, want ? 'Going to standby…' : 'Waking up…',
+                () => !!store.getBox(terminalId)?.is_in_standby === want,
+                {late: 'The box has not yet reported that it is ' + (want ? 'in standby' : 'awake')})
+            if (done) {
+                actions.toast(want ? 'The box is in standby. Scheduled recordings still happen.' : 'The box is awake')
+            }
+        },
         remoteKey(btn) {
             return 'remote:' + this.box.terminal_id + ':' + btn
         },
@@ -119,6 +148,9 @@ const { defineComponent } = Vue;
             if (!this.box) {
                 return 'text-bg-secondary'
             }
+            if (this.standby) {
+                return 'text-bg-dark'
+            }
             return (String(this.box.state.play_state).toLowerCase() == 'idle') ? 'text-bg-secondary' : 'text-bg-primary'
         },
         boxStateLabel() {
@@ -129,7 +161,19 @@ const { defineComponent } = Vue;
             return this.box.lastReceived >= new Date() - 1 * 60 * 1000 // 1 minute
         },
         boxState() {
-            return (this.box) ? this.box.state.play_state : 'Unknown'
+            if (!this.box) {
+                return 'Unknown'
+            }
+            return this.standby ? 'Standby' : this.box.state.play_state
+        },
+        standby() {
+            return !!this.box?.is_in_standby
+        },
+        watching() {
+            return !this.standby && ['live', 'playing', 'paused'].includes(String(this.box?.state?.play_state).toLowerCase())
+        },
+        powerPending() {
+            return this.ui.pending[this.remoteKey('power')] || ''
         },
         pendingDeleteCount() {
             // The server sends a count, or an empty list when there is nothing pending
@@ -217,10 +261,11 @@ const { defineComponent } = Vue;
         </div>
 
         <div class="remote d-flex flex-wrap align-items-center gap-2 mt-3">
-          <button @click="remoteClicked('power')" type="button" class="btn btn-outline-secondary" aria-label="power" title="Power"
-                  :disabled="remoteBusy('power')">
-            <span v-if="remoteBusy('power')" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
-            <i v-else class="bi bi-power" aria-hidden="true"></i></button>
+          <button @click="powerClicked()" type="button" :class="['btn', standby ? 'btn-success' : 'btn-outline-secondary']"
+                  :aria-label="standby ? 'wake' : 'standby'" :disabled="remoteBusy('power') || !!powerPending"
+                  :title="standby ? 'Wake the box' : 'Put the box in standby (scheduled recordings still happen)'">
+            <span v-if="remoteBusy('power') || powerPending" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+            <i v-else class="bi bi-power me-1" aria-hidden="true"></i>{{ powerPending || (standby ? 'Wake' : 'Standby') }}</button>
           <div class="btn-group" role="group" aria-label="Remote control">
             <template v-for="btn in ['channel', 'pause', 'play', 'stop', 'record']">
               <button @click="remoteClicked(btn)" type="button" :class="['btn', (btn == 'record') ? 'btn-danger' : 'btn-outline-secondary']"

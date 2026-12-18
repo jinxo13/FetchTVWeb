@@ -17,6 +17,7 @@ const seriesRecordingsElement = (await import('../www/js/components/series-recor
 const searchGuideElement = (await import('../www/js/components/search-guide-card.js')).default().searchGuideElement;
 const actions = (await import('../www/js/actions.js')).default();
 const toasts = () => actions.ui.toasts.map((t) => t.kind + ': ' + t.message);
+const text = (root) => root.textContent.replace(/\s+/g, ' ');
 const wait = (msec = 20) => new Promise((resolve) => setTimeout(resolve, msec));
 
 const TID = '100|AA:BB';
@@ -84,6 +85,55 @@ test('pressing record sends the Record key to the box', async () => {
     buttons('record').click();
     await tick();
     assert.deepEqual(calls[0], { path: 'send_remote_key', params: { terminal_id: TID, remote_key: 'Record' } });
+});
+
+test('standby asks first while the TV shows something, then waits for the box to report it', async () => {
+    const calls = stubFetch(() => ({ result: 'key sent', standby: true }));
+    view = mount(boxElement, { box: addBox() });
+    assert.equal(text(buttons('standby')).trim(), 'Standby');
+    buttons('standby').click();
+    await tick();
+    assert.equal(state.prompt.title, 'Put the box in standby?');
+    assert.match(state.prompt.text, /Scheduled recordings still happen/);
+    state.prompt.action('Leave it on');
+    await wait();
+    assert.equal(calls.length, 0, 'leaving it on sends nothing');
+
+    buttons('standby').click();
+    await tick();
+    state.prompt.action('Standby');
+    await wait();
+    assert.deepEqual(calls, [{ path: 'set_standby', params: { terminal_id: TID, standby: 'true' } }]);
+    assert.match(text(view.root), /Going to standby…/);
+    state.boxes[TID].is_in_standby = true;  // the box reports it
+    await wait();
+    assert.ok(toasts().includes('success: The box is in standby. Scheduled recordings still happen.'));
+    assert.equal(text(buttons('wake')).trim(), 'Wake');
+    assert.match(text(view.root), /Standby/);
+});
+
+test('waking a box in standby, or putting an idle one in standby, needs no confirmation', async () => {
+    const calls = stubFetch(() => ({ result: 'key sent' }));
+    view = mount(boxElement, { box: addBox({ is_in_standby: true, state: { play_state: 'IDLE', channel_id: '' } }) });
+    assert.match(buttons('wake').className, /btn-success/);
+    buttons('wake').click();
+    await wait();
+    assert.deepEqual(calls.map((c) => c.params.standby), ['false']);
+    state.boxes[TID].is_in_standby = false;
+    await wait();
+    assert.ok(toasts().includes('success: The box is awake'));
+    buttons('standby').click();
+    await wait();
+    assert.deepEqual(calls.map((c) => c.params.standby), ['false', 'true'], 'idle: nobody to warn');
+});
+
+test('a box that does not answer is reported, and nothing waits', async () => {
+    stubFetch(() => ({ ok: false, status: 504, json: { error: 'The box did not say whether it is in standby. Try again.' } }));
+    view = mount(boxElement, { box: addBox({ state: { play_state: 'IDLE', channel_id: '' } }) });
+    buttons('standby').click();
+    await wait();
+    assert.deepEqual(toasts(), ['danger: Could not put the box in standby: The box did not say whether it is in standby. Try again.']);
+    assert.equal(buttons('standby').disabled, false);
 });
 
 test('play and pause both send PlayPause', async () => {
