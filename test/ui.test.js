@@ -392,6 +392,35 @@ test('the guide places programmes by time, marks what is booked and opens a prog
         program_ids: [2], epg_channels: ['42'] });
 });
 
+test('finding a programme in the guide highlights it, hides channels without it, and steps through matches', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const start = guideModule.windowStart(0, Date.now());
+    const channel = (id, programs) => ({ channel: { id, image_url: id + '.png', description: 'C' + id, type: 'tv' },
+        regionIds: [1], regions: [], programs: programs.map(([pid, title, at]) => ({ program_id: pid, title,
+            start: start + at * HOUR, end: start + (at + 1) * HOUR, epg_channel_id: String(id) })) });
+    state.epg = [channel(1, [[1, 'News', 3], [2, 'Quiz', 4]]), channel(2, [[3, 'Film', 3]]), channel(3, [[4, 'Late News', 1]])];
+    view = mount(guideModule.guideElement, { channels: {} });
+    assert.equal(view.root.querySelector('img.channel-logo').classList.contains('channel-logo-plain'), true, 'no dark tile');
+    view.vm.programQuery = 'news';
+    await tick();
+    assert.equal(view.root.querySelectorAll('.guide-row').length, 2, 'the channel without a match is hidden');
+    assert.deepEqual([...view.root.querySelectorAll('.guide-program.match .title')].map((e) => e.textContent), ['News', 'Late News']);
+    assert.equal(view.root.querySelectorAll('.guide-program.dimmed').length, 1);
+    t.mock.timers.tick(400);
+    await tick();
+    assert.equal(view.root.querySelector('.guide-program.current .title').textContent, 'Late News', 'the first match not yet over');
+    assert.match(text(view.root), /1 of 2/);
+    view.root.querySelector('button[aria-label="Next match"]').click();
+    await tick();
+    assert.equal(view.root.querySelector('.guide-program.current .title').textContent, 'News');
+    view.root.querySelector('button[aria-label="Next match"]').click();
+    await tick();
+    assert.equal(view.root.querySelector('.guide-program.current .title').textContent, 'Late News', 'round again');
+    view.vm.programQuery = 'cricket';
+    await tick();
+    assert.match(text(view.root), /Nothing in this day's guide matches “cricket”/);
+});
+
 // ---- labels ----
 
 test('labels for episodes, durations and days', () => {

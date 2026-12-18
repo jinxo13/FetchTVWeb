@@ -14,6 +14,8 @@ body { min-height: 100vh; }
 .channel-logo { background: #111; border-radius: .375rem; object-fit: contain; padding: .15rem; flex: none; }
 .channel-logo-sm { width: 2.75rem; height: 1.75rem; }
 .channel-logo-md { width: 4rem; height: 2.5rem; }
+/* The guide's logos come with their own background */
+.channel-logo-plain { background: transparent; padding: 0; border-radius: .25rem; }
 
 .line-clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .min-w-0 { min-width: 0; }
@@ -61,6 +63,9 @@ body { min-height: 100vh; }
 .guide-program:hover, .guide-program:focus-visible { background: var(--bs-primary-bg-subtle); border-color: var(--bs-primary-border-subtle); }
 .guide-program.on-now { border-color: var(--bs-primary); }
 .guide-program.recording { box-shadow: inset 3px 0 0 var(--bs-danger); }
+.guide-program.match { background: var(--bs-warning-bg-subtle); border-color: var(--bs-warning-border-subtle); }
+.guide-program.match.current { outline: 2px solid var(--bs-warning); outline-offset: -2px; }
+.guide-program.dimmed { opacity: .4; }
 .guide-program .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .guide-program .sub { color: var(--bs-secondary-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .75rem; }
 .guide-now { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--bs-danger); z-index: 1; pointer-events: none; }
