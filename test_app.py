@@ -757,17 +757,21 @@ class StreamWithRealFfmpegTests(AppTestCase):
         self.assertAlmostEqual(rest, whole - 12, delta=2)  # from a keyframe at or a little before 12 s
 
 
+GOOD = "correct horse battery"
+BAD = "wrong horse battery"
+
+
 class LoginTests(unittest.TestCase):
     def setUp(self):
         self.http = app.app.test_client()
         self.client = Mock(is_connected=True, login_error=None)
         self.client.get_boxes.return_value = {}
         self.enterContext(patch.object(app, "fetchtv", self.client))
-        self.enterContext(patch.dict(os.environ, {"PIN": "0123"}))
+        self.enterContext(patch.dict(os.environ, {"PIN": "0123", "WEB_PASSWORD": GOOD}))
         self.enterContext(patch.object(app, "login_guard", app.LoginGuard()))
 
-    def login(self, pin, address="192.0.2.20"):
-        return self.http.post("/login", data={"pin": pin}, environ_base={"REMOTE_ADDR": address})
+    def login(self, password, address="192.0.2.20"):
+        return self.http.post("/login", data={"password": password}, environ_base={"REMOTE_ADDR": address})
 
     def test_pages_and_data_need_a_login(self):
         self.assertEqual(self.http.get("/index.html").headers["Location"], "login")
@@ -784,7 +788,7 @@ class LoginTests(unittest.TestCase):
         self.assertEqual(self.http.get("/health").status_code, 200)
 
     def test_logging_in_and_out(self):
-        response = self.login("0123")
+        response = self.login(GOOD)
         self.assertEqual((response.status_code, response.headers["Location"]), (303, "index.html"))
         cookie = response.headers["Set-Cookie"]
         self.assertIn("HttpOnly", cookie)
@@ -795,26 +799,43 @@ class LoginTests(unittest.TestCase):
         self.assertEqual(self.http.post("/logout").headers["Location"], "login")
         self.assertEqual(self.http.get("/boxes").status_code, 401)
 
-    def test_a_wrong_pin(self):
-        response = self.login("9999")
-        self.assertEqual(response.headers["Location"], "login?error=pin")
+    def test_a_wrong_password(self):
+        response = self.login(BAD)
+        self.assertEqual(response.headers["Location"], "login?error=password")
         self.assertEqual(self.http.get("/boxes").status_code, 401)
-        self.assertEqual(self.login("").headers["Location"], "login?error=pin")
+        self.assertEqual(self.login("").headers["Location"], "login?error=password")
 
-    def test_without_a_pin_configured_nobody_can_log_in(self):
-        with patch.dict(os.environ, {"PIN": ""}):
-            self.assertEqual(self.login("").headers["Location"], "login?error=pin")
+    def test_the_fetch_pin_is_not_the_password(self):
+        self.assertEqual(self.login("0123").headers["Location"], "login?error=password")
 
-    def test_too_many_wrong_pins_lock_the_address_out(self):
+    def test_without_a_password_configured_nobody_can_log_in(self):
+        with patch.dict(os.environ, {"WEB_PASSWORD": ""}), patch.object(app.logger, "error") as error:
+            self.assertEqual(self.login("").headers["Location"], "login?error=unset")
+            self.assertEqual(self.login("0123").headers["Location"], "login?error=unset")
+        self.assertEqual(error.call_count, 2)
+        self.assertEqual(self.http.get("/boxes").status_code, 401)
+
+    def test_the_password_is_checked_at_startup(self):
+        with patch.object(app.logger, "error") as error, patch.object(app.logger, "warning") as warning:
+            with patch.dict(os.environ, {"WEB_PASSWORD": ""}):
+                app.check_web_password()
+            self.assertEqual((error.call_count, warning.call_count), (1, 0))
+            with patch.dict(os.environ, {"WEB_PASSWORD": "short"}):
+                app.check_web_password()
+            self.assertEqual((error.call_count, warning.call_count), (1, 1))
+            app.check_web_password()
+            self.assertEqual((error.call_count, warning.call_count), (1, 1))
+
+    def test_too_many_wrong_passwords_lock_the_address_out(self):
         for _ in range(app.LOGIN_FAILURES_PER_ADDRESS):
-            self.login("9999")
-        self.assertEqual(self.login("0123").headers["Location"], "login?error=locked")
-        self.assertEqual(self.login("0123", "192.0.2.21").headers["Location"], "index.html")
+            self.login(BAD)
+        self.assertEqual(self.login(GOOD).headers["Location"], "login?error=locked")
+        self.assertEqual(self.login(GOOD, "192.0.2.21").headers["Location"], "index.html")
 
-    def test_too_many_wrong_pins_from_everywhere_lock_everyone_out(self):
+    def test_too_many_wrong_passwords_from_everywhere_lock_everyone_out(self):
         for i in range(app.LOGIN_FAILURES_IN_ALL):
-            self.login("9999", f"192.0.2.{100 + i}")
-        self.assertEqual(self.login("0123", "192.0.2.50").headers["Location"], "login?error=locked")
+            self.login(BAD, f"192.0.2.{100 + i}")
+        self.assertEqual(self.login(GOOD, "192.0.2.50").headers["Location"], "login?error=locked")
 
     def test_the_lockout_ends(self):
         clock = [1000.0]
@@ -827,14 +848,72 @@ class LoginTests(unittest.TestCase):
 
     def test_a_good_login_clears_the_count(self):
         for _ in range(app.LOGIN_FAILURES_PER_ADDRESS - 1):
-            self.login("9999")
-        self.login("0123")
-        self.login("9999")
-        self.assertEqual(self.login("0123").headers["Location"], "index.html")
+            self.login(BAD)
+        self.login(GOOD)
+        self.login(BAD)
+        self.assertEqual(self.login(GOOD).headers["Location"], "index.html")
 
     def test_cross_site_logins_are_refused(self):
-        response = self.http.post("/login", data={"pin": "0123"}, headers={"Sec-Fetch-Site": "cross-site"})
+        response = self.http.post("/login", data={"password": GOOD}, headers={"Sec-Fetch-Site": "cross-site"})
         self.assertEqual(response.status_code, 403)
+
+
+class ForwardedForTests(unittest.TestCase):
+    PROXY = "198.51.100.5"
+
+    def seen(self, networks, remote, forwarded=None, proto=None):
+        """The address and scheme the app sees for one request"""
+        seen = {}
+
+        def inner(environ, start_response):
+            seen.update(address=environ["REMOTE_ADDR"], scheme=environ["wsgi.url_scheme"])
+            return []
+
+        environ = {"REMOTE_ADDR": remote, "wsgi.url_scheme": "http"}
+        if forwarded is not None:
+            environ["HTTP_X_FORWARDED_FOR"] = forwarded
+        if proto is not None:
+            environ["HTTP_X_FORWARDED_PROTO"] = proto
+        app.ForwardedFor(inner, app.trusted_networks(networks))(environ, None)
+        return seen["address"], seen["scheme"]
+
+    def test_a_trusted_proxy_passes_on_the_client(self):
+        self.assertEqual(self.seen("198.51.100.0/24", self.PROXY, "192.0.2.20", "https"), ("192.0.2.20", "https"))
+
+    def test_the_client_is_the_last_address_that_is_not_a_proxy(self):
+        # a client can put anything in the header; the proxies append the real address after it
+        self.assertEqual(self.seen("198.51.100.0/24", self.PROXY, "203.0.113.9, 192.0.2.20, 198.51.100.7")[0],
+                         "192.0.2.20")
+
+    def test_headers_from_anyone_else_are_ignored(self):
+        self.assertEqual(self.seen("198.51.100.0/24", "192.0.2.30", "192.0.2.20", "https"), ("192.0.2.30", "http"))
+        self.assertEqual(self.seen("", self.PROXY, "192.0.2.20", "https"), (self.PROXY, "http"))
+
+    def test_odd_headers_change_nothing(self):
+        self.assertEqual(self.seen("198.51.100.0/24", self.PROXY), (self.PROXY, "http"))
+        self.assertEqual(self.seen("198.51.100.0/24", self.PROXY, " , ", "gopher"), (self.PROXY, "http"))
+        self.assertEqual(self.seen("198.51.100.0/24", self.PROXY, "198.51.100.8")[0], self.PROXY)
+
+    def test_the_setting(self):
+        self.assertEqual([str(n) for n in app.trusted_networks(" 172.16.0.0/12, 198.51.100.5 ,,")],
+                         ["172.16.0.0/12", "198.51.100.5/32"])
+        with patch.object(app.logger, "error") as error:
+            self.assertEqual([str(n) for n in app.trusted_networks("caddy, 10.0.0.0/8")], ["10.0.0.0/8"])
+        error.assert_called_once()
+
+    def test_lockouts_count_the_client_behind_the_proxy(self):
+        guard = app.LoginGuard()
+        http = app.app.test_client()
+        with patch.object(app, "login_guard", guard), patch.dict(os.environ, {"WEB_PASSWORD": GOOD}), \
+                patch.object(app.app, "wsgi_app", app.ForwardedFor(app.app.wsgi_app, app.trusted_networks(
+                    "198.51.100.0/24"))):
+            for _ in range(app.LOGIN_FAILURES_PER_ADDRESS):
+                http.post("/login", data={"password": BAD}, environ_base={"REMOTE_ADDR": self.PROXY},
+                          headers={"X-Forwarded-For": "192.0.2.20"})
+            other = http.post("/login", data={"password": GOOD}, environ_base={"REMOTE_ADDR": self.PROXY},
+                              headers={"X-Forwarded-For": "192.0.2.21"})
+        self.assertEqual(other.headers["Location"], "index.html")
+        self.assertTrue(guard.locked("192.0.2.20"))
 
 
 class StreamTokenTests(AppTestCase):

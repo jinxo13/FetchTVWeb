@@ -15,3 +15,6 @@ build
 /.idea/
 node_modules/
 /lcov.info
+# Local Compose settings, such as joining a reverse proxy
+/docker-compose.override.yaml
+/docker-compose.override.yml

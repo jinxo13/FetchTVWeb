@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import math
@@ -31,7 +32,9 @@ NO_SUCH_BOX = 'No such Box matching the provided terminal_id'
 COULD_NOT_READ = 'Could not read %s: %s'
 BASE_DIR = 'www'
 LOGIN_PAGE = 'login.html'
-# Logging in: the Fetch account PIN. Wrong PINs from one address, or from everywhere, lock logins for a while.
+# Logging in: WEB_PASSWORD from .env (not the Fetch PIN). Wrong passwords from one address, or from
+# everywhere, lock logins for a while.
+WEB_PASSWORD_MIN = 12
 LOGIN_FAILURES_PER_ADDRESS = 5
 LOGIN_FAILURES_IN_ALL = 20
 LOGIN_LOCKOUT_SEC = 300
@@ -79,7 +82,7 @@ def reject_cross_site_actions():
 
 
 class LoginGuard:
-    """Counts wrong PINs, per address and in all, and refuses logins for a while after too many"""
+    """Counts wrong passwords, per address and in all, and refuses logins for a while after too many"""
 
     def __init__(self, clock=time.monotonic):
         self.clock = clock
@@ -167,14 +170,17 @@ def login_page():
 def login():
     address = request.remote_addr or ''
     if login_guard.locked(address):
-        logger.warning('Login refused from %s: too many wrong PINs', address)
+        logger.warning('Login refused from %s: too many wrong passwords', address)
         return flask.redirect('login?error=locked', 303)
-    pin = os.getenv('PIN') or ''
-    given = request.form.get('pin', '')
-    if not pin or not hmac.compare_digest(given.encode(), pin.encode()):
+    password = os.getenv('WEB_PASSWORD') or ''
+    if not password:
+        logger.error('Login refused: WEB_PASSWORD is not set in .env')
+        return flask.redirect('login?error=unset', 303)
+    given = request.form.get('password', '')
+    if not hmac.compare_digest(given.encode(), password.encode()):
         login_guard.failed(address)
-        logger.warning('Wrong PIN from %s', address)
-        return flask.redirect('login?error=pin', 303)
+        logger.warning('Wrong password from %s', address)
+        return flask.redirect('login?error=password', 303)
     login_guard.succeeded(address)
     session.clear()
     session['user'] = True
@@ -743,6 +749,14 @@ def recordings():
     return __valid_response(result)
 
 
+def check_web_password():
+    password = os.getenv('WEB_PASSWORD') or ''
+    if not password:
+        logger.error('WEB_PASSWORD is not set in .env: nobody can log in until it is')
+    elif len(password) < WEB_PASSWORD_MIN:
+        logger.warning('WEB_PASSWORD is short: use at least %d characters', WEB_PASSWORD_MIN)
+
+
 def start_client(client):
     global fetchtv, startup_error
     fetchtv = client
@@ -758,6 +772,47 @@ def start_client(client):
     logger.error("FetchTV unavailable (%s). Restart after resolving the issue.", startup_error)
 
 
+def trusted_networks(setting: str) -> list:
+    """TRUSTED_PROXIES: comma-separated addresses or networks of reverse proxies, such as 172.16.0.0/12"""
+    networks = []
+    for item in setting.split(','):
+        if item.strip():
+            try:
+                networks.append(ipaddress.ip_network(item.strip(), strict=False))
+            except ValueError:
+                logger.error('TRUSTED_PROXIES: %r is not an address or network, ignored', item.strip())
+    return networks
+
+
+class ForwardedFor:
+    """Behind a trusted reverse proxy, takes the client's address (and http or https) from the headers the
+    proxy adds, so that login lockouts count each client and not the proxy. Anyone else's headers are ignored."""
+
+    def __init__(self, wsgi_app, networks: list):
+        self.wsgi_app = wsgi_app
+        self.networks = networks
+
+    def trusted(self, address: str) -> bool:
+        try:
+            ip = ipaddress.ip_address(address.strip())
+        except ValueError:
+            return False
+        return any(ip in network for network in self.networks)
+
+    def __call__(self, environ, start_response):
+        if self.networks and self.trusted(environ.get('REMOTE_ADDR', '')):
+            # Proxies append the address they received from, so the client is the last one not a proxy
+            chain = [a.strip() for a in environ.get('HTTP_X_FORWARDED_FOR', '').split(',') if a.strip()]
+            while chain and self.trusted(chain[-1]):
+                chain.pop()
+            if chain:
+                environ['REMOTE_ADDR'] = chain[-1]
+            scheme = environ.get('HTTP_X_FORWARDED_PROTO', '').split(',')[0].strip().lower()
+            if scheme in ('http', 'https'):
+                environ['wsgi.url_scheme'] = scheme
+        return self.wsgi_app(environ, start_response)
+
+
 def shutdown(signum, frame):
     raise SystemExit(0)
 
@@ -765,6 +820,9 @@ def shutdown(signum, frame):
 if __name__ == "__main__":
     load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
     signal.signal(signal.SIGTERM, shutdown)
+    check_web_password()
+    app.wsgi_app = ForwardedFor(app.wsgi_app, trusted_networks(os.getenv('TRUSTED_PROXIES', '')))
     with FetchTV(ping_sec=30) as client:
         start_client(client)
-        serve(app, host="0.0.0.0", port=5001)
+        # Waitress would drop X-Forwarded-For before the app sees it; ForwardedFor decides whom to believe
+        serve(app, host="0.0.0.0", port=5001, clear_untrusted_proxy_headers=False)

@@ -15,8 +15,8 @@
         <h1 class="h4 mt-3">FetchTV Web Client</h1>
     </div>
     <form method="post" action="login" class="card card-body shadow-sm">
-        <label for="pin" class="form-label">Fetch account PIN</label>
-        <input type="password" class="form-control mb-3" id="pin" name="pin" inputmode="numeric"
+        <label for="password" class="form-label">Password</label>
+        <input type="password" class="form-control mb-3" id="password" name="password"
                autocomplete="current-password" required autofocus>
         <div id="error" class="alert alert-danger py-2" role="alert" hidden></div>
         <button type="submit" class="btn btn-primary w-100">Log in</button>
@@ -24,8 +24,9 @@
 </main>
 <script>
     const messages = {
-        pin: 'That PIN is not right.',
-        locked: 'Too many wrong PINs. Wait a few minutes and try again.'
+        password: 'That password is not right.',
+        locked: 'Too many wrong passwords. Wait a few minutes and try again.',
+        unset: 'No password is set. Add WEB_PASSWORD to the server\'s .env and restart it.'
     };
     const error = messages[new URLSearchParams(globalThis.location.search).get('error')];
     if (error) {
