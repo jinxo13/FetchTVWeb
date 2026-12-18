@@ -109,7 +109,6 @@ const playerElement = defineComponent({
             playing: false,
             muted: false,
             volume: 1,
-            pipSupported: false,
             hostname: globalThis.location.hostname
         }
     },
@@ -221,14 +220,6 @@ const playerElement = defineComponent({
             this.muted = this.$refs.video.muted
             this.volume = this.$refs.video.volume
         },
-        /** The browser's own floating window, which stays over other apps (with only the browser's controls) */
-        togglePictureInPicture() {
-            const video = this.$refs.video
-            const done = document.pictureInPictureElement ? document.exitPictureInPicture() : video.requestPictureInPicture()
-            if (done?.catch) {
-                done.catch((err) => { this.state.player.error = 'Picture-in-picture is not available: ' + err.message })
-            }
-        },
         toggleMaximised() {
             this.maximised = !this.maximised
             this.saveGeometry()
@@ -335,7 +326,6 @@ const playerElement = defineComponent({
         const video = this.$refs.video
         this.fullscreenSupported = !!(panel.requestFullscreen || panel.webkitRequestFullscreen || video.webkitEnterFullscreen)
         this.castSupported = !!video.remote
-        this.pipSupported = !!(document.pictureInPictureEnabled && video.requestPictureInPicture)
         if (this.castSupported) {
             try {
                 video.remote.watchAvailability((available) => { this.castAvailable = available })
@@ -373,7 +363,7 @@ const playerElement = defineComponent({
         <button type="button" class="btn btn-sm btn-link text-reset" @click="close()" aria-label="Close" title="Close (Esc)">
           <i class="bi bi-x-lg"></i></button>
       </div>
-      <video ref="video" autoplay playsinline
+      <video ref="video" autoplay playsinline disablepictureinpicture
              @click="togglePlay()" @dblclick="fullscreenSupported && toggleFullscreen()"
              @play="playing = true" @pause="playing = false" @emptied="playing = false" @volumechange="onVolumeChange"
              @error="onError" @playing="onPlaying" @timeupdate="onTimeUpdate"></video>
@@ -397,9 +387,6 @@ const playerElement = defineComponent({
           <i class="bi" :class="muted || volume === 0 ? 'bi-volume-mute-fill' : 'bi-volume-up-fill'"></i></button>
         <input type="range" class="form-range player-volume" min="0" max="1" step="0.05" :value="muted ? 0 : volume"
                aria-label="Volume" @input="setVolume($event.target.value)">
-        <button v-if="pipSupported" type="button" class="btn btn-sm btn-link text-reset" @click="togglePictureInPicture()"
-                aria-label="Picture in picture" title="Picture in picture: stays over other windows, without the seek bar">
-          <i class="bi bi-pip"></i></button>
       </div>
       <div class="px-2 pb-2">
         <div v-if="state.player.status" class="text-body-secondary small mt-2" role="status">{{ state.player.status }}</div>

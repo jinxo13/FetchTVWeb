@@ -570,33 +570,6 @@ test('keys: Space plays and pauses, M mutes, but not on a button or while typing
     assert.equal(video().muted, true);
 });
 
-test('picture-in-picture: the browser\'s own floating window, where there is one', async (t) => {
-    view = mount(playerElement);
-    await tick();
-    assert.equal(buttons('Picture in picture'), null);
-    view.unmount();
-    const calls = [];
-    Object.defineProperty(document, 'pictureInPictureEnabled', { value: true, configurable: true });
-    window.HTMLVideoElement.prototype.requestPictureInPicture = function () { calls.push('enter'); return Promise.resolve(); };
-    document.exitPictureInPicture = () => { calls.push('exit'); return Promise.resolve(); };
-    t.after(() => {
-        delete document.pictureInPictureEnabled;
-        delete window.HTMLVideoElement.prototype.requestPictureInPicture;
-        delete document.exitPictureInPicture;
-        delete document.pictureInPictureElement;
-    });
-    view = mount(playerElement);
-    await tick();
-    buttons('Picture in picture').click();
-    Object.defineProperty(document, 'pictureInPictureElement', { value: video(), configurable: true });
-    buttons('Picture in picture').click();
-    assert.deepEqual(calls, ['enter', 'exit']);
-    document.exitPictureInPicture = () => Promise.reject(new Error('busy'));
-    buttons('Picture in picture').click();
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    assert.equal(state.player.error, 'Picture-in-picture is not available: busy');
-});
-
 test('the player shows status and errors', async () => {
     view = mount(playerElement);
     state.player.status = 'Starting a recording';
