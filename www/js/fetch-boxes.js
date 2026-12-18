@@ -9,6 +9,7 @@ import myTvGuideElement from "./components/tvguide-grid.js";
 import mySearchGuideElement from "./components/search-guide-card.js";
 import myProgramRecord from "./components/program-record-card.js";
 import myPlayer from "./components/player-window.js";
+import myToastHost from "./components/toast-host.js";
 
 let utils = myUtils()
 const boxElement = myFetchBox().boxElement
@@ -19,6 +20,7 @@ const tvGuideElement = myTvGuideElement().guideElement;
 const searchGuideElement = mySearchGuideElement().searchGuideElement;
 const programRecordElement = myProgramRecord().programRecordElement;
 const playerElement = myPlayer().playerElement;
+const toastElement = myToastHost().toastElement;
 
 const { createApp } = Vue;
 
@@ -146,7 +148,9 @@ const { createApp } = Vue;
               case 'series_recordings':
                 state.seriesRecordings = response; break;
               case 'recordings':
-                state.recordings = response; break;
+                state.recordings = response || [];
+                state.recordingsLoaded = true;
+                break;
               case 'epg_regions':
                 state.epgRegions = response; break;
             }
@@ -187,31 +191,36 @@ const { createApp } = Vue;
         'program-record-card': programRecordElement,
         'player-window': playerElement,
         'tv-guide-grid': tvGuideElement,
-        'search-guide-card': searchGuideElement
+        'search-guide-card': searchGuideElement,
+        'toast-host': toastElement
     },
     mounted() {
         set_data('boxes');
         set_data('epg');
+        rememberTab();
     },
     template: `
 
     <modal-prompt/>
     <program-record-card/>
     <player-window/>
+    <toast-host/>
 
     <div class="tab-content" id="myTabContent">
-      
-      <div v-if="Object.values(state.boxes).length == 0">
-        <p/>
-        <button class="btn btn-primary" type="button" disabled>
-          <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
-            Waiting for FetchTV Boxes...
-        </button>
+
+      <div v-if="Object.values(state.boxes).length == 0" class="text-body-secondary py-4" role="status">
+        <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Looking for FetchTV boxes…
       </div>
 
       <div class="tab-pane fade show active" id="boxes" role="tabpanel" aria-labelledby="boxes-tab">
-        <box-card v-if="state.boxes" v-for="box in Object.values(state.boxes)" :box="box"/>
-        <active-recordings-card :recordings="state.activeRecordings"/>
+        <div class="row g-3">
+          <div class="col-lg-5">
+            <box-card v-if="state.boxes" v-for="box in Object.values(state.boxes)" :key="box.terminal_id" :box="box"/>
+          </div>
+          <div class="col-lg-7">
+            <active-recordings-card :recordings="state.activeRecordings" title="Coming up" :limit="6" link-to-scheduled/>
+          </div>
+        </div>
       </div>
 
       <div class="tab-pane fade" id="guide" role="tabpanel" aria-labelledby="guide-tab">
@@ -227,13 +236,42 @@ const { createApp } = Vue;
       </div>
 
       <div class="tab-pane fade" id="scheduled" role="tabpanel" aria-labelledby="scheduled-tab">
-         <active-recordings-card :recordings="state.activeRecordings"/>
-         <series-recordings-card :series="state.seriesRecordings"/>
+        <div class="row g-3">
+          <div class="col-lg-7">
+            <active-recordings-card :recordings="state.activeRecordings" title="Scheduled recordings"/>
+          </div>
+          <div class="col-lg-5">
+            <series-recordings-card :series="state.seriesRecordings"/>
+          </div>
+        </div>
       </div>
 
     </div>
     `
   })
+
+  // The open tab is kept in the address (#guide), so a reload, or the back button, comes back to it
+  function rememberTab() {
+    const show = (hash) => {
+      const button = document.querySelector('[data-bs-toggle="tab"][data-bs-target="' + hash + '"]')
+      if (button) {
+        bootstrap.Tab.getOrCreateInstance(button).show()
+      }
+    }
+    if (location.hash) {
+      show(location.hash)
+    }
+    document.querySelectorAll('[data-bs-toggle="tab"]').forEach((button) => {
+      button.addEventListener('shown.bs.tab', () => {
+        const hash = button.dataset.bsTarget
+        if (location.hash !== hash) {
+          history.pushState(null, '', hash)
+        }
+        document.dispatchEvent(new CustomEvent('fetchtv:tab', {detail: hash}))
+      })
+    })
+    globalThis.addEventListener('popstate', () => show(location.hash || '#boxes'))
+  }
 
   fetchTvApp.mount('#fetch-boxes')
 

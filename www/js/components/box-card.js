@@ -2,7 +2,7 @@ import myStore from "../store.js";
 import myModalPrompt from "./modal-prompt.js";
 import myActiveRecordingsElement from "./active-recordings-card.js";
 import myUtils from "../utils.js";
-import myCustomElements from "./custom-elements.js";
+import myActions from "../actions.js";
 import myChannelElement from "./modal-channels.js";
 import myWatch from "../watch.js";
 
@@ -11,21 +11,11 @@ export default()=>({
 })
 
 const utils = myUtils()
-const customElements = myCustomElements()
+const actions = myActions()
 const channelElement = myChannelElement().channelElement
 const prompt = myModalPrompt()
 const watch = myWatch()
 const activeRecordingsElement = myActiveRecordingsElement().recordingsElement;
-
-function flashRemote(clr, id) {
-  let cls = (clr === 'green') ? 'text-bg-success' : 'text-bg-danger'
-  let $ele = document.getElementById(id);
-  $ele.classList.remove('text-bg-warning');
-  $ele.classList.add(cls);
-  if (clr === 'green') {
-      setTimeout(function(){ $ele.classList.remove(cls); },2000);
-  }
-}
 
 const { defineComponent } = Vue;
 
@@ -37,7 +27,7 @@ const { defineComponent } = Vue;
         box: Object
     },
     setup() {
-        return {'state': state}
+        return {'state': state, ui: actions.ui}
     },
     data() {
       return {
@@ -48,7 +38,6 @@ const { defineComponent } = Vue;
     },
     components: {
         'modal-channels': channelElement,
-        'svg-icon': customElements.SVGElement,
         'active-recordings-card': activeRecordingsElement
     },
     methods: {
@@ -59,7 +48,7 @@ const { defineComponent } = Vue;
             // Live TV: record the current program and play the recording as it is made
             return watch.watchLive(this.box)
         },
-        remoteClicked: function(btn) {
+        remoteClicked(btn) {
             if (!this.box) {
                 return
             }
@@ -67,28 +56,15 @@ const { defineComponent } = Vue;
                 bootstrap.Modal.getOrCreateInstance(document.getElementById(this.channelsId)).show();
                 return
             }
-            if (btn === 'play' || btn === 'pause') {
-                btn = 'PlayPause';
-            }
-            let params = {
-                'terminal_id': this.box.terminal_id,
-                'remote_key':  btn.charAt(0).toUpperCase() + btn.slice(1)
-            }
-            let $remoteLight = document.getElementById(this.remoteId)
-            $remoteLight.classList.remove('text-bg-danger');
-            $remoteLight.classList.add('text-bg-warning');
-            utils.request("send_remote_key", params)
-            .then(response => {
-                if(response.ok){
-                    flashRemote('green', this.remoteId);
-                } else{
-                    flashRemote('red', this.remoteId);
-                }
-            })
-            .catch(err => {
-                flashRemote('red', this.remoteId);
-                console.log(err);
-            })
+            const key = btn === 'play' || btn === 'pause' ? 'PlayPause' : btn.charAt(0).toUpperCase() + btn.slice(1)
+            return actions.act(this.remoteKey(btn), 'send_remote_key', {'terminal_id': this.box.terminal_id, 'remote_key': key},
+                {failure: 'The box did not take the ' + btn + ' key'})
+        },
+        remoteKey(btn) {
+            return 'remote:' + this.box.terminal_id + ':' + btn
+        },
+        remoteBusy(btn) {
+            return !!this.ui.busy[this.remoteKey(btn)]
         },
         checkDisabled(btn) {
             if (!this.box) {
@@ -107,10 +83,9 @@ const { defineComponent } = Vue;
             return false
         },
         getBtnImageName(btn) {
-            if (btn == 'channel') {
-                return 'chevron-expand'
-            }
-            return btn
+            const icons = {channel: 'list-ol', pause: 'pause-fill', play: 'play-fill', stop: 'stop-fill', record: 'record-fill',
+                power: 'power'}
+            return icons[btn] || btn
         }
     },
     computed: {
@@ -140,14 +115,15 @@ const { defineComponent } = Vue;
             }
             return 'Unknown'
         },
-        remoteId() {
-            return 'remote-light' + this.box.ip_address.replace(/\./g ,'_')
-        },
         statusClass() {
             if (!this.box) {
-                return 'bg-secondary'
+                return 'text-bg-secondary'
             }
-            return (String(this.box.state.play_state).toLowerCase() == 'idle') ? 'bg-dark' : 'bg-warning'
+            return (String(this.box.state.play_state).toLowerCase() == 'idle') ? 'text-bg-secondary' : 'text-bg-primary'
+        },
+        boxStateLabel() {
+            const state = String(this.boxState).toLowerCase()
+            return state.charAt(0).toUpperCase() + state.slice(1)
         },
         isAlive() {
             return this.box.lastReceived >= new Date() - 1 * 60 * 1000 // 1 minute
@@ -171,9 +147,18 @@ const { defineComponent } = Vue;
         },
         usedSpaceLabel() {
             if (this.box) {
-              return this.box.storage.free_space + ' MB remains';
+              // the box gives its space in GB
+              const gb = 1024 * 1024 * 1024
+              return utils.getFileSize(this.box.storage.free_space * gb) + ' free of ' +
+                  utils.getFileSize(this.box.storage.recordings_space * gb);
             }
             return ''
+        },
+        spaceClass() {
+            if (this.usedSpace >= 90) {
+                return 'bg-danger'
+            }
+            return this.usedSpace >= 75 ? 'bg-warning' : 'bg-primary'
         },
         activeRecordings() {
             if (!state.activeRecordings) return []
@@ -192,64 +177,65 @@ const { defineComponent } = Vue;
         clearInterval(this.aliveTimer)
     },
     template: `
-    <br>
-    <div class="card" style="width: 30em; max-width: 100%">
+    <div class="card shadow-sm mb-3">
       <div class="card-body">
-        <h5 class="card-title">
-          {{ (this.box) ? this.box.label : 'Fetch TV Box - Not Found' }}
-          <button @click="displayData(this.box, $event)" type="button" :class="['btn', 'btn-sm', (this.isAlive) ? 'btn-success' : 'btn-danger']">{{ (this.isAlive) ? 'Up' : 'Down' }}</button>
-        </h5>
-        <h6 class="card-subtitle mb-2 text-muted">
-          {{ this.fetchBoxTitle }}
-        </h6>
+        <div class="d-flex align-items-start gap-2 mb-1">
+          <div class="flex-grow-1 min-w-0">
+            <h2 class="h5 card-title mb-0 text-truncate">{{ (this.box) ? this.box.label : 'Fetch TV Box - Not Found' }}</h2>
+            <div class="small text-body-secondary text-truncate">{{ this.fetchBoxTitle }}</div>
+          </div>
+          <button @click="displayData(this.box, $event)" type="button" title="Show the box's details"
+                  :class="['btn', 'btn-sm', 'rounded-pill', 'd-inline-flex', 'align-items-center', 'gap-1', (this.isAlive) ? 'btn-outline-success' : 'btn-outline-danger']">
+            <span :class="['rounded-circle', 'd-inline-block', (this.isAlive) ? 'bg-success' : 'bg-danger']" style="width: .5rem; height: .5rem;"></span>
+            {{ (this.isAlive) ? 'Online' : 'Not responding' }}</button>
+        </div>
 
-                    <p/>
-              <div class="progress" style="width: 25em; max-width: 100%">
-                  <div class="progress-bar" role="progressbar" :style="{width: usedSpace + '%'}">{{usedSpace}}% ({{usedSpaceLabel}})</div>
-              </div>
-        Recordings <span class="badge bg-dark">{{ (this.box) ? this.recordingCount : 'Unknown' }}</span>
-        Pending Delete <span class="badge bg-dark">{{ (this.box) ? this.pendingDeleteCount : 'Unknown' }}</span>
+        <div class="d-flex justify-content-between small text-body-secondary mt-3 mb-1">
+          <span><i class="bi bi-hdd me-1" aria-hidden="true"></i>{{ usedSpace }}% used</span>
+          <span>{{ usedSpaceLabel }}</span>
+        </div>
+        <div class="progress" style="height: .5rem;" role="progressbar" :aria-valuenow="usedSpace" aria-valuemin="0" aria-valuemax="100"
+             aria-label="Recording space used">
+          <div :class="['progress-bar', spaceClass]" :style="{width: usedSpace + '%'}"></div>
+        </div>
+        <div class="box-counts small text-body-secondary mt-2">
+          <span class="me-3"><strong class="text-body">{{ (this.box) ? this.recordingCount : 'Unknown' }}</strong> recordings</span>
+          <span><strong class="text-body">{{ (this.box) ? this.pendingDeleteCount : 'Unknown' }}</strong> waiting to be deleted</span>
+        </div>
 
         <modal-channels v-if="this.box.channels" :boxId="this.box.terminal_id"/>
-        <p/>
-        <div class="card">
-          <div class="card-body">
-            <p class="card-text">
 
-               <div>
-                  <img style="background-color: black; float: left; margin: 0.2em;" :src="(this.current_channel) ? this.current_channel.image_url : ''" :alt="(this.current_channel) ? this.current_channel.name : ''">
-                  <b>{{currentProgramTitle}}</b><br>
-                  {{currentProgramDetail}}
-                  <span :class="['badge', 'rounded-pill', statusClass]">{{ this.boxState }}</span>
-
-              </div>
-
-              <br>
-
-              <div :id="this.remoteId" style="width: 1em; height: 1em;" class="rounded-circle text-bg-secondary p-1"></div>
-              <p/>
-                <div class="btn-group btn-group-sm me-2" role="group" aria-label="Second group">
-                  <button @click="remoteClicked('power')" type="button" class="btn btn-outline-secondary">
-                      <svg-icon name="power"/>
-                  </button>
-                </div>
-
-                <div class="btn-group btn-group-sm me-2" role="group" aria-label="Second group">
-                  <template v-for="btn in ['channel', 'pause', 'play', 'stop', 'record']">
-                    <button @click="remoteClicked(btn)" type="button" :class="['btn', (btn == 'record') ? 'btn-danger' : 'btn-outline-secondary']" :aria-label="btn" :disabled="checkDisabled(btn)">
-                      <svg-icon :name="getBtnImageName(btn)" :title="btn"/>
-                    </button>
-                  </template>
-                 </div>
-
-                 <div class="btn-group btn-group-sm me-2" role="group" aria-label="Second group">
-                   <button @click="watchClicked()" type="button" class="btn btn-outline-secondary" aria-label="watch live" :disabled="checkDisabled('watch')">
-                      <svg-icon name="tv" title="watch live"/>
-                   </button>
-                 </div>
-           </p>
+        <div class="d-flex align-items-center gap-3 p-2 mt-3 rounded-3 bg-body-tertiary">
+          <img v-if="this.current_channel" class="channel-logo channel-logo-md" :src="this.current_channel.image_url"
+               :alt="this.current_channel.name">
+          <div class="flex-grow-1 min-w-0">
+            <div class="small text-body-secondary">Now on the TV</div>
+            <div class="fw-semibold text-truncate">{{ currentProgramTitle }}</div>
+            <div class="small text-body-secondary">{{ currentProgramDetail }}</div>
+          </div>
+          <span :class="['badge', 'rounded-pill', statusClass]">{{ boxStateLabel }}</span>
         </div>
+
+        <div class="remote d-flex flex-wrap align-items-center gap-2 mt-3">
+          <button @click="remoteClicked('power')" type="button" class="btn btn-outline-secondary" aria-label="power" title="Power"
+                  :disabled="remoteBusy('power')">
+            <span v-if="remoteBusy('power')" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+            <i v-else class="bi bi-power" aria-hidden="true"></i></button>
+          <div class="btn-group" role="group" aria-label="Remote control">
+            <template v-for="btn in ['channel', 'pause', 'play', 'stop', 'record']">
+              <button @click="remoteClicked(btn)" type="button" :class="['btn', (btn == 'record') ? 'btn-danger' : 'btn-outline-secondary']"
+                      :aria-label="btn" :title="btn === 'channel' ? 'Change channel' : btn.charAt(0).toUpperCase() + btn.slice(1)"
+                      :disabled="checkDisabled(btn) || remoteBusy(btn)">
+                <span v-if="remoteBusy(btn)" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+                <i v-else :class="['bi', 'bi-' + getBtnImageName(btn)]" aria-hidden="true"></i>
+              </button>
+            </template>
+          </div>
+          <button @click="watchClicked()" type="button" class="btn btn-primary ms-auto" aria-label="watch live"
+                  :disabled="checkDisabled('watch')" title="Record what is on and watch it here">
+            <i class="bi bi-broadcast me-1" aria-hidden="true"></i>Watch live</button>
         </div>
-     </div>
+      </div>
+    </div>
     `
   })

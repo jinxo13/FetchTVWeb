@@ -1,0 +1,69 @@
+/* FetchTV Web: styles on top of Bootstrap 5.3. Colours come from Bootstrap's variables, so light and dark both work. */
+
+body { min-height: 100vh; }
+
+/* The top bar */
+.app-nav .nav-link { display: flex; align-items: center; gap: .4rem; white-space: nowrap; }
+.app-nav .nav-link .bi { font-size: 1.1rem; }
+@media (max-width: 575.98px) {
+  .app-nav .nav-label { display: none; }
+  .app-nav .nav-underline { gap: .75rem; }
+}
+
+/* Channel logos are white on transparent, so they sit on a dark tile in both themes */
+.channel-logo { background: #111; border-radius: .375rem; object-fit: contain; padding: .15rem; flex: none; }
+.channel-logo-sm { width: 2.75rem; height: 1.75rem; }
+.channel-logo-md { width: 4rem; height: 2.5rem; }
+
+.line-clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.min-w-0 { min-width: 0; }
+.cursor-pointer { cursor: pointer; }
+
+/* A recording in progress */
+.rec-dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; background: var(--bs-danger);
+  animation: rec-pulse 1.4s ease-in-out infinite; }
+@keyframes rec-pulse { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .rec-dot { animation: none; } }
+
+/* An item waiting for the box to confirm a change */
+.is-pending { opacity: .6; }
+
+/* Toasts, above the player and dialogs */
+.toast-host { position: fixed; right: 1rem; bottom: 1rem; z-index: 1090; display: flex; flex-direction: column; gap: .5rem;
+  max-width: min(26rem, calc(100vw - 2rem)); }
+
+/* Lists of recordings and programmes */
+.item-row { display: flex; gap: .75rem; align-items: flex-start; }
+.item-row .item-actions { flex: none; display: flex; gap: .25rem; align-items: center; }
+.show-header { display: flex; gap: .75rem; align-items: center; width: 100%; text-align: start; }
+.show-header .bi-chevron-right { transition: transform .15s; }
+.show-header[aria-expanded="true"] .bi-chevron-right { transform: rotate(90deg); }
+.episodes { border-left: 2px solid var(--bs-border-color); margin-left: 1.9rem; }
+.day-heading { position: sticky; top: 3.5rem; z-index: 2; background: var(--bs-body-bg); }
+
+/* The TV guide: times along the top and channels down the side stay put while it scrolls */
+.guide { --slot: 9rem; --row: 3.75rem; --chan: 5.5rem; position: relative; overflow: auto;
+  max-height: calc(100vh - 13rem); border: 1px solid var(--bs-border-color); border-radius: .5rem; }
+.guide-inner { position: relative; width: calc(var(--chan) + 48 * var(--slot)); }
+.guide-times { position: sticky; top: 0; z-index: 3; display: flex; height: 2rem; background: var(--bs-tertiary-bg);
+  border-bottom: 1px solid var(--bs-border-color); }
+.guide-times .corner { position: sticky; left: 0; z-index: 4; width: var(--chan); flex: none; background: var(--bs-tertiary-bg);
+  border-right: 1px solid var(--bs-border-color); }
+.guide-times .slot { width: var(--slot); flex: none; padding: .35rem .5rem; font-size: .8rem; color: var(--bs-secondary-color);
+  border-left: 1px solid var(--bs-border-color-translucent); }
+.guide-row { position: relative; height: var(--row); border-bottom: 1px solid var(--bs-border-color-translucent); }
+.guide-row .channel { position: sticky; left: 0; z-index: 2; width: var(--chan); height: 100%; display: flex; align-items: center;
+  justify-content: center; background: var(--bs-body-bg); border-right: 1px solid var(--bs-border-color); }
+.guide-programs { position: absolute; top: 0; bottom: 0; left: var(--chan); right: 0; }
+.guide-program { position: absolute; top: .2rem; bottom: .2rem; padding: .25rem .5rem; overflow: hidden; border-radius: .375rem;
+  background: var(--bs-secondary-bg); border: 1px solid var(--bs-border-color-translucent); color: inherit; text-align: start;
+  font-size: .85rem; line-height: 1.2; }
+.guide-program:hover, .guide-program:focus-visible { background: var(--bs-primary-bg-subtle); border-color: var(--bs-primary-border-subtle); }
+.guide-program.on-now { border-color: var(--bs-primary); }
+.guide-program.recording { box-shadow: inset 3px 0 0 var(--bs-danger); }
+.guide-program .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.guide-program .sub { color: var(--bs-secondary-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .75rem; }
+.guide-now { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--bs-danger); z-index: 1; pointer-events: none; }
+
+/* Remote control */
+.remote .btn { min-width: 2.5rem; }

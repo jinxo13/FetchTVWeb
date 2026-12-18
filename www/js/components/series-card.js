@@ -1,75 +1,76 @@
 import myUtils from "../utils.js";
 import myStore from "../store.js";
-import myCustomElements from "./custom-elements.js";
 import myModalPrompt from "./modal-prompt.js";
+import myBooking from "../booking.js";
+import myActions from "../actions.js";
 
 const { defineComponent } = Vue;
 const prompt = myModalPrompt();
 const utils = myUtils();
-const customElements = myCustomElements()
 const store = myStore()
+const booking = myBooking();
+const actions = myActions();
 
-export default()=>({
-    seriesItemElement
-})
+export default function seriesCard() {
+    return {seriesItemElement};
+}
 
+/** A series the box records, with a button to stop recording it */
 const seriesItemElement = defineComponent({
     props: {
         series: Object
     },
     setup() {
-        return {
-        }
-    },
-    components: {
-        'svg-icon': customElements.SVGElement
+        return {ui: actions.ui}
     },
     computed: {
         box() {
             return store.getBox(this.series.terminal_id)
+        },
+        channel() {
+            return Object.values(this.box?.channels || {}).find((c) => c.id === this.series.channel_id) || null
+        },
+        lastRecorded() {
+            if (!this.series.latest_episode && !this.series.latest_season) {
+                return 'Nothing recorded yet'
+            }
+            return 'Last recorded ' + utils.episodeLabel(this.series.latest_season, this.series.latest_episode, '')
+        },
+        key() {
+            return booking.seriesKey(this.series.id)
+        },
+        busy() {
+            return !!this.ui.busy[this.key]
+        },
+        pending() {
+            return this.ui.pending[this.key] || ''
         }
     },
     methods: {
-        getDateTime: utils.getDateTime,
-        cancel_clicked() {
-            let mySeries = this.series
-            prompt.showModalYesNo('Confirm?', 'Are you sure you want to cancel this series?', function() {
-                let params = {
-                    "terminal_id": mySeries.terminal_id,
-                    "series_link": mySeries.id
-                }
-                utils.request("cancel_series", params)
-                .then(response => {
-                    if (!response.ok) {
-                        prompt.showModalOk('Error', 'An error occurred cancelling the series. Please try again.');
-                    }
-                })
-            })
-        },
-        getIcon(channel_id) {
-            // Cache icon for subsequent look ups
-            if (!(channel_id in store.channelIcons)) {
-                let channels = this.box.channels
-                let channel = Object.values(channels).filter(function(c) { return c.id === channel_id})
-                //TODO: Replace not found with icon
-                store.channelIcons[channel_id] = (channel.length > 0) ? channel[0].image_url : ''
+        async cancel_clicked() {
+            const series = this.series
+            const yes = await prompt.confirmAction({title: 'Stop recording this series?',
+                text: 'Future episodes of <b>' + utils.escapeHtml(series.name) + '</b> will not be recorded. ' +
+                    'Recordings already made are kept.', confirm: 'Cancel series'})
+            if (yes) {
+                booking.cancelSeries(series.name, {terminalId: series.terminal_id, seriesLink: series.id})
             }
-            return store.channelIcons[channel_id]
-        },
+        }
     },
     template: `
-    <a href="#" class="list-group-item list-group-item-action flex-column align-items-start">
-        <div class="d-flex w-100 justify-content-between">
-          <h5 class="mb-1">
-            <button @click="cancel_clicked($event)" type="button" class="btn btn-outline-secondary" :disabled="false">
-              <svg-icon name="x-circle" title="cancel"/>
-            </button>
-            </p>
-            <img style="background-color: black; width: 2.5em" :src="this.getIcon(this.series.channel_id)"/>
-            {{ this.series.name }}
-          </h5>
-          Last recorded: S{{this.series.latest_season}}E{{this.series.latest_episode}}
-        </div>
-    </a>
+    <div :class="['list-group-item', 'item-row', 'align-items-center', 'py-2', {'is-pending': pending}]">
+      <img v-if="channel" class="channel-logo channel-logo-md" :src="channel.image_url" :alt="channel.description || ''"
+           :title="channel.description || ''">
+      <div class="flex-grow-1 min-w-0">
+        <div class="fw-semibold text-truncate">{{ series.name }}</div>
+        <div class="small text-body-secondary">{{ lastRecorded }}</div>
+        <div v-if="pending" class="small text-body-secondary" role="status">
+          <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{ pending }}</div>
+      </div>
+      <button @click="cancel_clicked()" type="button" class="btn btn-sm btn-outline-danger flex-none" :disabled="busy || !!pending"
+              aria-label="cancel" title="Stop recording this series">
+        <span v-if="busy" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+        <i v-else class="bi bi-x-lg" aria-hidden="true"></i></button>
+    </div>
     `
 });

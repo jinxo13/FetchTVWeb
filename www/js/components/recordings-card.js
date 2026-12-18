@@ -1,195 +1,238 @@
 import store from "../store.js";
-import myCustomElements from "./custom-elements.js";
 import myRecordingElement from "./recording-card.js";
 import myUtils from "../utils.js";
 
-export default()=>({
-    recordingsElement
-})
+export default function recordingsCard() {
+    return {recordingsElement, classify, findDuplicates};
+}
 
 const { defineComponent } = Vue;
 
-const DEFAULT_FILTER = 'series'
-const DEFAULT_SORT= 'date'
-
 const utils = myUtils()
-const state = store().state;
-const customElements = myCustomElements()
+const myStore = store()
+const state = myStore.state;
 const recordingElement = myRecordingElement().recordingElement
 
-  const recordingsElement = defineComponent({
+const SETTINGS_KEY = 'fetchtvweb.recordings';
+const FILTERS = [
+    {id: 'all', label: 'All'},
+    {id: 'series', label: 'Series'},
+    {id: 'movies', label: 'Movies'},
+    {id: 'specials', label: 'Specials'},
+    {id: 'duplicates', label: 'Duplicates'}
+];
+const SORTS = [
+    {id: 'newest', label: 'Newest first'},
+    {id: 'oldest', label: 'Oldest first'},
+    {id: 'name', label: 'Name'},
+    {id: 'size', label: 'Largest first'}
+];
+// With this few shows left by a search, they open by themselves
+const AUTO_EXPAND = 3;
+
+/** series: has an episode number; specials: a season but no episode; movies: neither */
+function classify(recording) {
+    if (recording.episode) {
+        return 'series'
+    }
+    return recording.season ? 'specials' : 'movies'
+}
+
+/** The recordings of the same episode (same name, season, episode and episode title) that are on the box more than once */
+function findDuplicates(recordings) {
+    const key = (r) => [r.name, r.season, r.episode, r.episode_title].join('\u0000')
+    const counts = new Map()
+    for (const r of recordings) {
+        counts.set(key(r), (counts.get(key(r)) || 0) + 1)
+    }
+    return recordings.filter((r) => counts.get(key(r)) > 1)
+}
+
+function loadSettings() {
+    try {
+        return JSON.parse(globalThis.localStorage?.getItem(SETTINGS_KEY) || '{}') || {}
+    } catch (err) {
+        console.log('Ignoring the saved recordings settings: ' + err)
+        return {}
+    }
+}
+
+const compare = {
+    newest: (a, b) => b.program_start - a.program_start,
+    oldest: (a, b) => a.program_start - b.program_start,
+    name: (a, b) => (a.name || '').localeCompare(b.name || '') || (Number(a.season) || 0) - (Number(b.season) || 0) ||
+        (Number(a.episode) || 0) - (Number(b.episode) || 0) || a.program_start - b.program_start,
+    size: (a, b) => b.size - a.size
+};
+
+const recordingsElement = defineComponent({
     setup() {
-        return {
-            'state': state,
-            'DEFAULT_SORT': DEFAULT_SORT,
-            'DEFAULT_FILTER': DEFAULT_FILTER
-        }
+        return {state, FILTERS, SORTS}
     },
     data() {
-      return {
-        searchQuery: null,
-        sort_type: DEFAULT_SORT,
-        sort_direction: 'asc',
-        sort_prev: null,
-        filter: DEFAULT_FILTER
-      }
-    },
-    components: {
-        'svg-icon': customElements.SVGElement,
-        'recording-item': recordingElement
-    },
-    methods: {
-        displayData: utils.displayData,
-        setSort(btn) {
-            this.sort_type = btn;
-            this.sort_direction = (this.sort_direction === 'desc') ? 'asc' : 'desc';
-        },
-        getRecordings(show) {
-            return this.filteredRecordings.filter(
-                function(recording){
-                    return recording.name === show.name
-                })
+        const saved = loadSettings()
+        return {
+            searchQuery: '',
+            filter: FILTERS.some((f) => f.id === saved.filter) ? saved.filter : 'all',
+            sort: SORTS.some((s) => s.id === saved.sort) ? saved.sort : 'newest',
+            groupByShow: saved.groupByShow ?? true,
+            expanded: {}
         }
     },
+    components: {
+        'recording-item': recordingElement
+    },
+    watch: {
+        filter() { this.saveSettings() },
+        sort() { this.saveSettings() },
+        groupByShow() { this.saveSettings() }
+    },
     computed: {
+        available() {
+            return (state.recordings || []).filter((r) => !r.pending_delete)
+        },
+        searched() {
+            const query = this.searchQuery.trim().toLowerCase()
+            if (!query) {
+                return this.available
+            }
+            return this.available.filter((r) =>
+                [r.name, r.episode_title, r.description].some((text) => (text || '').toLowerCase().includes(query)))
+        },
+        counts() {
+            const counts = {all: this.searched.length, series: 0, movies: 0, specials: 0,
+                duplicates: findDuplicates(this.searched).length}
+            for (const r of this.searched) {
+                counts[classify(r)]++
+            }
+            return counts
+        },
         filteredRecordings() {
-            // TODO: Simplify
-            let result = state.recordings.filter(function(recording){ return !recording.pending_delete })
-            if (this.searchQuery) {
-                let query = this.searchQuery
-                result = result.filter(function (recording) {
-                    return recording.name.toLowerCase().includes(query.toLowerCase())
-                } );
+            let result
+            if (this.filter === 'duplicates') {
+                result = findDuplicates(this.searched)
+            } else if (this.filter === 'all') {
+                result = [...this.searched]
+            } else {
+                result = this.searched.filter((r) => classify(r) === this.filter)
             }
-            switch(this.filter) {
-                case 'movies':
-                    result = result.filter(function(recording){ return !recording.season && !recording.episode })
-                    break;
-                case 'series':
-                    result = result.filter(function(recording){ return recording.episode })
-                    break;
-                case 'specials':
-                    result = result.filter(function(recording){ return recording.season && !recording.episode })
-                    break;
-                case 'duplicates':
-                    let result_ids = result.map(({name, episode_title, season, episode}) => { return name + episode_title + season + episode })
-                    result = result.filter(function(recording){
-                        let match = recording.name + recording.episode_title + recording.season + recording.episode
-                        let numMatching = 0;
-                        for(let key in result_ids) {
-                            if(result_ids[key] === match) {
-                               numMatching++;
-                            }
-                        }
-                        return numMatching >= 2;
-                    })
-                    break;
-            }
-            if (this.sort_type !== this.sort_prev) {
-                //Default sort to descending for size and date, but ascending for series
-                //this.sort_direction = (this.sort_type == 'name') ? 'desc' : 'asc';
-                this.sort_prev = this.sort_type;
-            }
-            let reverse = (this.sort_direction === 'desc')
-            switch(this.sort_type) {
-                case 'date':
-                    result.sort(function (a,b) {
-                        let comp = a.program_start - b.program_start
-                        return reverse ? comp : -comp;
-                    })
-                    break;
-                case 'size':
-                    result.sort(function (a,b) {
-                        let comp = a.size - b.size
-                        return reverse ?  comp : -comp;
-                    })
-                    break;
-                case 'name':
-                    result.sort(function (a,b) {
-                        let comp = (a.name + a.season + a.episode).localeCompare(b.name + b.season + b.episode)
-                        return reverse ? comp : -comp;
-                    })
-                    break;
-            }
-            return result
+            return result.sort(compare[this.sort])
+        },
+        totalSize() {
+            return utils.getFileSize(this.filteredRecordings.reduce((sum, r) => sum + (Number(r.size) || 0), 0) * 1024)
         },
         filteredShows() {
-            let names = []
-            let shows = {}
-            for (let key in this.filteredRecordings) {
-                let recording = this.filteredRecordings[key]
-                if (!names.includes(recording.name)) {
-                    names.push(recording.name)
-                    shows[recording.name] = {'id': 'show_' + key, 'name': recording.name, 'count': 1}
+            const shows = new Map()
+            for (const r of this.filteredRecordings) {
+                if (!shows.has(r.name)) {
+                    shows.set(r.name, {id: 'show_' + shows.size, name: r.name, recordings: [], size: 0,
+                        latest: 0, earliest: Infinity, first: r})
                 }
-                else {
-                    shows[recording.name].count += 1
-                }
+                const show = shows.get(r.name)
+                show.recordings.push(r)
+                show.size += Number(r.size) || 0
+                show.latest = Math.max(show.latest, r.program_start)
+                show.earliest = Math.min(show.earliest, r.program_start)
             }
-            return Object.values(shows);
+            const order = {
+                newest: (a, b) => b.latest - a.latest,
+                oldest: (a, b) => a.earliest - b.earliest,
+                name: (a, b) => a.name.localeCompare(b.name),
+                size: (a, b) => b.size - a.size
+            }
+            return [...shows.values()].sort(order[this.sort])
+        },
+        autoExpand() {
+            return !!this.searchQuery.trim() && this.filteredShows.length <= AUTO_EXPAND
+        }
+    },
+    methods: {
+        isExpanded(show) {
+            return this.expanded[show.name] ?? this.autoExpand
+        },
+        toggle(show) {
+            this.expanded[show.name] = !this.isExpanded(show)
+        },
+        showSummary(show) {
+            const count = show.recordings.length
+            return count + (count === 1 ? ' recording' : ' recordings') + ' · ' + utils.getFileSize(show.size * 1024) +
+                ' · latest ' + utils.dayLabel(show.latest)
+        },
+        channelOf(recording) {
+            return myStore.getBox(recording.terminal_id)?.channels?.[recording.channel_id] || null
+        },
+        saveSettings() {
+            try {
+                globalThis.localStorage?.setItem(SETTINGS_KEY,
+                    JSON.stringify({filter: this.filter, sort: this.sort, groupByShow: this.groupByShow}))
+            } catch (err) {
+                console.log('Could not save the recordings settings: ' + err)
+            }
         }
     },
     template: `
-            <br>
-          <div class="btn-group" role="group" aria-label="Basic radio toggle button group">
-            Sort:&nbsp;
-              <template v-for="btn in ['date', 'size', 'name']">
-                  <input @click="setSort(btn)" type="radio" class="btn-check" name="radioSort" :id="'radioSort'+btn" autocomplete="off" :checked="btn == DEFAULT_SORT">
-                  <label class="btn btn-outline-primary" :for="'radioSort'+btn">
-                      {{ btn }}
-                      <svg-icon v-if="sort_type == btn && sort_direction == 'desc'" name="arrow-down-short" :title="btn"/>
-                      <svg-icon v-if="sort_type == btn && sort_direction == 'asc'" name="arrow-up-short" :title="btn"/>
-                  </label>
-              </template>
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+      <div class="input-group flex-grow-1" style="max-width: 28rem;">
+        <span class="input-group-text"><i class="bi bi-search" aria-hidden="true"></i></span>
+        <input v-model="searchQuery" type="search" class="form-control" id="searchRecordings"
+               placeholder="Filter by name, episode or description" aria-label="Filter recordings">
+      </div>
+      <select v-model="sort" class="form-select w-auto" aria-label="Sort recordings">
+        <option v-for="s in SORTS" :value="s.id">{{ s.label }}</option>
+      </select>
+      <div class="form-check form-switch mb-0 ms-1">
+        <input v-model="groupByShow" class="form-check-input" type="checkbox" role="switch" id="groupByShow">
+        <label class="form-check-label" for="groupByShow">Group by show</label>
+      </div>
+    </div>
 
+    <div class="d-flex flex-wrap gap-2 mb-3" role="group" aria-label="Show">
+      <button v-for="f in FILTERS" type="button" @click="filter = f.id" :aria-pressed="filter === f.id"
+              :class="['btn', 'btn-sm', 'rounded-pill', filter === f.id ? 'btn-primary' : 'btn-outline-secondary']">
+        {{ f.label }} <span :class="['badge', 'rounded-pill', 'ms-1', filter === f.id ? 'text-bg-light' : 'text-bg-secondary']">{{ counts[f.id] }}</span>
+      </button>
+    </div>
+
+    <div v-if="!state.recordingsLoaded" class="text-body-secondary py-4" role="status">
+      <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Loading recordings…
+    </div>
+    <template v-else>
+      <p class="small text-body-secondary mb-2">
+        {{ filteredRecordings.length }} {{ filteredRecordings.length === 1 ? 'recording' : 'recordings' }} · {{ totalSize }}
+        <template v-if="groupByShow"> · {{ filteredShows.length }} {{ filteredShows.length === 1 ? 'show' : 'shows' }}</template>
+      </p>
+
+      <div v-if="filteredRecordings.length === 0" class="text-center text-body-secondary py-5">
+        <i class="bi bi-collection-play fs-1 d-block mb-2" aria-hidden="true"></i>
+        <template v-if="available.length === 0">There are no recordings on the box.</template>
+        <template v-else>No recordings match.</template>
+      </div>
+
+      <div v-else-if="groupByShow" class="list-group">
+        <template v-for="show in filteredShows" :key="show.name">
+          <recording-item v-if="show.recordings.length === 1" :recording="show.first" type="stored"/>
+          <button v-else type="button" class="list-group-item list-group-item-action show-header py-2" @click="toggle(show)"
+                  :aria-expanded="isExpanded(show)" :aria-controls="show.id">
+            <i class="bi bi-chevron-right text-body-secondary" aria-hidden="true"></i>
+            <img v-if="channelOf(show.first)" class="channel-logo channel-logo-md" :src="channelOf(show.first).image_url" alt="">
+            <span class="flex-grow-1 min-w-0">
+              <span class="d-block fw-semibold text-truncate">{{ show.name }}</span>
+              <span class="d-block small text-body-secondary">{{ showSummary(show) }}</span>
+            </span>
+            <span class="badge rounded-pill text-bg-secondary">{{ show.recordings.length }}</span>
+          </button>
+          <div v-if="show.recordings.length > 1 && isExpanded(show)" :id="show.id" class="list-group-item p-0">
+            <div class="list-group list-group-flush episodes">
+              <recording-item v-for="recording in show.recordings" :key="recording.id" :recording="recording"
+                              type="stored" grouped/>
             </div>
-          &nbsp;
-          <div class="btn-group" role="group" aria-label="Basic radio toggle button group">
-          Filter:&nbsp;
-              <template v-for="btn in ['all', 'series', 'movies', 'specials', 'duplicates']">
-                  <input @click="this.filter = btn" type="radio" class="btn-check" name="radioFilter" :id="'radioFilter' + btn" autocomplete="off" :checked="btn == DEFAULT_FILTER">
-                  <label class="btn btn-outline-primary" :for="'radioFilter' + btn">
-                  {{ btn }}
-                  </label>
-              </template>
+          </div>
+        </template>
+      </div>
 
-            </div>
-
-            <p/>
-            <form>
-              <div class="input-group flex-nowrap">
-                <span class="input-group-text" id="addon-wrapping">Search</span>
-                <input v-model="searchQuery" type="text" class="form-control" id="searchRecordings" placeholder="Recording name" aria-label="Username" aria-describedby="addon-wrapping">
-              </div>
-            </form>
-            <p/>
-
-          <h5><span @click="displayData(filteredRecordings)" class="badge bg-secondary">
-            Recordings <span class="badge bg-dark">{{ filteredRecordings.length }}</span>
-          </span></h5>
-
-            <div v-if="this.filter == 'series'" class="accordion accordion-flush" id="accordionPanelsStayOpenExample">
-              <div v-if="state.recordings" v-for="show in filteredShows" class="accordion-item">
-
-                <h2 class="accordion-header" :id="show.id + '_label'">
-                  <button class="btn btn-outline-secondary" type="button" data-bs-toggle="collapse" :data-bs-target="'#' + show.id" aria-expanded="true" :aria-controls="show.id">
-                    {{ show.name }} <span class="badge bg-primary">{{ show.count }}</span>
-                  </button>
-                </h2>
-                <div :id="show.id" class="accordion-collapse collapse" :aria-labelledby="show.id + '_label'">
-                  <div class="accordion-body">
-                    <template v-for="recording in getRecordings(show)">
-                        <div style="margin-top: 0.4em; padding-top: 0.2em; border-top: solid 1px gray;">
-                            <recording-item :recording="recording" type="stored"/>
-                        </div>
-                    </template>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div v-if="this.filter != 'series'" class="list-group">
-                <recording-item v-for="recording in filteredRecordings" :recording="recording" type="stored"/>
-            </div>
+      <div v-else class="list-group">
+        <recording-item v-for="recording in filteredRecordings" :key="recording.id" :recording="recording" type="stored"/>
+      </div>
+    </template>
     `
-  })
+})

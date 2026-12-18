@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
 export const modal = { shown: 0, show() { modal.shown++; }, hide() {} };
+export const tabs = { shown: [] };
 
 export function setupBrowser() {
     const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>',
@@ -35,7 +36,10 @@ export function setupBrowser() {
     // The page loads these as plain scripts. Running the file defines the global `Vue`.
     const vue = fileURLToPath(new URL('../www/js/ext/vue.global.prod.js', import.meta.url));
     vm.runInThisContext(readFileSync(vue, 'utf8'));
-    globalThis.bootstrap = { Modal: { getOrCreateInstance: () => modal } };
+    globalThis.bootstrap = {
+        Modal: { getOrCreateInstance: () => modal, getInstance: () => modal },
+        Tab: { getOrCreateInstance: (button) => ({ show() { tabs.shown.push(button.id); } }) },
+    };
     return dom;
 }
 

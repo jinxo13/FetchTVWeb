@@ -1,59 +1,84 @@
 import myStore from "../store.js";
-import myModalPrompt from "./modal-prompt.js";
 import myUtils from "../utils.js";
 import myProgramRecord from "./program-record-card.js";
+import myBooking from "../booking.js";
 const { defineComponent } = Vue;
-const prompt = myModalPrompt();
 const utils = myUtils();
 
-export default()=>({
-    guideElement
-})
+export default function tvGuideGrid() {
+    return {guideElement, windowStart, HOURS_SHOWN};
+}
 
 const store = myStore()
 const state = store.state
 const programRecord = myProgramRecord();
+const booking = myBooking();
 
 const REGION_ALL = 0
+const HALF_HOUR = 30 * 60 * 1000
+const HOURS_SHOWN = 24
+const DAYS_SHOWN = 7
+// The width of half an hour, in the --slot units of the grid's styles
+const SLOTS = HOURS_SHOWN * 2
 
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+/** Where the grid starts: for today, an hour before now (to the half hour); for another day, midnight */
+function windowStart(dayOffset, now = Date.now()) {
+    if (dayOffset === 0) {
+        return Math.floor(now / HALF_HOUR) * HALF_HOUR - 2 * HALF_HOUR
+    }
+    const day = new Date(now)
+    return new Date(day.getFullYear(), day.getMonth(), day.getDate() + dayOffset).getTime()
+}
 
 const guideElement = defineComponent({
     props: {
         channels: Object
     },
     setup() {
-        return {'state': state}
+        return {'state': state, SLOTS}
     },
     data() {
         return {
-            searchQuery: null,
             regionFilter: REGION_ALL,
-            dayFilter: this.getDay(),
+            dayOffset: 0,
             channelFilter: 'All',
-            epgDay: new Date(),
-            loadingEpg: false
+            channelQuery: '',
+            loadingEpg: false,
+            now: Date.now()
         }
     },
-    components: {
-        'svg-icon': customElements.SVGElement
-    },
     computed: {
+        start() {
+            return windowStart(this.dayOffset, this.now)
+        },
+        end() {
+            return this.start + HOURS_SHOWN * 60 * 60 * 1000
+        },
+        days() {
+            const today = new Date(this.now)
+            return Array.from({length: DAYS_SHOWN}, (_, offset) => {
+                const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset)
+                const label = offset < 2 ? utils.dayLabel(date.getTime(), this.now)
+                    : date.toLocaleDateString([], {weekday: 'short', day: 'numeric'})
+                return {offset, label}
+            })
+        },
+        halfHours() {
+            return Array.from({length: SLOTS}, (_, i) => utils.getTime(this.start + i * HALF_HOUR))
+        },
+        regions() {
+            return this.getRegions()
+        },
         filteredChannels() {
-            let result = state.epg
-            // Filter by Region
-            let filter = this.regionFilter
-            if (filter !== REGION_ALL) {
-                result = result.filter(function(channel) {
-                    return (channel['regionIds'].length > 0) ? channel['regionIds'][0] === Number(filter) : false
-                })
+            let result = state.epg || []
+            const region = Number(this.regionFilter)
+            if (region !== REGION_ALL) {
+                result = result.filter((channel) => channel['regionIds'].length > 0 && channel['regionIds'][0] === region)
             }
-            // Filter by Channel
-            filter = this.channelFilter
-            if (filter !== 'All') {
-                result = result.filter(function(channel) {
-                    channel = channel['channel']
-                    switch(filter) {
+            const kind = this.channelFilter
+            if (kind !== 'All') {
+                result = result.filter(({channel}) => {
+                    switch (kind) {
                         case 'HD': return channel.high_definition;
                         case 'Radio': return channel.type === 'radio';
                         case 'TV': return channel.type === 'tv';
@@ -61,200 +86,191 @@ const guideElement = defineComponent({
                     return false
                 })
             }
+            const query = this.channelQuery.trim().toLowerCase()
+            if (query) {
+                result = result.filter(({channel}) =>
+                    [channel.name, channel.description].some((t) => (t || '').toLowerCase().includes(query)))
+            }
             return result
+        },
+        nowOffset() {
+            if (this.now < this.start || this.now > this.end) {
+                return null
+            }
+            return this.position(this.now)
         }
     },
     methods: {
-        getDateTime : utils.getDateTime,
-        getTime : utils.getTime,
-        getStartTime() {
-            //Get milli-sec since start of day
-            let today = new Date(this.epgDay.toDateString());
-            let time = this.epgDay.getTime() - today.getTime();
-            // Get current half-hour
-            let halfHours = Math.round(time/1000/60/30)
-            return today.getTime() + halfHours * 30*60*1000;
+        getTime: utils.getTime,
+        /** A time as a CSS length from the start of the programmes */
+        position(time) {
+            return 'calc(var(--slot) * ' + ((time - this.start) / HALF_HOUR).toFixed(4) + ')'
         },
-        getHalfHours() {
-            let results = []
-            let currentTime = this.getStartTime()
-            for (let i=0; i<48; i++) {
-                results.push(utils.getTime(currentTime))
-                currentTime += 30*60*1000
-            }
-            return results;
-        },
-        getProgramWidth(program) {
-            let startTime = this.getStartTime()
-            let endTime = startTime + 24 * 60 * 60 * 1000
-            let duration = Math.min(program.end, endTime) - Math.max(program.start, startTime)
-            return (duration / 1000 / 60 / 30) * 20
+        programStyle(program) {
+            const from = Math.max(program.start, this.start)
+            const to = Math.min(program.end, this.end)
+            return {left: this.position(from), width: 'calc(var(--slot) * ' + ((to - from) / HALF_HOUR).toFixed(4) + ' - 2px)'}
         },
         sortPrograms(programs) {
-            //sort by start
-            let startTime = this.getStartTime()
-            let endTime = startTime + 24*60*60*1000
-            programs.sort(function(a, b) { return a.start > b.start})
-            return programs.filter(function(p) { return (p.end >= startTime && p.start <= endTime) })
+            return [...(programs || [])]
+                .filter((p) => p.end > this.start && p.start < this.end)
+                .sort((a, b) => a.start - b.start)
         },
         getDetails(program) {
-            let details = ''
-            if (program.episode_no) {
-                details = "S" + program.series_no + "E" + program.episode_no
-            }
-            else if (program.series_no) {
-                details = program.series_no
-            }
-            if (program.episode_title) {
-                details += ((details) ? ' - ' : '') + program.episode_title
-            }
-            return details
+            return utils.episodeLabel(program.series_no, program.episode_no, program.episode_title)
         },
         getHoverDetails(program) {
-            return program.title + '\n' + this.getDetails(program) + '\n' + utils.getDay(program.start) + ' @ ' + utils.getTime(program.start) + ' - ' + utils.getTime(program.end)
+            return [program.title, this.getDetails(program),
+                utils.dayLabel(program.start) + ', ' + utils.timeRange(program.start, program.end)].filter(Boolean).join('\n')
         },
         programClicked(program, e) {
-            e.preventDefault()
+            e?.preventDefault()
             programRecord.showModal({'program': program, 'program_ids': [program.program_id], 'epg_channels': [program.epg_channel_id]});
         },
-        getDays() {
-            let today = utils.getDay(new Date().getTime())
-            let splitPos = DAYS.indexOf(today.substring(0, 3))
-            return DAYS.slice(splitPos).concat(DAYS.slice(0, splitPos))
+        isRecording(program) {
+            return booking.status(program).kind
         },
-        getDay() {
-            return utils.getDay(new Date().getTime()).substring(0,3)
+        isOnNow(program) {
+            return program.start <= this.now && program.end > this.now
         },
         getRegions() {
-            //TODO: Simplify
-            //Return 2 most popular regions
+            // The two regions with the most channels, as a channel's first region
             let regionCount = {}
             let regions = {}
-            let primaryChannels = []
-            for (let channelKey in state.epg) {
-                if (state.epg[channelKey]['regionIds'].length !== 0) {
-                    let primaryRegion = String(state.epg[channelKey]['regionIds'][0])
-                    if (!primaryChannels.includes(primaryRegion)) {
-                        primaryChannels.push(primaryRegion)
-                    }
+            let primaryRegions = new Set()
+            for (const channel of state.epg || []) {
+                if (channel['regionIds'].length !== 0) {
+                    primaryRegions.add(String(channel['regionIds'][0]))
                 }
-                for (let regionKey in state.epg[channelKey]['regions']) {
-                    let region = state.epg[channelKey]['regions'][regionKey]
+                for (const region of channel['regions']) {
                     regions[region.id] = region
-                    if (!(region.id in regionCount)) {
-                        regionCount[region.id] = 1
-                    }
-                    else {
-                        regionCount[region.id] += 1
-                    }
+                    regionCount[region.id] = (regionCount[region.id] || 0) + 1
                 }
             }
-            //Get most popular
             const LOCATIONS_TO_DISPLAY = 2
-            let keys = Object.keys(regions)
-            keys.sort(function(a, b){ return regionCount[b] - regionCount[a]})
-            let result = [{'id': 0, 'location': 'All'}]
-            let matches = 0
-            for (let key in keys) {
-                let region = regions[keys[key]]
-                if (primaryChannels.includes(region.id)) {
-                    result.push(region)
-                    matches += 1
-                    if (matches === LOCATIONS_TO_DISPLAY) {
-                        break;
-                    }
-                }
-            }
-            return result
+            const popular = Object.keys(regions)
+                .sort((a, b) => regionCount[b] - regionCount[a])
+                .filter((id) => primaryRegions.has(String(regions[id].id)))
+                .slice(0, LOCATIONS_TO_DISPLAY)
+                .map((id) => regions[id])
+            return [{'id': REGION_ALL, 'location': 'All regions'}, ...popular]
         },
-        isRecording(program) {
-            let recordingIds = store.getRecordingIds()
-            let seriesLinks = store.getSeriesLinks()
-            if (program.series_link in seriesLinks) {
-                program['terminal_id'] = seriesLinks[program.series_link]
-                return 'S'
+        setEpgDay(offset) {
+            if (offset === this.dayOffset && !this.loadingEpg) {
+                return
             }
-            if (program.program_id in recordingIds) {
-                program['terminal_id'] = recordingIds[program.program_id]
-                return 'P'
-            }
-            return ''
-        },
-        setEpgDay(day) {
+            this.dayOffset = offset
+            this.now = Date.now()
             this.loadingEpg = true
-            this.dayFilter = day
-            let index = this.getDays().indexOf(day)
-            let forDate = (index === 0) ? new Date() : new Date(new Date().toDateString())
-            forDate.setDate(forDate.getDate() + this.getDays().indexOf(day))
-            this.epgDay = forDate
-            utils.request('epg', {'for_date': forDate.toISOString().substring(0, 10)})
-                    .then(response => {
-                        if(response.ok){
-                            return response.json()
-                        }
-                    })
-                    .then(response => {
-                        state.epg = response
-                        this.loadingEpg = false
+            const forDate = new Date(this.start)
+            const isoDay = forDate.getFullYear() + '-' + String(forDate.getMonth() + 1).padStart(2, '0') + '-' +
+                String(forDate.getDate()).padStart(2, '0')
+            const request = ++this.requests
+            utils.request('epg', {'for_date': offset === 0 ? '' : isoDay})
+                .then(response => {
+                    if (!response.ok) {
+                        throw new Error('The guide did not load: ' + response.status)
                     }
-                    );
+                    return response.json()
+                })
+                .then(response => {
+                    if (request === this.requests) {
+                        state.epg = response
+                    }
+                })
+                .catch(err => console.log(err))
+                .finally(() => {
+                    if (request === this.requests) {
+                        this.loadingEpg = false
+                        this.$nextTick(() => this.scrollToNow())
+                    }
+                })
+        },
+        scrollToNow() {
+            const guide = this.$refs.guide
+            if (!guide) {
+                return
+            }
+            if (this.dayOffset !== 0) {
+                guide.scrollLeft = 0
+                return
+            }
+            const slot = Number.parseFloat(getComputedStyle(guide).getPropertyValue('--slot')) *
+                Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 0
+            guide.scrollLeft = Math.max(0, ((this.now - this.start) / HALF_HOUR - 1) * slot)
+        },
+        tabShown(event) {
+            if (event.detail === '#guide') {
+                this.now = Date.now()
+                this.$nextTick(() => this.scrollToNow())
+            }
         }
     },
+    created() {
+        this.requests = 0
+    },
+    mounted() {
+        this.timer = setInterval(() => { this.now = Date.now() }, 60000)
+        this.onTab = (event) => this.tabShown(event)
+        document.addEventListener('fetchtv:tab', this.onTab)
+        this.scrollToNow()
+    },
+    beforeUnmount() {
+        clearInterval(this.timer)
+        document.removeEventListener('fetchtv:tab', this.onTab)
+    },
     template: `
-    <div class="btn-group" role="group" aria-label="Basic radio toggle button group">
-    Day:&nbsp;
-      <template v-for="day in this.getDays()">
-          <input @click="this.setEpgDay(day)" type="radio" class="btn-check" name="dayFilter" :id="'dayFilter' + day" autocomplete="off" :checked="day === this.getDay()">
-          <label class="btn btn-outline-primary" :for="'dayFilter' + day">
-          {{ day }}
-          </label>
-      </template>
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+      <div class="d-flex flex-wrap gap-1" role="group" aria-label="Day">
+        <button v-for="day in days" type="button" @click="setEpgDay(day.offset)" :aria-pressed="day.offset === dayOffset"
+                :class="['btn', 'btn-sm', 'rounded-pill', day.offset === dayOffset ? 'btn-primary' : 'btn-outline-secondary']">
+          {{ day.label }}</button>
+      </div>
+    </div>
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+      <div class="input-group input-group-sm" style="max-width: 16rem;">
+        <span class="input-group-text"><i class="bi bi-funnel" aria-hidden="true"></i></span>
+        <input v-model="channelQuery" type="search" class="form-control" placeholder="Filter channels" aria-label="Filter channels">
+      </div>
+      <select v-model="regionFilter" class="form-select form-select-sm w-auto" aria-label="Region">
+        <option v-for="region in regions" :value="region.id">{{ region.location }}</option>
+      </select>
+      <div class="btn-group btn-group-sm" role="group" aria-label="Kind of channel">
+        <button v-for="btn in ['All', 'TV', 'HD', 'Radio']" type="button" @click="channelFilter = btn" :aria-pressed="channelFilter === btn"
+                :class="['btn', channelFilter === btn ? 'btn-primary' : 'btn-outline-secondary']">{{ btn }}</button>
+      </div>
+      <button v-if="dayOffset === 0" type="button" class="btn btn-sm btn-outline-secondary ms-auto" @click="scrollToNow()">
+        <i class="bi bi-clock me-1" aria-hidden="true"></i>Now</button>
     </div>
 
-    <p/>
-    <div class="btn-group" role="group" aria-label="Basic radio toggle button group">
-    Region:&nbsp;
-      <template v-if="state.epg" v-for="region in this.getRegions()">
-          <input @click="this.regionFilter = region.id" type="radio" class="btn-check" :regionId="region.id" name="regionFilter" :id="'regionFilter' + region.id" autocomplete="off" :checked="region.id == 0">
-          <label class="btn btn-outline-primary" :for="'regionFilter' + region.id">
-          {{ region.location }}
-          </label>
-      </template>
+    <div v-if="loadingEpg || !state.epg" class="text-body-secondary py-4" role="status">
+      <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Loading the guide…
     </div>
-
-      <div class="btn-group" role="group" aria-label="Basic radio toggle button group">
-        Type:&nbsp;
-          <template v-for="btn in ['All', 'TV', 'HD', 'Radio']">
-            <input @click="this.channelFilter = btn" type="radio" class="btn-check" name="chanRadio" :id="'chanRadio' + btn" autocomplete="off" :checked="btn == 'All'">
-            <label class="btn btn-outline-primary" :for="'chanRadio' + btn">{{btn}}</label>
-          </template>
-      </div>
-
-    <p/>
-    <button v-if="this.loadingEpg" class="btn btn-primary" type="button" disabled>
-      <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
-        Loading...
-    </button>
-
-
-    <div v-if="!this.loadingEpg" id="tvGuide" style="margin: 0.5em;">
-      <div class="row" style="width: 980em; border: solid 1px gray; background-color: white; border-bottom: none; overflow: auto; white-space:nowrap;">
-        <div style="width: 10em; border-right: solid 1px gray;"><h5>Channel</h5></div>
-        <div class="" style="width: 20em; border-right: solid 1px gray;" v-for="halfHour in this.getHalfHours()"><h5>{{halfHour}}</h5></div>
-      </div>
-      <div v-for="channel in filteredChannels" class="row" style="width: 980em; border-top: solid 1px gray; overflow: auto; white-space:nowrap;">
-        <div style="width: 10em; border-right: solid 1px gray; border-left: solid 1px gray;">
-          <img style="background: black; width: 5em;" :src="channel.channel.image_url" :title="channel.channel.description"/>
+    <div v-else-if="filteredChannels.length === 0" class="text-center text-body-secondary py-5">No channels match.</div>
+    <div v-else ref="guide" id="tvGuide" class="guide">
+      <div class="guide-inner">
+        <div class="guide-times">
+          <div class="corner"></div>
+          <div class="slot" v-for="halfHour in halfHours">{{ halfHour }}</div>
         </div>
-        <div class="program" v-for="program in this.sortPrograms(channel.programs)" :style="'overflow: clip; background-color: ivory; border-right: solid 1px gray; width: ' + this.getProgramWidth(program) + 'em'"
-         :title="getHoverDetails(program)" :name="program.id" :seriesLink="program.series_link">
-          <a @click="this.programClicked(program, $event)" class="list-group-item" href="#">
-          <span v-if="this.isRecording(program)" class="badge rounded-pill bg-danger">R</span>
-          {{program.title}}<br>{{ getDetails(program) }}
-          </a>
+        <div v-for="channel in filteredChannels" :key="channel.channel.id" class="guide-row">
+          <div class="channel">
+            <img class="channel-logo channel-logo-md" :src="channel.channel.image_url" :alt="channel.channel.description"
+                 :title="channel.channel.description"/>
+          </div>
+          <div class="guide-programs">
+            <button v-for="program in sortPrograms(channel.programs)" :key="program.program_id" type="button"
+                    :class="['guide-program', 'program', {'on-now': isOnNow(program), 'recording': isRecording(program)}]"
+                    :style="programStyle(program)" :title="getHoverDetails(program)" :name="program.id"
+                    :seriesLink="program.series_link" @click="programClicked(program, $event)">
+              <div class="title"><i v-if="isRecording(program)" class="bi bi-record-circle-fill text-danger me-1"
+                 :aria-label="isRecording(program) === 'S' ? 'series recording' : 'booked'"></i>{{ program.title }}</div>
+              <div class="sub">{{ getTime(program.start) }}<template v-if="getDetails(program)"> · {{ getDetails(program) }}</template></div>
+            </button>
+          </div>
         </div>
+        <div v-if="nowOffset" class="guide-now" :style="{left: 'calc(var(--chan) + ' + nowOffset + ')'}"></div>
       </div>
     </div>
-
     `
 });

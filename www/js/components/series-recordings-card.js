@@ -1,60 +1,44 @@
-import store from "../store.js";
-import myUtils from "../utils.js";
-import myCustomElements from "./custom-elements.js";
 import mySeriesItemElement from "./series-card.js";
 
 const { defineComponent } = Vue;
-const state = store().state;
-const utils = myUtils();
-const customElements = myCustomElements()
 const seriesItemElement = mySeriesItemElement().seriesItemElement
 
-export default()=>({
-    seriesElement
-})
+export default function seriesRecordingsCard() {
+    return {seriesElement};
+}
 
+/** The series the box records every episode of */
 const seriesElement = defineComponent({
     props: {
         series: Array
     },
-    setup() {
-        return {'state': state}
-    },
-    data() {
-        return {
-        }
-    },
     components: {
-        'svg-icon': customElements.SVGElement,
         'series-item': seriesItemElement
-    },
-    methods: {
-        getDateTime: utils.getDateTime,
     },
     computed: {
         sortedSeries() {
             if (!this.series) {
                 return []
             }
-            return [...this.series].sort(function(a, b){ return a.name.localeCompare(b.name) })
+            return [...this.series].sort((a, b) => a.name.localeCompare(b.name))
         }
     },
     template: `
-    <p/>
-    <div class="card">
-      <div class="card-body">
-        <h5 class="card-title">
-        Series to record
-        </h5>
-        <h6 v-if="this.sortedSeries.length == 0" class="card-subtitle mb-2 text-muted">
-        None
-        </h6>
-        <p class="card-text">
-            <div class="list-group">
-                <series-item v-for="recording in this.sortedSeries" :series="recording">
-            </div>
-        </p>
-     </div>
+    <div class="card shadow-sm h-100">
+      <div class="card-header bg-transparent d-flex align-items-center gap-2">
+        <i class="bi bi-collection" aria-hidden="true"></i>
+        <h2 class="h6 mb-0 flex-grow-1">Series recordings</h2>
+        <span v-if="series" class="badge rounded-pill text-bg-secondary">{{ sortedSeries.length }}</span>
+      </div>
+      <div v-if="!series" class="card-body text-body-secondary" role="status">
+        <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Loading…
+      </div>
+      <div v-else-if="sortedSeries.length === 0" class="card-body text-body-secondary">
+        No series are being recorded. Choose “Record series” on a programme to record every episode.
+      </div>
+      <div v-else class="list-group list-group-flush">
+        <series-item v-for="item in sortedSeries" :key="item.id" :series="item"/>
+      </div>
     </div>
     `
 });
