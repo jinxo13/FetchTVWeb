@@ -115,7 +115,7 @@ const guideElement = defineComponent({
         },
         programClicked(program, e) {
             e.preventDefault()
-            programRecord.showModal({'program': program, 'program_ids': [program.program_id], 'epg_channels': []});
+            programRecord.showModal({'program': program, 'program_ids': [program.program_id], 'epg_channels': [program.epg_channel_id]});
         },
         getDays() {
             let today = utils.getDay(new Date().getTime())

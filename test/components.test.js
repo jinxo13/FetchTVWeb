@@ -12,6 +12,7 @@ const recordingElement = (await import('../www/js/components/recording-card.js')
 const playerModule = await import('../www/js/components/player-window.js');
 const playerElement = playerModule.default().playerElement;
 const watch = (await import('../www/js/watch.js')).default();
+const programRecordElement = (await import('../www/js/components/program-record-card.js')).default().programRecordElement;
 const seriesRecordingsElement = (await import('../www/js/components/series-recordings-card.js')).default().seriesElement;
 const searchGuideElement = (await import('../www/js/components/search-guide-card.js')).default().searchGuideElement;
 
@@ -681,6 +682,47 @@ test('casting from localhost explains why it will not work', async (t) => {
     assert.match(view.vm.castHint, /Chromecast or AirPlay/, 'this page is opened with a network address');
     view.vm.hostname = 'localhost';
     assert.match(view.vm.castHint, /network address, not localhost/);
+});
+
+// ---- recording from the guide ----
+
+const guideProgram = () => ({ program_id: 7001, epg_program_id: 'E1', epg_channel_id: '42', title: 'News',
+    start: 1_700_000_000_000, end: 1_700_000_600_000 });
+
+test('recording a program from the guide grid sends its channel', async () => {
+    const calls = stubFetch(() => ({ result: 'program recording' }));
+    view = mount(programRecordElement);
+    // what the grid passes when a program is clicked
+    state.selectedProgram = { program: guideProgram(), program_ids: [7001], epg_channels: ['42'] };
+    await tick();
+    view.vm.recordProgram();
+    await tick();
+    assert.equal(calls[0].path, 'record_program');
+    assert.equal(calls[0].params.epg_channel_id, '42');
+    assert.equal(calls[0].params.program_id, '7001');
+});
+
+test('a program given no channel list still records on its own channel', async () => {
+    // the grid used to pass an empty list, which sent "undefined" and nothing was recorded
+    const calls = stubFetch(() => ({ result: 'program recording' }));
+    view = mount(programRecordElement);
+    state.selectedProgram = { program: guideProgram(), program_ids: [], epg_channels: [] };
+    await tick();
+    view.vm.recordProgram();
+    await tick();
+    assert.equal(calls[0].params.epg_channel_id, '42');
+    assert.equal(calls[0].params.program_id, '7001');
+});
+
+test('searching gives the channel each match is on', async () => {
+    const calls = stubFetch(() => ({ result: 'program recording' }));
+    view = mount(programRecordElement);
+    state.selectedProgram = { program: guideProgram(), program_ids: [7001, 7002], epg_channels: ['42', '43'] };
+    await tick();
+    view.vm.programIndex = 1;
+    view.vm.recordProgram();
+    await tick();
+    assert.deepEqual([calls[0].params.epg_channel_id, calls[0].params.program_id], ['43', '7002']);
 });
 
 // ---- series and search ----

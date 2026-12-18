@@ -80,8 +80,9 @@ const programRecordElement = defineComponent({
         },
         recordProgram() {
             let program = this.selectedProgram;
-            program['epg_channel_id'] = this.channels[this.programIndex];
-            program['program_id'] = this.program_ids[this.programIndex];
+            // a program from the guide grid already knows its channel
+            program['epg_channel_id'] = this.channels[this.programIndex] ?? program['epg_channel_id'];
+            program['program_id'] = this.program_ids[this.programIndex] ?? program['program_id'];
             utils.request("record_program", program)
             .then(response => {
                 if (!response.ok) {
