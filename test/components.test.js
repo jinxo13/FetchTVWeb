@@ -286,6 +286,99 @@ test('the seek bar follows the video and seeks from where it is dropped', async 
     assert.equal(state.player.src, 'stream?s=1&start=675');
 });
 
+// ---- the pop-out player (Document Picture-in-Picture) ----
+
+/** A stand-in for the browser's pop-out window: its own document, and pagehide when it closes */
+function fakePopOut() {
+    const win = new window.EventTarget();
+    win.document = document.implementation.createHTMLDocument('');
+    win.closed = false;
+    win.close = () => { win.closed = true; win.dispatchEvent(new window.Event('pagehide')); };
+    const pip = { requests: [], requestWindow: async (size) => { pip.requests.push(size); return win; } };
+    return { win, pip };
+}
+
+async function settle() {
+    for (let i = 0; i < 5; i++) await tick();
+}
+
+test('without a pop-out window in the browser, the player opens on the page', async (t) => {
+    view = mount(playerElement);
+    watch.showPlayer('Show', 'stream?x=1');
+    await settle();
+    assert.equal(modal.shown, 1);
+    assert.ok(view.root.contains(video()));
+});
+
+test('the player opens in a pop-out window with the seek bar, and stops when it closes', async (t) => {
+    const { win, pip } = fakePopOut();
+    globalThis.documentPictureInPicture = pip;
+    t.after(() => { delete globalThis.documentPictureInPicture; });
+    const sheet = document.createElement('link');
+    sheet.rel = 'stylesheet';
+    sheet.href = 'js/ext/bootstrap.min.css';
+    document.head.append(sheet);
+    t.after(() => sheet.remove());
+    view = mount(playerElement);
+    watch.showPlayer('Show', '');
+    await settle();
+    const doc = win.document;
+    assert.equal(modal.shown, 0, 'not on the page');
+    assert.deepEqual(pip.requests, [{ width: 720, height: 480 }]);
+    assert.ok(doc.body.querySelector('video'), 'the player moved into the window');
+    assert.equal(view.root.querySelector('video'), null);
+    assert.ok(doc.head.querySelector('link[href="js/ext/bootstrap.min.css"]'), 'with the page\'s styles');
+    assert.equal(doc.querySelector('base').href, document.baseURI, 'and its links');
+    assert.equal(doc.documentElement.getAttribute('data-bs-theme'), 'dark');
+    assert.equal(doc.title, 'Show');
+    assert.equal(doc.querySelector('video').disablePictureInPicture, true, 'no second pop-out');
+    // a seekable recording gets the seek bar in the window, and the arrow keys skip
+    state.player.seek = { url: 'stream?s=1', duration: 3725, offset: 0 };
+    state.player.src = 'stream?s=1';
+    state.player.title = 'Show - Pilot';
+    await settle();
+    assert.equal(doc.querySelector('input[type=range]').max, '3725');
+    assert.equal(doc.querySelector('.modal-title').textContent, 'Show - Pilot');
+    assert.equal(doc.title, 'Show - Pilot');
+    doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    assert.equal(state.player.src, 'stream?s=1&start=30');
+    // watching something else uses the same window
+    watch.showPlayer('Other', '');
+    await settle();
+    assert.equal(pip.requests.length, 1);
+    // closing the window stops playing and puts the player back on the page
+    doc.querySelector('button[aria-label="Close"]').click();
+    await settle();
+    assert.equal(win.closed, true);
+    assert.equal(state.player.src, '');
+    assert.ok(view.root.contains(video()));
+    assert.equal(video().disablePictureInPicture, false);
+});
+
+test('escape closes the pop-out window', async (t) => {
+    const { win, pip } = fakePopOut();
+    globalThis.documentPictureInPicture = pip;
+    t.after(() => { delete globalThis.documentPictureInPicture; });
+    view = mount(playerElement);
+    watch.showPlayer('Show', 'stream?x=1');
+    await settle();
+    win.document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }));
+    await settle();
+    assert.equal(win.closed, true);
+    assert.equal(state.player.src, '');
+});
+
+test('if the pop-out window cannot open, the player opens on the page', async (t) => {
+    globalThis.documentPictureInPicture = { requestWindow: async () => { throw new Error('no click'); } };
+    t.after(() => { delete globalThis.documentPictureInPicture; });
+    t.mock.method(console, 'log', () => {});
+    view = mount(playerElement);
+    watch.showPlayer('Show', 'stream?x=1');
+    await settle();
+    assert.equal(modal.shown, 1);
+    assert.ok(view.root.contains(video()));
+});
+
 test('the player shows status and errors', async () => {
     view = mount(playerElement);
     state.player.status = 'Starting a recording';

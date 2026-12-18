@@ -78,6 +78,12 @@ H.264, and audio becomes AAC. At most 2 streams run at once (`MAX_STREAMS`); the
 gives the container 2 CPUs and 768 MB for transcoding. Set `FFMPEG` / `FFPROBE` to override
 the binaries.
 
+- **The player window**: in Chrome and Edge on a computer, the player opens in its own window
+  (Document Picture-in-Picture), which stays on top of other windows and can be moved, resized and
+  maximised; it has the title, seek bar and skip buttons, the left and right arrow keys skip 30
+  seconds, and Escape or closing the window stops playing. Other browsers (Firefox, Safari, phones)
+  show the player on the page, where the video's own picture-in-picture button still gives a
+  floating window, but that one has only the browser's controls and no seek bar.
 - **Live TV**: the box cannot stream live TV, so Watch Live records the current program on the
   box's channel (or joins one already recording) and plays that recording as it grows. A recording
   that Watch Live started is stopped and deleted when you close the player; tick "Keep this
