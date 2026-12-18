@@ -188,9 +188,8 @@ test('the recordings list counts each kind, and hides those being deleted', asyn
 test('recordings are grouped by show, newest show first, and open when clicked', async () => {
     state.recordings = library();
     view = mount(recordingsElement);
-    const rows = [...view.root.querySelector('.list-group').children].map((e) => e.querySelector('.fw-semibold').textContent);
-    assert.deepEqual(rows, ['Bluey', 'Carols', 'Casablanca'], 'a show with one recording is a plain row');
-    assert.equal(view.root.querySelectorAll('.show-header').length, 1);
+    const shows = [...view.root.querySelectorAll('.show-header .fw-semibold')].map((e) => e.textContent);
+    assert.deepEqual(shows, ['Bluey', 'Carols', 'Casablanca'], 'every show expands the same way, even with one recording');
     assert.equal(view.root.querySelectorAll('.episodes .list-group-item').length, 0, 'shows start closed');
     view.root.querySelector('.show-header').click();
     await tick();

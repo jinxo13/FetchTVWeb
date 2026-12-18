@@ -210,8 +210,7 @@ const recordingsElement = defineComponent({
 
       <div v-else-if="groupByShow" class="list-group">
         <template v-for="show in filteredShows" :key="show.name">
-          <recording-item v-if="show.recordings.length === 1" :recording="show.first" type="stored"/>
-          <button v-else type="button" class="list-group-item list-group-item-action show-header py-2" @click="toggle(show)"
+          <button type="button" class="list-group-item list-group-item-action show-header py-2" @click="toggle(show)"
                   :aria-expanded="isExpanded(show)" :aria-controls="show.id">
             <i class="bi bi-chevron-right text-body-secondary" aria-hidden="true"></i>
             <img v-if="channelOf(show.first)" class="channel-logo channel-logo-md" :src="channelOf(show.first).image_url" alt="">
@@ -221,7 +220,7 @@ const recordingsElement = defineComponent({
             </span>
             <span class="badge rounded-pill text-bg-secondary">{{ show.recordings.length }}</span>
           </button>
-          <div v-if="show.recordings.length > 1 && isExpanded(show)" :id="show.id" class="list-group-item p-0">
+          <div v-if="isExpanded(show)" :id="show.id" class="list-group-item p-0">
             <div class="list-group list-group-flush episodes">
               <recording-item v-for="recording in show.recordings" :key="recording.id" :recording="recording"
                               type="stored" grouped/>
