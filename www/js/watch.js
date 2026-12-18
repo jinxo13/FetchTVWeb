@@ -90,7 +90,7 @@ function showPlayer(title, src, options = {}) {
     state.player.seek = null;
     state.player.status = options.status || '';
     state.player.error = options.error || '';
-    bootstrap.Modal.getOrCreateInstance(document.getElementById("playerModal")).show();
+    state.player.open = true;
 }
 
 /**
@@ -114,6 +114,7 @@ function closePlayer(request) {
     state.player.seek = null;
     state.player.status = '';
     state.player.error = '';
+    state.player.open = false;
 }
 
 async function watchRecording(recording, deps = {}) {

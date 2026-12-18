@@ -18,7 +18,8 @@ const state = reactive({
     selectedProgram: null,
     recordings: [],
     // seek: {url, duration, offset} when the recording can be played from any point (offset is where src starts)
-    player: { 'title': '', 'src': '', 'status': '', 'error': '', 'live': false, 'cleanup': null, 'keep': false, 'seek': null},
+    // open: the player window is showing
+    player: { 'open': false, 'title': '', 'src': '', 'status': '', 'error': '', 'live': false, 'cleanup': null, 'keep': false, 'seek': null},
     prompt: { 'title': 'Prompt', 'text': 'Do something....', 'buttons': [], 'action': false}
 })
 

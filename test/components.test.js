@@ -9,7 +9,8 @@ const state = store.state;
 const prompt = (await import('../www/js/components/modal-prompt.js')).default();
 const boxElement = (await import('../www/js/components/box-card.js')).default().boxElement;
 const recordingElement = (await import('../www/js/components/recording-card.js')).default().recordingElement;
-const playerElement = (await import('../www/js/components/player-modal.js')).default().playerElement;
+const playerModule = await import('../www/js/components/player-window.js');
+const playerElement = playerModule.default().playerElement;
 const watch = (await import('../www/js/watch.js')).default();
 const seriesRecordingsElement = (await import('../www/js/components/series-recordings-card.js')).default().seriesElement;
 const searchGuideElement = (await import('../www/js/components/search-guide-card.js')).default().searchGuideElement;
@@ -158,7 +159,7 @@ test('watching a recording opens the player on its stream', async () => {
     stubFetch(() => ({ url: 'stream?signed=1', duration: 60, seekable: true }));
     mountRecording(recordingData(), 'stored');
     buttons('watch').click();
-    assert.equal(modal.shown, 1);
+    assert.equal(state.player.open, true);
     for (let i = 0; i < 10 && !state.player.src; i++) await tick();
     assert.equal(state.player.src, 'stream?signed=1');
 });
@@ -226,7 +227,7 @@ test('the player plays the stream and stops when closed', async () => {
     await tick();
     assert.equal(video().getAttribute('src'), 'stream?x=1');
     assert.equal(video().__played, true);
-    document.getElementById('playerModal').dispatchEvent(new window.Event('hidden.bs.modal'));
+    buttons('Close').click();
     await tick();
     assert.equal(state.player.src, '');
     assert.equal(video().hasAttribute('src'), false);
@@ -245,12 +246,12 @@ test('a live recording made for the player can be kept, and closing the player r
     assert.equal(state.player.keep, true);
     // keeping it means the player closing leaves it alone
     const calls = stubFetch(() => ({}));
-    document.getElementById('playerModal').dispatchEvent(new window.Event('hidden.bs.modal'));
+    buttons('Close').click();
     await watch.idle();
     assert.deepEqual(calls, []);
     state.player.keep = false;
     state.player.cleanup = { terminal_id: TID, program_id: 77, recording_id: 5 };
-    document.getElementById('playerModal').dispatchEvent(new window.Event('hidden.bs.modal'));
+    buttons('Close').click();
     await watch.idle();
     assert.deepEqual(calls.map((c) => c.path), ['cancel_recording', 'delete_recording']);
 });
@@ -258,11 +259,11 @@ test('a live recording made for the player can be kept, and closing the player r
 test('the seek bar follows the video and seeks from where it is dropped', async () => {
     view = mount(playerElement);
     await tick();
-    assert.equal(view.root.querySelector('input[type=range]'), null, 'no seek bar without a seekable recording');
+    assert.equal(view.root.querySelector('input[aria-label="Position in the recording"]'), null, 'no seek bar without a seekable recording');
     state.player.seek = { url: 'stream?s=1', duration: 3725, offset: 0 };
     state.player.src = 'stream?s=1';
     await tick();
-    const bar = view.root.querySelector('input[type=range]');
+    const bar = view.root.querySelector('input[aria-label="Position in the recording"]');
     assert.equal(bar.max, '3725');
     assert.match(view.root.textContent, /0:00 \/ 1:02:05/);
     Object.defineProperty(video(), 'currentTime', { value: 75, configurable: true });
@@ -284,6 +285,289 @@ test('the seek bar follows the video and seeks from where it is dropped', async 
     assert.equal(state.player.src, 'stream?s=1&start=645');
     buttons('Forward 30 seconds').click();
     assert.equal(state.player.src, 'stream?s=1&start=675');
+});
+
+// ---- the player window ----
+
+const panel = () => view.root.querySelector('.player-window');
+const shown = () => panel().style.display !== 'none';
+const pointer = (target, type, x, y) => target.dispatchEvent(new window.MouseEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0 }));
+
+function viewport(t, width, height) {
+    const before = [window.innerWidth, window.innerHeight];
+    Object.defineProperty(window, 'innerWidth', { value: width, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: height, configurable: true });
+    t.after(() => {
+        Object.defineProperty(window, 'innerWidth', { value: before[0], configurable: true });
+        Object.defineProperty(window, 'innerHeight', { value: before[1], configurable: true });
+    });
+}
+
+test('the player window opens with the player and closes with it', async (t) => {
+    window.localStorage.clear();
+    view = mount(playerElement);
+    await tick();
+    assert.equal(shown(), false);
+    watch.showPlayer('Show', 'stream?x=1');
+    await tick();
+    await tick();
+    assert.equal(shown(), true);
+    assert.equal(panel().getAttribute('role'), 'dialog');
+    assert.equal(view.root.querySelector('#playerTitle').textContent, 'Show');
+    assert.equal(document.activeElement, panel(), 'focused, so the keys work at once');
+    buttons('Close').click();
+    await tick();
+    assert.equal(shown(), false);
+    assert.equal(state.player.src, '');
+});
+
+test('the player first opens in the bottom right corner at 16:9, and fills a phone', async (t) => {
+    window.localStorage.clear();
+    viewport(t, 1280, 800);
+    view = mount(playerElement);
+    assert.deepEqual(view.vm.geometry, { x: 624, y: 314, w: 640, h: 470 });
+    assert.equal(view.vm.maximised, false);
+    assert.equal(panel().style.left, '624px');
+    view.unmount();
+    viewport(t, 390, 800);
+    view = mount(playerElement);
+    assert.equal(view.vm.maximised, true);
+});
+
+test('the player stays on the screen and at least its smallest size', () => {
+    const { clampGeometry, defaultGeometry } = playerModule;
+    assert.deepEqual(clampGeometry({ x: 2000, y: -50, w: 100, h: 5000 }, 1280, 800), { x: 960, y: 0, w: 320, h: 800 });
+    assert.deepEqual(clampGeometry({ x: 10, y: 10, w: 640, h: 450 }, 300, 200), { x: 0, y: 0, w: 300, h: 200 });
+    assert.deepEqual(defaultGeometry(300, 200), { x: 0, y: 0, w: 300, h: 200 });
+});
+
+test('dragging the title bar moves the player, the corner resizes it, and both are remembered', async (t) => {
+    window.localStorage.clear();
+    viewport(t, 1280, 800);
+    view = mount(playerElement);
+    await tick();
+    const header = view.root.querySelector('.player-header');
+    pointer(header, 'pointerdown', 700, 400);
+    pointer(header, 'pointermove', 500, 300);
+    pointer(header, 'pointerup', 500, 300);
+    assert.deepEqual(view.vm.geometry, { x: 424, y: 214, w: 640, h: 470 });
+    const grip = view.root.querySelector('.player-grip');
+    pointer(grip, 'pointerdown', 0, 0);
+    pointer(grip, 'pointermove', -200, -100);
+    pointer(grip, 'pointerup', -200, -100);
+    assert.deepEqual(view.vm.geometry, { x: 424, y: 214, w: 440, h: 370 });
+    pointer(header, 'pointermove', 0, 0);   // released: no longer follows
+    assert.equal(view.vm.geometry.x, 424);
+    // it opens there next time
+    view.unmount();
+    view = mount(playerElement);
+    assert.deepEqual(view.vm.geometry, { x: 424, y: 214, w: 440, h: 370 });
+    // and is kept on the screen when the window gets smaller
+    viewport(t, 600, 500);
+    window.dispatchEvent(new window.Event('resize'));
+    assert.deepEqual(view.vm.geometry, { x: 160, y: 130, w: 440, h: 370 });
+});
+
+test('a button on the title bar does not start a drag, nor does a maximised player move', async (t) => {
+    window.localStorage.clear();
+    viewport(t, 1280, 800);
+    view = mount(playerElement);
+    await tick();
+    const before = { ...view.vm.geometry };
+    pointer(buttons('Close'), 'pointerdown', 700, 400);
+    pointer(view.root.querySelector('.player-header'), 'pointermove', 0, 0);
+    assert.deepEqual(view.vm.geometry, before);
+    buttons('Maximise').click();
+    await tick();
+    pointer(view.root.querySelector('.player-header'), 'pointerdown', 700, 400);
+    pointer(view.root.querySelector('.player-header'), 'pointermove', 0, 0);
+    assert.deepEqual(view.vm.geometry, before);
+});
+
+test('maximise fills the tab, and is remembered', async (t) => {
+    window.localStorage.clear();
+    viewport(t, 1280, 800);
+    view = mount(playerElement);
+    await tick();
+    buttons('Maximise').click();
+    await tick();
+    assert.match(panel().className, /player-maximised/);
+    assert.ok(buttons('Restore'));
+    view.unmount();
+    view = mount(playerElement);
+    assert.equal(view.vm.maximised, true);
+    view.root.querySelector('.player-header').dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true }));
+    await tick();
+    assert.doesNotMatch(panel().className, /player-maximised/);
+});
+
+test('a broken saved position is ignored', async (t) => {
+    viewport(t, 1280, 800);
+    t.mock.method(console, 'log', () => {});
+    window.localStorage.setItem('fetchtvweb.player', '{not json');
+    view = mount(playerElement);
+    assert.deepEqual(view.vm.geometry, playerModule.defaultGeometry(1280, 800));
+    view.unmount();
+    window.localStorage.setItem('fetchtvweb.player', '{"x": "a"}');
+    view = mount(playerElement);
+    assert.deepEqual(view.vm.geometry, playerModule.defaultGeometry(1280, 800));
+    window.localStorage.clear();
+});
+
+test('full screen shows the whole player, with its seek bar', async (t) => {
+    const requests = [];
+    window.HTMLElement.prototype.requestFullscreen = function () { requests.push(this); return Promise.resolve(); };
+    document.exitFullscreen = () => { requests.push('exit'); return Promise.resolve(); };
+    t.after(() => { delete window.HTMLElement.prototype.requestFullscreen; delete document.exitFullscreen; });
+    view = mount(playerElement);
+    watch.showPlayer('Show', 'stream?x=1');
+    await tick();
+    buttons('Full screen').click();
+    assert.deepEqual(requests, [panel()]);
+    Object.defineProperty(document, 'fullscreenElement', { value: panel(), configurable: true });
+    t.after(() => delete document.fullscreenElement);
+    document.dispatchEvent(new window.Event('fullscreenchange'));
+    await tick();
+    assert.equal(view.vm.fullscreen, true);
+    buttons('Leave full screen').click();
+    assert.equal(requests[1], 'exit');
+    Object.defineProperty(document, 'fullscreenElement', { value: null, configurable: true });
+    document.dispatchEvent(new window.Event('fullscreenchange'));
+    await tick();
+    assert.equal(view.vm.fullscreen, false);
+});
+
+test('closing the player leaves full screen', async (t) => {
+    let exited = 0;
+    window.HTMLElement.prototype.requestFullscreen = () => Promise.resolve();
+    document.exitFullscreen = () => { exited++; return Promise.resolve(); };
+    t.after(() => { delete window.HTMLElement.prototype.requestFullscreen; delete document.exitFullscreen; });
+    view = mount(playerElement);
+    watch.showPlayer('Show', 'stream?x=1');
+    await tick();
+    Object.defineProperty(document, 'fullscreenElement', { value: panel(), configurable: true });
+    t.after(() => delete document.fullscreenElement);
+    document.dispatchEvent(new window.Event('fullscreenchange'));
+    watch.closePlayer();
+    await tick();
+    assert.equal(exited, 1);
+});
+
+test('where only the video can go full screen (iPhone), it does; and a refusal is shown', async (t) => {
+    let videoFullscreen = 0;
+    window.HTMLVideoElement.prototype.webkitEnterFullscreen = () => { videoFullscreen++; };
+    t.after(() => delete window.HTMLVideoElement.prototype.webkitEnterFullscreen);
+    view = mount(playerElement);
+    await tick();
+    buttons('Full screen').click();
+    assert.equal(videoFullscreen, 1);
+    view.unmount();
+    window.HTMLElement.prototype.requestFullscreen = () => Promise.reject(new Error('not allowed'));
+    t.after(() => delete window.HTMLElement.prototype.requestFullscreen);
+    view = mount(playerElement);
+    await tick();
+    buttons('Full screen').click();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(state.player.error, 'Full screen is not available: not allowed');
+});
+
+test('without full screen in the browser there is no button for it', async () => {
+    view = mount(playerElement);
+    await tick();
+    assert.equal(view.vm.fullscreenSupported, false);
+    assert.equal(buttons('Full screen'), null);
+});
+
+test('keys: arrows skip, F is full screen and Escape closes, but not while typing', async (t) => {
+    let fullscreens = 0;
+    window.HTMLElement.prototype.requestFullscreen = () => { fullscreens++; return Promise.resolve(); };
+    t.after(() => delete window.HTMLElement.prototype.requestFullscreen);
+    view = mount(playerElement);
+    watch.showPlayer('Show', '');
+    state.player.seek = { url: 'stream?s=1', duration: 3725, offset: 0 };
+    state.player.src = 'stream?s=1';
+    await tick();
+    const key = (target, k, extra = {}) => target.dispatchEvent(new window.KeyboardEvent('keydown', { key: k, bubbles: true, ...extra }));
+    key(panel(), 'ArrowRight');
+    assert.equal(state.player.src, 'stream?s=1&start=30');
+    key(panel(), 'ArrowLeft');
+    assert.equal(state.player.src, 'stream?s=1', 'back at the start');
+    key(view.root.querySelector('input[aria-label="Position in the recording"]'), 'ArrowRight');
+    assert.equal(state.player.src, 'stream?s=1', 'the seek bar handles its own arrows');
+    key(panel(), 'f');
+    assert.equal(fullscreens, 1);
+    key(panel(), 'f', { ctrlKey: true });
+    assert.equal(fullscreens, 1, 'not with Ctrl');
+    key(panel(), 'Escape');
+    await tick();
+    assert.equal(state.player.open, false);
+});
+
+test('the player has its own controls instead of the browser\'s', async (t) => {
+    let paused = true;
+    const media = window.HTMLMediaElement.prototype;
+    const original = { paused: Object.getOwnPropertyDescriptor(media, 'paused'), pause: Object.getOwnPropertyDescriptor(media, 'pause') };
+    Object.defineProperty(media, 'paused', { get: () => paused, configurable: true });
+    media.pause = function () { paused = true; this.dispatchEvent(new window.Event('pause')); };
+    t.after(() => {
+        Object.defineProperty(media, 'paused', original.paused);
+        Object.defineProperty(media, 'pause', original.pause);
+    });
+    view = mount(playerElement);
+    watch.showPlayer('Live', 'stream?x=1');
+    await tick();
+    assert.equal(video().hasAttribute('controls'), false, 'one progress bar, not two');
+    assert.equal(view.root.querySelector('input[type=range][aria-label="Position in the recording"]'), null, 'live: no seek bar');
+    // play and pause
+    video().__played = false;
+    buttons('Play').click();
+    assert.equal(video().__played, true);
+    paused = false;
+    video().dispatchEvent(new window.Event('play'));
+    await tick();
+    buttons('Pause').click();
+    await tick();
+    assert.equal(paused, true);
+    assert.ok(buttons('Play'));
+    // clicking the picture plays and pauses too
+    video().__played = false;
+    video().click();
+    assert.equal(video().__played, true);
+    // mute and volume
+    buttons('Mute').click();
+    assert.equal(video().muted, true);
+    video().dispatchEvent(new window.Event('volumechange'));
+    await tick();
+    assert.ok(buttons('Unmute'));
+    const volume = view.root.querySelector('input[aria-label="Volume"]');
+    assert.equal(volume.value, '0');
+    volume.value = '0.5';
+    volume.dispatchEvent(new window.Event('input'));
+    video().dispatchEvent(new window.Event('volumechange'));
+    await tick();
+    assert.deepEqual([video().volume, video().muted], [0.5, false]);
+    assert.ok(buttons('Mute'));
+    volume.value = '0';
+    volume.dispatchEvent(new window.Event('input'));
+    assert.equal(video().muted, true, 'no volume is muted');
+});
+
+test('keys: Space plays and pauses, M mutes, but not on a button or while typing', async (t) => {
+    let plays = 0;
+    window.HTMLMediaElement.prototype.play = function () { plays++; return Promise.resolve(); };
+    t.after(() => { window.HTMLMediaElement.prototype.play = function () { this.__played = true; return Promise.resolve(); }; });
+    view = mount(playerElement);
+    watch.showPlayer('Show', '');
+    await tick();
+    const key = (target, k) => target.dispatchEvent(new window.KeyboardEvent('keydown', { key: k, bubbles: true }));
+    key(panel(), ' ');
+    assert.equal(plays, 1);
+    key(buttons('Close'), ' ');
+    assert.equal(plays, 1, 'Space on a button presses the button');
+    key(view.root.querySelector('input[aria-label="Volume"]'), 'm');
+    assert.equal(video().muted, false);
+    key(panel(), 'M');
+    assert.equal(video().muted, true);
 });
 
 test('the player shows status and errors', async () => {
@@ -331,7 +615,7 @@ test('there is no cast button when the browser cannot cast', async () => {
     view = mount(playerElement);
     await tick();
     assert.equal(view.vm.castSupported, false);
-    assert.equal(view.root.textContent.includes('Cast'), false);
+    assert.equal(buttons('Cast'), null);
 });
 
 const withRemotePlayback = (remote) => {
@@ -348,7 +632,7 @@ test('casting prompts for a device once one is available', async (t) => {
     }));
     view = mount(playerElement);
     await tick();
-    const cast = () => [...view.root.querySelectorAll('button')].find((b) => b.textContent.includes('Cast'));
+    const cast = () => buttons('Cast');
     assert.equal(cast().disabled, true, 'no device yet');
     notify(true);
     await tick();

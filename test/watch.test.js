@@ -1,9 +1,8 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { setupBrowser, stubFetch, modal } from './helpers.js';
+import { setupBrowser, stubFetch } from './helpers.js';
 
 setupBrowser();
-document.body.insertAdjacentHTML('beforeend', '<div id="playerModal"></div>');
 const state = (await import('../www/js/store.js')).default().state;
 const watch = (await import('../www/js/watch.js')).default();
 
@@ -19,7 +18,6 @@ beforeEach(async () => {
     watch.closePlayer();
     await watch.idle();
     state.player.title = '';
-    modal.shown = 0;
 });
 
 test('streamUrl', () => {
@@ -45,7 +43,7 @@ test('watching a recording opens the player on its signed stream, which can be s
     const opening = watch.watchRecording({ id: 3, terminal_id: 't1', name: 'Show', episode_title: 'Pilot' });
     assert.equal(state.player.title, 'Show - Pilot');
     assert.equal(state.player.status, 'Opening the recording...');
-    assert.equal(modal.shown, 1);
+    assert.equal(state.player.open, true);
     await opening;
     assert.equal(state.player.src, SIGNED);
     assert.deepEqual(state.player.seek, { url: SIGNED, duration: 600, offset: 0 });
@@ -105,8 +103,10 @@ test('seekUrl', () => {
 test('closing the player drops the source so the server stops ffmpeg', () => {
     watch.watchRecording({ id: 3, terminal_id: 't1', name: 'Show' });
     state.player.error = 'x';
+    assert.equal(state.player.open, true);
     watch.closePlayer();
     assert.deepEqual([state.player.src, state.player.status, state.player.error], ['', '', '']);
+    assert.equal(state.player.open, false, 'and the player window closes');
 });
 
 test('live: an existing recording of the program is used without recording again', async () => {

@@ -8,7 +8,7 @@ import myFetchRecordings from "./components/recordings-card.js";
 import myTvGuideElement from "./components/tvguide-grid.js";
 import mySearchGuideElement from "./components/search-guide-card.js";
 import myProgramRecord from "./components/program-record-card.js";
-import myPlayer from "./components/player-modal.js";
+import myPlayer from "./components/player-window.js";
 
 let utils = myUtils()
 const boxElement = myFetchBox().boxElement
@@ -185,7 +185,7 @@ const { createApp } = Vue;
         'series-recordings-card': seriesRecordingsElement,
         'modal-prompt': prompt.promptElement,
         'program-record-card': programRecordElement,
-        'player-modal': playerElement,
+        'player-window': playerElement,
         'tv-guide-grid': tvGuideElement,
         'search-guide-card': searchGuideElement
     },
@@ -197,7 +197,7 @@ const { createApp } = Vue;
 
     <modal-prompt/>
     <program-record-card/>
-    <player-modal/>
+    <player-window/>
 
     <div class="tab-content" id="myTabContent">
       
