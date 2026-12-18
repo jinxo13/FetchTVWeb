@@ -1,95 +1,112 @@
 import myUtils from "../utils.js";
 import myStore from "../store.js";
-import myCustomElements from "./custom-elements.js";
-import myModalPrompt from "./modal-prompt.js";
 import myProgramRecord from "./program-record-card.js";
+import myBooking from "../booking.js";
+import myActions from "../actions.js";
 
 const { defineComponent } = Vue;
-const prompt = myModalPrompt();
 const utils = myUtils();
-const customElements = myCustomElements()
 const store = myStore()
 const state = store.state;
 const programRecord = myProgramRecord();
+const booking = myBooking();
+const actions = myActions();
 
-export default()=>({
-    programElement
-})
+export default function programCard() {
+    return {programElement};
+}
 
+/** A programme found in the guide: when and where it is on, whether it is booked, and a button to book it */
 const programElement = defineComponent({
     props: {
         match: Object
     },
     setup() {
-        return {
-            'state': state
-        }
-    },
-    components: {
-        'svg-icon': customElements.SVGElement
+        return {'state': state, ui: actions.ui}
     },
     computed: {
         program() { return this.match['program'] },
         program_ids() { return this.match['program_ids'] },
         epg_channels() { return this.match['epg_channels'] },
         episodeTitle() {
-            let details = ''
-            let program = this.program
-            if (program.episode_no) {
-                details = "S" + program.series_no + "E" + program.episode_no
+            return utils.episodeLabel(this.program.series_no, this.program.episode_no, this.program.episode_title)
+        },
+        when() {
+            return utils.timeRange(this.program.start, this.program.end) + ' · ' +
+                utils.durationLabel(this.program.end - this.program.start)
+        },
+        logos() {
+            const seen = new Set()
+            const logos = []
+            const choice = store.channelChoice()
+            const ids = (this.epg_channels || []).filter((id) => !choice?.hidesGuide(id))
+            for (const id of ids.length ? ids : this.epg_channels || []) {
+                const channel = this.guideChannel(id)
+                if (channel && !seen.has(channel.image_url)) {
+                    seen.add(channel.image_url)
+                    logos.push(channel)
+                }
             }
-            else if (program.series_no) {
-                details = program.series_no
-            }
-            if (program.episode_title) {
-                details += ((details) ? ' - ' : '') + program.episode_title
-            }
-            return details
+            return logos
+        },
+        onBox() {
+            return booking.channelsOnBox(this.program_ids, this.epg_channels)
+        },
+        booked() {
+            return booking.status(this.program, this.program_ids)
+        },
+        key() {
+            return booking.programKey(this.onBox[0]?.programId ?? this.program.program_id)
+        },
+        busy() {
+            return !!this.ui.busy[this.key]
+        },
+        pending() {
+            return this.ui.pending[this.key] || ''
+        },
+        finished() {
+            return this.program.end < Date.now()
         }
     },
     methods: {
-        getDateTime: utils.getDateTime,
-        programClicked(program, e) {
-            e.preventDefault()
+        programClicked(e) {
+            e?.preventDefault()
             programRecord.showModal(this.match);
         },
-        isRecording(program) {
-            let recordingIds = store.getRecordingIds()
-            let seriesLinks = store.getSeriesLinks()
-            if (program.series_link in seriesLinks) {
-                program['terminal_id'] = seriesLinks[program.series_link]
-                return 'S'
-            }
-            let all = new Set([].concat(this.program_ids, Object.keys(recordingIds).map(v=>parseInt(v))));
-            if (all.size < this.program_ids.length +  Object.keys(recordingIds).length) {
-                program['terminal_id'] = recordingIds[program.program_id]
-                return 'P'
-            }
-            return ''
+        record() {
+            booking.recordProgram(this.program, this.onBox[0])
         },
-        getIcon(channel_id) {
-            // Cache icon for subsequent lookups
-            for (let key in state.epg) {
-                let channel = state.epg[key]['channel'];
-                if (channel.id == channel_id) {
-                    return channel.image_url;
-                }
-            }
-            return "";
+        guideChannel(channelId) {
+            return (state.epg || []).find((c) => String(c.channel.id) === String(channelId))?.channel || null
         }
     },
     template: `
-    <a href="#" @click="this.programClicked(program, $event)" class="list-group-item list-group-item-action flex-column align-items-start">
-      <img v-for="channel_id in new Set(this.epg_channels)" style="background-color: black; width: 2.5em" :src="this.getIcon(channel_id)"/>
-      <h5 class="mb-1">
-      {{ this.program.title }}
-      <span v-if="this.isRecording(program)" class="badge rounded-pill bg-danger">R</span>
-      </h5>
-      <h6 class="mb-1">
-        {{ episodeTitle }} @ {{ getDateTime(this.program.start) }}
-      </h6>
-      <small>{{ this.program.synopsis }}</small>
-      <br>
-    </a>
+    <div class="list-group-item list-group-item-action item-row py-2 cursor-pointer" @click="programClicked($event)">
+      <div class="d-flex flex-column gap-1 flex-none">
+        <img v-for="channel in logos.slice(0, 2)" class="channel-logo channel-logo-md" :src="channel.image_url"
+             :alt="channel.description || ''" :title="channel.description || ''">
+      </div>
+      <div class="flex-grow-1 min-w-0">
+        <div class="d-flex align-items-center gap-2 min-w-0">
+          <span class="fw-semibold text-truncate">{{ program.title }}</span>
+          <span v-if="booked.kind === 'S'" class="badge text-bg-danger flex-none"><i class="bi bi-collection me-1" aria-hidden="true"></i>Series</span>
+          <span v-else-if="booked.kind === 'P'" class="badge text-bg-danger flex-none"><i class="bi bi-record-circle me-1" aria-hidden="true"></i>Booked</span>
+        </div>
+        <div v-if="episodeTitle" class="small text-truncate">{{ episodeTitle }}</div>
+        <div class="small text-body-secondary">{{ when }}</div>
+        <p v-if="program.synopsis" class="small text-body-secondary mb-0 mt-1 line-clamp-2">{{ program.synopsis }}</p>
+        <div v-if="pending" class="small text-body-secondary mt-1" role="status">
+          <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{ pending }}</div>
+      </div>
+      <div class="item-actions" @click.stop>
+        <button v-if="!booked.kind && !finished" type="button" class="btn btn-sm btn-outline-danger text-nowrap"
+                @click="record()" :disabled="busy || !!pending || onBox.length === 0"
+                :title="onBox.length ? 'Record this programme' : 'None of its channels are on the box'" aria-label="record">
+          <span v-if="busy" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+          <i v-else class="bi bi-record-circle" aria-hidden="true"></i> Record</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" @click="programClicked($event)"
+                aria-label="details" title="Details, series and cancelling"><i class="bi bi-three-dots" aria-hidden="true"></i></button>
+      </div>
+    </div>
     `
 });

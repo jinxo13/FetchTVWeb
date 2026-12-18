@@ -2,59 +2,64 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <!--meta name="viewport" content="width=device-width, minimum-scale=1, initial-scale=1, user-scalable=yes"-->
-    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
 
     <title>FetchTV Web Client</title>
     <meta name="description" content="FetchTV Web Client">
 
     <link rel="icon" href="img/fetchtv.png">
+    <meta name="theme-color" content="#212529">
 
-    <meta name="theme-color" content="#3f51b5">
-
-    <!-- Used if adding to homescreen for Chrome on Android. Fallback for manifest.json -->
+    <!-- Used if adding to the home screen -->
     <meta name="mobile-web-app-capable" content="yes">
-    <meta name="application-name" content="FetchTV Web Client">
-
-    <!-- Used if adding to homescreen for Safari on iOS -->
+    <meta name="application-name" content="FetchTV">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="FetchTV Web Client">
+    <meta name="apple-mobile-web-app-title" content="FetchTV">
 
+    <script src="js/theme.js"></script>
     <script src="js/ext/vue.global.prod.js"></script>
     <script src="js/ext/bootstrap.bundle.min.js"></script>
     <link href="js/ext/bootstrap.min.css" rel="stylesheet">
     <link href="js/ext/bootstrap-icons.min.css" rel="stylesheet">
-
+    <link href="css/app.css" rel="stylesheet">
 </head>
 
 <body>
 
-<div class="container-fluid">
-<ul class="nav nav-tabs" id="myTab" role="tablist">
-  <li class="nav-item" role="presentation">
-    <button class="nav-link active" id="boxes-tab" data-bs-toggle="tab" data-bs-target="#boxes" type="button" role="tab" aria-controls="boxes" aria-selected="true">Boxes</button>
-  </li>
-  <li class="nav-item" role="presentation">
-    <button class="nav-link" id="guide-tab" data-bs-toggle="tab" data-bs-target="#guide" type="button" role="tab" aria-controls="guide" aria-selected="false">TV Guide</button>
-  </li>
-  <li class="nav-item" role="presentation">
-    <button class="nav-link" id="search-guide-tab" data-bs-toggle="tab" data-bs-target="#search" type="button" role="tab" aria-controls="search" aria-selected="false">Search Guide</button>
-  </li>
-  <li class="nav-item" role="presentation">
-    <button class="nav-link" id="stored-tab" data-bs-toggle="tab" data-bs-target="#stored" type="button" role="tab" aria-controls="stored" aria-selected="false">Stored</button>
-  </li>
-  <li class="nav-item" role="presentation">
-    <button class="nav-link" id="scheduled-tab" data-bs-toggle="tab" data-bs-target="#scheduled" type="button" role="tab" aria-controls="scheduled" aria-selected="false">Scheduled</button>
-  </li>
-  <li class="nav-item ms-auto">
-    <form method="post" action="logout"><button type="submit" class="nav-link">Log out</button></form>
-  </li>
-</ul>
-<div id="fetch-boxes">
-</div>
-</div>
+<nav class="navbar app-nav bg-body-tertiary border-bottom sticky-top py-1">
+  <div class="container-xl gap-2 flex-nowrap">
+    <a class="navbar-brand d-flex align-items-center gap-2 me-2" href="#boxes">
+      <img src="img/fetchtv.png" alt="" width="28" height="28">
+      <span class="d-none d-md-inline fw-semibold">FetchTV</span>
+    </a>
+    <div class="nav nav-underline flex-nowrap overflow-auto me-auto" id="myTab" role="tablist">
+      <button class="nav-link active" id="boxes-tab" data-bs-toggle="tab" data-bs-target="#boxes" type="button" role="tab"
+              aria-controls="boxes" aria-selected="true" title="Home"><i class="bi bi-house" aria-hidden="true"></i><span class="nav-label">Home</span></button>
+      <button class="nav-link" id="guide-tab" data-bs-toggle="tab" data-bs-target="#guide" type="button" role="tab"
+              aria-controls="guide" aria-selected="false" title="TV guide"><i class="bi bi-grid-3x3-gap" aria-hidden="true"></i><span class="nav-label">Guide</span></button>
+      <button class="nav-link" id="search-guide-tab" data-bs-toggle="tab" data-bs-target="#search" type="button" role="tab"
+              aria-controls="search" aria-selected="false" title="Search the guide"><i class="bi bi-search" aria-hidden="true"></i><span class="nav-label">Search</span></button>
+      <button class="nav-link" id="stored-tab" data-bs-toggle="tab" data-bs-target="#stored" type="button" role="tab"
+              aria-controls="stored" aria-selected="false" title="Recordings"><i class="bi bi-collection-play" aria-hidden="true"></i><span class="nav-label">Recordings</span></button>
+      <button class="nav-link" id="scheduled-tab" data-bs-toggle="tab" data-bs-target="#scheduled" type="button" role="tab"
+              aria-controls="scheduled" aria-selected="false" title="Scheduled"><i class="bi bi-calendar-event" aria-hidden="true"></i><span class="nav-label">Scheduled</span></button>
+      <button class="nav-link" id="channels-tab" data-bs-toggle="tab" data-bs-target="#channels" type="button" role="tab"
+              aria-controls="channels" aria-selected="false" title="Channels"><i class="bi bi-broadcast" aria-hidden="true"></i><span class="nav-label">Channels</span></button>
+    </div>
+    <div class="d-flex align-items-center gap-1 flex-none">
+      <button type="button" class="btn btn-link nav-link px-2" id="themeToggle" aria-label="Switch between light and dark"
+              title="Light or dark"><i class="bi bi-circle-half" aria-hidden="true"></i></button>
+      <form method="post" action="logout" class="m-0">
+        <button type="submit" class="btn btn-link nav-link px-2" aria-label="Log out" title="Log out"><i class="bi bi-box-arrow-right" aria-hidden="true"></i></button>
+      </form>
+    </div>
+  </div>
+</nav>
+
+<main class="container-xl py-3">
+  <div id="fetch-boxes"></div>
+</main>
 
 <script type="module">
     const response = await fetch("health", {cache: "no-store"});
@@ -63,7 +68,7 @@
     } else {
         const status = await response.json();
         const panel = document.getElementById("fetch-boxes");
-        panel.className = "alert alert-warning mt-3";
+        panel.className = "alert alert-warning";
         panel.setAttribute("role", "alert");
         panel.textContent = "FetchTV unavailable (" + status.error +
             "). Check the service logs and restart the web service after resolving the issue.";

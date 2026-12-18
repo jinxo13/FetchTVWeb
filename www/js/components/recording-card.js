@@ -1,165 +1,177 @@
 import myUtils from "../utils.js";
 import myStore from "../store.js";
-import myCustomElements from "./custom-elements.js";
 import myModalPrompt from "./modal-prompt.js";
 import myWatch from "../watch.js";
+import myActions from "../actions.js";
 
 const { defineComponent } = Vue;
 const prompt = myModalPrompt();
 const watch = myWatch();
 const utils = myUtils();
-const customElements = myCustomElements()
 const store = myStore()
+const state = store.state
+const actions = myActions()
 
-export default()=>({
-    recordingElement
-})
+export default function recordingCard() {
+    return {recordingElement};
+}
 
+/**
+ * A recording on the box (type "stored") or one booked to record (type "record"). In a list grouped by show
+ * ("grouped"), the show's name is in the group's heading, so the row leads with the episode.
+ */
 const recordingElement = defineComponent({
     props: {
         recording: Object,
-        type: String
+        type: String,
+        grouped: Boolean
     },
     setup() {
-        return {
-        }
+        return {ui: actions.ui}
     },
-    components: {
-        'svg-icon': customElements.SVGElement
+    data() {
+        return {expanded: false, now: Date.now()}
     },
     computed: {
-        recordingTitle() {
-            let title = ''
-            if (this.recording.episode) {
-                title = "S" + this.recording.season + "E" + this.recording.episode
-            }
-            else if (this.recording.season) {
-                title = this.recording.season
-            }
-            if (this.recording.episode_title) {
-                title += ((title) ? ' - ' : '') + this.recording.episode_title
-            }
-            return title
+        episode() {
+            return utils.episodeLabel(this.recording.season, this.recording.episode, this.recording.episode_title)
         },
-        recordingVideoUrl() {
-            return this.recording.dlna_url + '.mpg'
+        // kept for the delete confirmation and older callers
+        recordingTitle() {
+            return this.episode
+        },
+        mainTitle() {
+            return this.grouped ? (this.episode || this.recording.name) : this.recording.name
+        },
+        subtitle() {
+            return this.grouped ? '' : this.episode
+        },
+        details() {
+            const parts = [utils.dayLabel(this.recording.record_start) + ', ' + utils.getTime(this.recording.record_start),
+                utils.durationLabel(this.recording.record_end - this.recording.record_start)]
+            if (this.type === 'stored') {
+                parts.push(utils.getFileSize(this.recording.size * 1024))
+            }
+            return parts.join(' · ')
         },
         downloadUrl() {
             return 'download?' + new URLSearchParams({terminal_id: this.recording.terminal_id, recording_id: this.recording.id})
         },
-        recordingProgramStartTime() {
-            return utils.getTime(this.recording.program_start)
-        },
-        recordingHeading() {
-            return utils.getDateTime(this.recording.record_start) + ', ' + this.getDuration() +
-                ((this.type === 'stored') ? ', ' + utils.getFileSize(this.recording.size*1024): '')
+        recordingNow() {
+            return this.type === 'record' && this.now >= this.recording.record_start && this.now <= this.recording.record_end
         },
         recordingStatus() {
-            let currentTime = new Date().getTime();
-            if (currentTime >= this.recording.record_start && currentTime <= this.recording.record_end) {
+            if (this.recordingNow) {
                 return 'Recording'
             }
-            else if (utils.getDate(currentTime) === utils.getDate(this.recording.program_start) ||
-                    utils.getDate(currentTime) === utils.getDate(this.recording.program_end)) {
-                return 'Scheduled'
-            }
-            return 'Future'
+            return utils.dayLabel(this.recording.program_start) === 'Today' ? 'Today' : 'Scheduled'
         },
         box() {
             return store.getBox(this.recording.terminal_id)
+        },
+        channel() {
+            return this.box?.channels?.[this.recording.channel_id] || null
+        },
+        key() {
+            return (this.type === 'stored' ? 'delete:' : 'cancel:') + this.recording.terminal_id + ':' +
+                (this.type === 'stored' ? this.recording.id : this.recording.program_id)
+        },
+        busy() {
+            return !!this.ui.busy[this.key]
+        },
+        pending() {
+            return this.ui.pending[this.key] || ''
         }
     },
     methods: {
-        getDuration() {
-            let duration = (this.recording.record_end - this.recording.record_start)/1000
-            if (!(duration >= 1)) {
-                return '0 sec'
-            }
-            let i = Math.min(Math.floor(Math.log(duration) / Math.log(60)), 2);
-            return (duration / Math.pow(60, i)).toFixed(2) * 1 + ' ' + ['sec', 'min', 'hr'][i];
-        },
-        getIcon(channel_id) {
-             return channel_id in this.box.channels ? this.box.channels[channel_id].image_url : '';
-        },
-        getTitle(channel_id) {
-            return channel_id in this.box.channels ? this.box.channels[channel_id].description : '';
-        },
         playClicked() {
             watch.watchRecording(this.recording)
         },
-        watchClicked() {
-            prompt.showModalOk('Help', prompt.helpItems['watch'])
-        },
-        cancel_clicked() {
-            let myRecording = this.recording
-            prompt.showModalYesNo('Confirm?', 'Are you sure you want to cancel this recording?', function() {
-                let params = {
-                    "terminal_id": myRecording.terminal_id,
-                    "program_id": myRecording.program_id
+        async cancel_clicked() {
+            const recording = this.recording
+            const yes = await prompt.confirmAction({title: 'Cancel this recording?',
+                text: '<b>' + utils.escapeHtml(recording.name) + '</b> ' + utils.escapeHtml(this.episode) +
+                    '<br>' + utils.escapeHtml(this.details), confirm: 'Cancel recording'})
+            if (!yes) {
+                return
+            }
+            const ok = await actions.act(this.key, 'cancel_recording',
+                {terminal_id: recording.terminal_id, program_id: recording.program_id},
+                {failure: 'Could not cancel the recording'})
+            if (ok) {
+                const gone = await actions.waitFor(this.key, 'Cancelling…', () =>
+                    !(state.activeRecordings || []).some((r) => r.program_id === recording.program_id),
+                    {late: 'The box has not yet confirmed cancelling ' + recording.name})
+                if (gone) {
+                    actions.toast('Recording cancelled: ' + recording.name)
                 }
-                utils.request("cancel_recording", params)
-                .then(response => {
-                    if (!response.ok) {
-                        prompt.showModalOk('Error', 'An error occurred cancelling the recording. Please try again.');
-                    }
-                })
-            })
+            }
         },
-        delete_clicked(e) {
-            e.preventDefault();
-            let myRecording = this.recording
-            prompt.showModalYesNo('Delete?',
-                'Are you sure you want to delete:<br><b>' + utils.escapeHtml(this.recording.name) + '</b> ' +
-                    utils.escapeHtml(this.recordingTitle) + '?',
-                function() {
-                    let params = {
-                        "terminal_id": myRecording.terminal_id,
-                        "recording_id": myRecording.id
-                    }
-                    utils.request("delete_recording", params)
-                    .then(response => {
-                        if (!response.ok) {
-                            prompt.showModalOk('Error', 'An error occurred deleting the recording. Please try again.');
-                        }
-                    })
+        async delete_clicked(e) {
+            e?.preventDefault()
+            const recording = this.recording
+            const yes = await prompt.confirmAction({title: 'Delete this recording?',
+                text: 'Are you sure you want to delete:<br><b>' + utils.escapeHtml(recording.name) + '</b>' +
+                    (this.episode ? ' ' + utils.escapeHtml(this.episode) : '') + '?', confirm: 'Delete recording'})
+            if (!yes) {
+                return
+            }
+            const ok = await actions.act(this.key, 'delete_recording',
+                {terminal_id: recording.terminal_id, recording_id: recording.id},
+                {failure: 'Could not delete the recording'})
+            if (ok) {
+                const gone = await actions.waitFor(this.key, 'Deleting…', () =>
+                    !state.recordings.some((r) => r.id === recording.id && !r.pending_delete),
+                    {late: 'The box has not yet confirmed deleting ' + recording.name})
+                if (gone) {
+                    actions.toast('Deleted: ' + recording.name + (this.episode ? ' (' + this.episode + ')' : ''))
                 }
-            );
+            }
+        },
+        tick() {
+            this.now = Date.now()
         }
     },
+    mounted() {
+        if (this.type === 'record') {
+            this.timer = setInterval(this.tick, 30000)
+        }
+    },
+    beforeUnmount() {
+        clearInterval(this.timer)
+    },
     template: `
-    <a href="#" class="list-group-item list-group-item-action flex-column align-items-start">
-    <div class="d-flex w-100 justify-content-between">
-      <h5 class="mb-1">
-        <img style="background-color: black; width: 2.5em" :title="this.getTitle(this.recording.channel_id)" :src="this.getIcon(this.recording.channel_id)"/>
-        {{ this.recording.name }}
-          <div class="btn-group btn-group-sm me-2" role="group" aria-label="Second group">
-            <button @click="playClicked()" type="button" class="btn btn-outline-secondary" aria-label="watch">
-              <svg-icon name="play-circle" title="watch"/>
-            </button>
-            <a @click.prevent="watchClicked()" :href="recordingVideoUrl" type="button" class="btn btn-outline-secondary">
-              <svg-icon name="tv" title="open in VLC"/>
-            </a>
-            <a v-if="this.type == 'stored'" :href="downloadUrl" class="btn btn-outline-secondary" aria-label="download">
-              <svg-icon name="download" title="download"/>
-            </a>
-            <button v-if="this.type == 'record'" @click="cancel_clicked()" type="button" class="btn btn-outline-secondary" :disabled="false">
-              <svg-icon name="x-circle" title="cancel"/>
-            </button>
-            <button v-if="this.type == 'stored'" @click="delete_clicked($event)" type="button" class="btn btn-outline-secondary" :disabled="false">
-              <svg-icon name="x-circle" title="delete"/>
-            </button>
-          </div>
+    <div :class="['list-group-item', 'item-row', 'py-2', {'is-pending': pending}]">
+      <img v-if="!grouped && channel" class="channel-logo channel-logo-md mt-1" :src="channel.image_url"
+           :alt="channel.description || ''" :title="channel.description || ''">
+      <div class="flex-grow-1 min-w-0">
+        <div class="d-flex align-items-center gap-2 min-w-0">
+          <span v-if="type === 'record' && recordingNow" class="badge text-bg-danger d-inline-flex align-items-center gap-1 flex-none">
+            <span class="rec-dot bg-white"></span>Recording</span>
+          <span v-else-if="type === 'record'" class="badge text-bg-secondary flex-none">{{ recordingStatus }}</span>
+          <span class="fw-semibold text-truncate">{{ mainTitle }}</span>
         </div>
-        </h5>
-        <h6 class="mb-1">
-          <span v-if="this.type == 'record'" :class="['badge', 'rounded-pill', (recordingStatus == 'Recording') ? 'bg-danger' : 'bg-secondary']">{{ recordingStatus }}</span>
-          {{ recordingHeading }}
-        </h6>
-        <p class="mb-1">
-        {{ recordingTitle }} @ {{ this.recordingProgramStartTime }}
-        </p>
-        <small>{{ this.recording.description }}</small>
+        <div v-if="subtitle" class="small text-truncate">{{ subtitle }}</div>
+        <div class="small text-body-secondary">{{ details }}</div>
+        <p v-if="recording.description" :class="['small', 'text-body-secondary', 'mb-0', 'mt-1', 'cursor-pointer', {'line-clamp-2': !expanded}]"
+           @click="expanded = !expanded" :title="expanded ? '' : 'Show more'">{{ recording.description }}</p>
+        <div v-if="pending" class="small text-body-secondary mt-1" role="status">
+          <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{ pending }}</div>
       </div>
-      </a>
+      <div class="item-actions">
+        <button v-if="type === 'stored' || recordingNow" @click="playClicked()" type="button" class="btn btn-sm btn-primary"
+                aria-label="watch" title="Watch"><i class="bi bi-play-fill" aria-hidden="true"></i></button>
+        <a v-if="type === 'stored'" :href="downloadUrl" class="btn btn-sm btn-outline-secondary" aria-label="download"
+           title="Download"><i class="bi bi-download" aria-hidden="true"></i></a>
+        <button v-if="type === 'record'" @click="cancel_clicked()" type="button" class="btn btn-sm btn-outline-danger"
+                :disabled="busy || !!pending" aria-label="cancel" title="Cancel this recording">
+          <span v-if="busy" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+          <i v-else class="bi bi-x-lg" aria-hidden="true"></i></button>
+        <button v-if="type === 'stored'" @click="delete_clicked($event)" type="button" class="btn btn-sm btn-outline-danger"
+                :disabled="busy || !!pending" aria-label="delete" title="Delete this recording">
+          <span v-if="busy" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+          <i v-else class="bi bi-trash" aria-hidden="true"></i></button>
+      </div>
+    </div>
     `
 });

@@ -7,7 +7,11 @@ export default ()=>({
     getFileSize,
     displayData,
     escapeHtml,
-    sleep
+    sleep,
+    episodeLabel,
+    durationLabel,
+    dayLabel,
+    timeRange
 })
 
 const weekday = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
@@ -55,6 +59,51 @@ function getDate(time_msec) {
 
 function getDay(time_msec) {
     return weekday[new Date(time_msec).getDay()];
+}
+
+/** "S2 E3 · The pilot", "S2 · Special", "The pilot" or "" */
+function episodeLabel(season, episode, title) {
+    let label = ''
+    if (episode) {
+        label = 'S' + (season || '?') + ' E' + episode
+    } else if (season) {
+        label = 'S' + season
+    }
+    if (title) {
+        label += (label ? ' · ' : '') + title
+    }
+    return label
+}
+
+/** 5400000 -> "1 h 30 min", 1800000 -> "30 min" */
+function durationLabel(msec) {
+    const minutes = Math.round((Number(msec) || 0) / 60000)
+    if (minutes < 1) {
+        return '< 1 min'
+    }
+    const h = Math.floor(minutes / 60), m = minutes % 60
+    return (h ? h + ' h' : '') + (h && m ? ' ' : '') + (m ? m + ' min' : '')
+}
+
+/** "Today", "Tomorrow", "Yesterday", or "Wed 20 Dec" (with the year when it is not this year) */
+function dayLabel(msec, now = Date.now()) {
+    const day = new Date(msec)
+    const start = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+    const days = Math.round((start(day) - start(new Date(now))) / 86400000)
+    const names = {'-1': 'Yesterday', '0': 'Today', '1': 'Tomorrow'}
+    if (names[days]) {
+        return names[days]
+    }
+    const options = {weekday: 'short', day: 'numeric', month: 'short'}
+    if (day.getFullYear() !== new Date(now).getFullYear()) {
+        options.year = 'numeric'
+    }
+    return day.toLocaleDateString([], options)
+}
+
+/** "8:30 pm – 9:30 pm" */
+function timeRange(start, end) {
+    return getTime(start) + ' – ' + getTime(end)
 }
 
 function request(path, params) {

@@ -5,16 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>FetchTV Web Client - Log in</title>
     <link rel="icon" href="img/fetchtv.png">
-    <meta name="theme-color" content="#3f51b5">
+    <meta name="theme-color" content="#212529">
+    <script src="js/theme.js"></script>
     <link href="js/ext/bootstrap.min.css" rel="stylesheet">
+    <link href="css/app.css" rel="stylesheet">
 </head>
-<body class="bg-light">
+<body class="bg-body-tertiary">
 <main class="container" style="max-width: 22rem; margin-top: 15vh;">
     <div class="text-center mb-4">
         <img src="img/fetchtv.png" alt="" width="64" height="64">
-        <h1 class="h4 mt-3">FetchTV Web Client</h1>
+        <h1 class="h4 mt-3">FetchTV</h1>
     </div>
-    <form method="post" action="login" class="card card-body shadow-sm">
+    <form method="post" action="login" class="card card-body border-0 shadow-sm">
         <label for="password" class="form-label">Password</label>
         <input type="password" class="form-control mb-3" id="password" name="password"
                autocomplete="current-password" required autofocus>

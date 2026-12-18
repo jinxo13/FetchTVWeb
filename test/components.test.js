@@ -12,8 +12,13 @@ const recordingElement = (await import('../www/js/components/recording-card.js')
 const playerModule = await import('../www/js/components/player-window.js');
 const playerElement = playerModule.default().playerElement;
 const watch = (await import('../www/js/watch.js')).default();
+const programRecordElement = (await import('../www/js/components/program-record-card.js')).default().programRecordElement;
 const seriesRecordingsElement = (await import('../www/js/components/series-recordings-card.js')).default().seriesElement;
 const searchGuideElement = (await import('../www/js/components/search-guide-card.js')).default().searchGuideElement;
+const actions = (await import('../www/js/actions.js')).default();
+const toasts = () => actions.ui.toasts.map((t) => t.kind + ': ' + t.message);
+const text = (root) => root.textContent.replace(/\s+/g, ' ');
+const wait = (msec = 20) => new Promise((resolve) => setTimeout(resolve, msec));
 
 const TID = '100|AA:BB';
 const boxData = (over = {}) => ({
@@ -23,8 +28,12 @@ const boxData = (over = {}) => ({
     state: { play_state: 'LIVE', channel_id: '10' },
     ...over,
 });
-const addBox = (over) => {
+const addBox = (over = {}) => {
     store.setBox(TID, boxData(over));
+    // the box's channels arrive after it does
+    if (over.channels) {
+        state.boxes[TID].channels = over.channels;
+    }
     return state.boxes[TID];
 };
 const recordingData = (over = {}) => ({
@@ -39,6 +48,10 @@ beforeEach(() => {
     state.prompt.text = '';
     modal.shown = 0;
     watch.closePlayer();
+    actions.reset();
+    state.activeRecordings = null;
+    state.seriesRecordings = null;
+    state.recordings = [];
 });
 afterEach(() => { view?.unmount(); view = null; });
 
@@ -74,6 +87,55 @@ test('pressing record sends the Record key to the box', async () => {
     assert.deepEqual(calls[0], { path: 'send_remote_key', params: { terminal_id: TID, remote_key: 'Record' } });
 });
 
+test('standby asks first while the TV shows something, then waits for the box to report it', async () => {
+    const calls = stubFetch(() => ({ result: 'key sent', standby: true }));
+    view = mount(boxElement, { box: addBox() });
+    assert.equal(text(buttons('standby')).trim(), 'Standby');
+    buttons('standby').click();
+    await tick();
+    assert.equal(state.prompt.title, 'Put the box in standby?');
+    assert.match(state.prompt.text, /Scheduled recordings still happen/);
+    state.prompt.action('Leave it on');
+    await wait();
+    assert.equal(calls.length, 0, 'leaving it on sends nothing');
+
+    buttons('standby').click();
+    await tick();
+    state.prompt.action('Standby');
+    await wait();
+    assert.deepEqual(calls, [{ path: 'set_standby', params: { terminal_id: TID, standby: 'true' } }]);
+    assert.match(text(view.root), /Going to standby…/);
+    state.boxes[TID].is_in_standby = true;  // the box reports it
+    await wait();
+    assert.ok(toasts().includes('success: The box is in standby. Scheduled recordings still happen.'));
+    assert.equal(text(buttons('wake')).trim(), 'Wake');
+    assert.match(text(view.root), /Standby/);
+});
+
+test('waking a box in standby, or putting an idle one in standby, needs no confirmation', async () => {
+    const calls = stubFetch(() => ({ result: 'key sent' }));
+    view = mount(boxElement, { box: addBox({ is_in_standby: true, state: { play_state: 'IDLE', channel_id: '' } }) });
+    assert.match(buttons('wake').className, /btn-success/);
+    buttons('wake').click();
+    await wait();
+    assert.deepEqual(calls.map((c) => c.params.standby), ['false']);
+    state.boxes[TID].is_in_standby = false;
+    await wait();
+    assert.ok(toasts().includes('success: The box is awake'));
+    buttons('standby').click();
+    await wait();
+    assert.deepEqual(calls.map((c) => c.params.standby), ['false', 'true'], 'idle: nobody to warn');
+});
+
+test('a box that does not answer is reported, and nothing waits', async () => {
+    stubFetch(() => ({ ok: false, status: 504, json: { error: 'The box did not say whether it is in standby. Try again.' } }));
+    view = mount(boxElement, { box: addBox({ state: { play_state: 'IDLE', channel_id: '' } }) });
+    buttons('standby').click();
+    await wait();
+    assert.deepEqual(toasts(), ['danger: Could not put the box in standby: The box did not say whether it is in standby. Try again.']);
+    assert.equal(buttons('standby').disabled, false);
+});
+
 test('play and pause both send PlayPause', async () => {
     const calls = stubFetch(() => ({}));
     view = mount(boxElement, { box: addBox({ state: { play_state: 'PAUSED', channel_id: '10' } }) });
@@ -84,12 +146,18 @@ test('play and pause both send PlayPause', async () => {
     assert.deepEqual(calls.map((c) => c.params.remote_key), ['PlayPause', 'PlayPause']);
 });
 
-test('the status light shows success and failure of a key press', async () => {
-    stubFetch(() => ({ ok: false, status: 500, json: {} }));
+test('a key press shows a spinner while it is sent, and says why it failed', async () => {
+    let reply;
+    stubFetch(() => new Promise((resolve) => { reply = resolve; }));
     view = mount(boxElement, { box: addBox() });
     buttons('record').click();
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.ok(view.root.querySelector('.rounded-circle').classList.contains('text-bg-danger'));
+    await tick();
+    assert.ok(buttons('record').querySelector('.spinner-border'), 'the button shows it is working');
+    assert.equal(buttons('record').disabled, true, 'and cannot be pressed twice');
+    reply({ ok: false, status: 422, json: { error: 'Remote key is not recognised' } });
+    await wait();
+    assert.equal(buttons('record').querySelector('.spinner-border'), null);
+    assert.deepEqual(toasts(), ['danger: The box did not take the record key: Remote key is not recognised']);
 });
 
 test('the box card shows counts, storage and play state', async () => {
@@ -97,21 +165,52 @@ test('the box card shows counts, storage and play state', async () => {
     const text = view.root.textContent;
     assert.match(text, /Lounge/);
     assert.match(text, /Gen4 \(PVR\) - 192\.0\.2\.10/);
-    assert.match(text, /75% \(100 MB remains\)/);
-    assert.deepEqual([...view.root.querySelectorAll('.badge.bg-dark')].map((e) => e.textContent), ['2', '1']);
-    assert.match(view.root.querySelector('.badge.rounded-pill').className, /bg-warning/);
+    assert.match(text, /75% used/);
+    assert.match(text, /100 GB free of 400 GB/);
+    assert.match(text, /Online/);
+    assert.deepEqual([...view.root.querySelectorAll('.box-counts strong')].map((e) => e.textContent), ['2', '1']);
+    assert.match(view.root.querySelector('.badge.rounded-pill').className, /text-bg-primary/);
+    assert.equal(view.root.querySelector('.badge.rounded-pill').textContent, 'Live');
 });
 
 test('an empty pending delete list is shown as 0 and a box without storage as 0%', async () => {
     view = mount(boxElement, { box: addBox({ storage: { free_space: 0, recordings_space: 0 } }) });
-    assert.deepEqual([...view.root.querySelectorAll('.badge.bg-dark')].map((e) => e.textContent), ['3', '0']);
+    assert.deepEqual([...view.root.querySelectorAll('.box-counts strong')].map((e) => e.textContent), ['3', '0']);
     assert.match(view.root.textContent, /0%/);
     assert.doesNotMatch(view.root.textContent, /NaN/);
 });
 
-test('an idle box has a dark status badge', async () => {
+test('an idle box has a grey status badge', async () => {
     view = mount(boxElement, { box: addBox({ state: { play_state: 'IDLE', channel_id: '' } }) });
-    assert.match(view.root.querySelector('.badge.rounded-pill').className, /bg-dark/);
+    assert.match(view.root.querySelector('.badge.rounded-pill').className, /text-bg-secondary/);
+    assert.equal(view.root.querySelector('.badge.rounded-pill').textContent, 'Idle');
+});
+
+test('changing channel says it worked and closes the list', async () => {
+    const calls = stubFetch(() => ({ result: 'channel changed' }));
+    let hidden = 0;
+    const getInstance = bootstrap.Modal.getInstance;
+    bootstrap.Modal.getInstance = () => ({ hide() { hidden++; } });
+    try {
+        view = mount(boxElement, { box: addBox({ channels: {
+            2001: { id: 2001, number: 2, name: 'ABC', description: 'ABC TV', image_url: 'abc.png', channel_type: 'Television' },
+            1030: { id: 1030, number: 30, name: 'SBS', description: 'SBS', image_url: 'sbs.png', channel_type: 'Television' } } }) });
+        await tick();
+        const list = () => [...view.root.querySelectorAll('.modal .list-group-item')];
+        assert.deepEqual(list().map((b) => [...b.querySelectorAll('span')].map((e) => e.textContent.trim())), [['2', 'ABC TV'], ['30', 'SBS']]);
+        const input = view.root.querySelector('input[aria-label="Find a channel"]');
+        input.value = 'sbs';
+        input.dispatchEvent(new window.Event('input'));
+        await tick();
+        assert.equal(list().length, 1);
+        list()[0].click();
+        await wait();
+        assert.deepEqual(calls[0], { path: 'change_channel', params: { terminal_id: TID, channel_id: '1030' } });
+        assert.deepEqual(toasts(), ['success: Changed to SBS']);
+        assert.equal(hidden, 1);
+    } finally {
+        bootstrap.Modal.getInstance = getInstance;
+    }
 });
 
 test('the watch button starts live TV', async () => {
@@ -143,16 +242,34 @@ test('a stored recording can be watched, downloaded and deleted', async () => {
     assert.ok(buttons('watch'));
     const download = view.root.querySelector('a[aria-label="download"]');
     assert.equal(download.getAttribute('href'), `download?terminal_id=${encodeURIComponent(TID)}&recording_id=1`);
-    assert.equal(view.root.querySelector('svg title:not(:empty)') !== null, true);
-    assert.match(view.root.textContent, /S2E3 - Pilot/);
+    assert.ok(buttons('delete'), 'delete is in the menu');
+    assert.match(view.root.textContent, /S2 E3 · Pilot/);
     assert.match(view.root.textContent, /2 MB/);
+    assert.match(view.root.textContent, /10 min/);
+    assert.equal(view.root.querySelector('img.channel-logo').getAttribute('src'), 'abc.png');
+});
+
+test('in a list grouped by show, a recording leads with its episode', async () => {
+    addBox({ channels: { 10: { image_url: 'abc.png', description: 'ABC' } } });
+    view = mount(recordingElement, { recording: recordingData(), type: 'stored', grouped: true });
+    assert.equal(view.root.querySelector('.fw-semibold').textContent, 'S2 E3 · Pilot');
+    assert.equal(view.root.querySelector('img.channel-logo'), null, 'the show heading has the logo');
 });
 
 test('a scheduled recording can be cancelled but not downloaded', async () => {
     mountRecording(recordingData(), 'record');
     assert.equal(view.root.querySelector('a[aria-label="download"]'), null);
-    assert.ok(view.root.querySelector('svg title') !== null);
-    assert.match(view.root.textContent, /Future|Scheduled|Recording/);
+    assert.ok(buttons('cancel'));
+    assert.equal(buttons('watch'), null, 'nothing to watch before it starts');
+    assert.match(view.root.textContent, /Scheduled|Today/);
+});
+
+test('a recording being made now says so and can be watched', async () => {
+    const now = Date.now();
+    mountRecording(recordingData({ record_start: now - 60000, record_end: now + 60000, program_start: now - 60000 }), 'record');
+    assert.match(view.root.textContent, /Recording/);
+    assert.ok(view.root.querySelector('.rec-dot'));
+    assert.ok(buttons('watch'));
 });
 
 test('watching a recording opens the player on its stream', async () => {
@@ -166,8 +283,7 @@ test('watching a recording opens the player on its stream', async () => {
 
 test('the delete confirmation shows names as text, never as markup', async () => {
     mountRecording(recordingData({ name: '<img src=x onerror="window.__xss=1">Evil', episode_title: '<b>t</b>' }), 'stored');
-    const del = [...view.root.querySelectorAll('button')].find((b) => b.querySelector('title')?.textContent === 'delete');
-    del.click();
+    buttons('delete').click();
     assert.ok(!state.prompt.text.includes('<img'), state.prompt.text);
     assert.ok(state.prompt.text.includes('&lt;img'));
     assert.ok(state.prompt.text.includes('&lt;b&gt;'));
@@ -176,24 +292,46 @@ test('the delete confirmation shows names as text, never as markup', async () =>
 test('confirming a delete sends the request and a failure is reported', async () => {
     const calls = stubFetch(() => ({ ok: false, status: 500, json: {} }));
     mountRecording(recordingData(), 'stored');
-    const del = [...view.root.querySelectorAll('button')].find((b) => b.querySelector('title')?.textContent === 'delete');
-    del.click();
-    state.prompt.action('Yes');
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    buttons('delete').click();
+    assert.equal(state.prompt.title, 'Delete this recording?');
+    assert.deepEqual(state.prompt.buttons.map((b) => b.label), ['Delete recording', 'Keep it']);
+    state.prompt.action('Delete recording');
+    await wait();
     assert.deepEqual(calls[0], { path: 'delete_recording', params: { terminal_id: TID, recording_id: '1' } });
-    assert.equal(state.prompt.title, 'Error');
+    assert.deepEqual(toasts(), ['danger: Could not delete the recording']);
+});
+
+test('a delete shows it is waiting until the box removes the recording', async () => {
+    stubFetch(() => ({ result: 'recording deleted' }));
+    state.recordings = [recordingData()];
+    mountRecording(state.recordings[0], 'stored');
+    buttons('delete').click();
+    state.prompt.action('Delete recording');
+    await wait();
+    assert.match(view.root.textContent, /Deleting…/);
+    assert.ok(view.root.querySelector('.list-group-item').classList.contains('is-pending'));
+    assert.equal(buttons('delete').disabled, true);
+    assert.equal(view.root.textContent.includes('VLC'), false, 'no Open in VLC any more');
+    state.recordings[0].pending_delete = true;   // what the box reports
+    await wait();
+    assert.doesNotMatch(view.root.textContent, /Deleting…/);
+    assert.deepEqual(toasts(), ['success: Deleted: Show (S2 E3 · Pilot)']);
 });
 
 test('cancelling a recording asks first', async () => {
     const calls = stubFetch(() => ({}));
-    mountRecording(recordingData(), 'record');
-    const cancel = [...view.root.querySelectorAll('button')].find((b) => b.querySelector('title')?.textContent === 'cancel');
-    cancel.click();
-    assert.equal(state.prompt.title, 'Confirm?');
-    state.prompt.action('No');
+    state.activeRecordings = [recordingData({ program_id: 5 })];
+    mountRecording(state.activeRecordings[0], 'record');
+    buttons('cancel').click();
+    assert.equal(state.prompt.title, 'Cancel this recording?');
+    state.prompt.action('Keep it');
+    await wait();
     assert.equal(calls.length, 0);
-    state.prompt.action('Yes');
+    buttons('cancel').click();
+    state.prompt.action('Cancel recording');
+    await wait();
     assert.equal(calls[0].path, 'cancel_recording');
+    assert.match(view.root.textContent, /Cancelling…/);
 });
 
 test('a zero length recording has no NaN in its heading', async () => {
@@ -683,6 +821,48 @@ test('casting from localhost explains why it will not work', async (t) => {
     assert.match(view.vm.castHint, /network address, not localhost/);
 });
 
+// ---- recording from the guide ----
+
+const guideProgram = () => ({ program_id: 7001, epg_program_id: 'E1', epg_channel_id: '42', title: 'News',
+    start: 1_700_000_000_000, end: 1_700_000_600_000 });
+
+test('recording a program from the guide grid sends its channel', async () => {
+    const calls = stubFetch(() => ({ result: 'program recording' }));
+    view = mount(programRecordElement);
+    // what the grid passes when a program is clicked
+    state.selectedProgram = { program: guideProgram(), program_ids: [7001], epg_channels: ['42'] };
+    await tick();
+    view.vm.recordProgram();
+    await tick();
+    assert.equal(calls.length, 1, 'one request, however often it is pressed');
+    assert.equal(calls[0].path, 'record_program');
+    assert.equal(calls[0].params.epg_channel_id, '42');
+    assert.equal(calls[0].params.program_id, '7001');
+});
+
+test('a program given no channel list still records on its own channel', async () => {
+    // the grid used to pass an empty list, which sent "undefined" and nothing was recorded
+    const calls = stubFetch(() => ({ result: 'program recording' }));
+    view = mount(programRecordElement);
+    state.selectedProgram = { program: guideProgram(), program_ids: [], epg_channels: [] };
+    await tick();
+    view.vm.recordProgram();
+    await tick();
+    assert.equal(calls[0].params.epg_channel_id, '42');
+    assert.equal(calls[0].params.program_id, '7001');
+});
+
+test('searching gives the channel each match is on', async () => {
+    const calls = stubFetch(() => ({ result: 'program recording' }));
+    view = mount(programRecordElement);
+    state.selectedProgram = { program: guideProgram(), program_ids: [7001, 7002], epg_channels: ['42', '43'] };
+    await tick();
+    view.vm.programIndex = 1;
+    view.vm.recordProgram();
+    await tick();
+    assert.deepEqual([calls[0].params.epg_channel_id, calls[0].params.program_id], ['43', '7002']);
+});
+
 // ---- series and search ----
 
 test('series are listed by name without reordering the data they came from', async () => {
@@ -692,12 +872,16 @@ test('series are listed by name without reordering the data they came from', asy
         { id: 'S1', name: 'Alpha', terminal_id: TID, channel_id: '10', latest_season: '1', latest_episode: '3' },
     ];
     view = mount(seriesRecordingsElement, { series });
-    const names = [...view.root.querySelectorAll('h5.mb-1')].map((e) => e.textContent.replace('cancel', '').trim());
+    const names = [...view.root.querySelectorAll('.fw-semibold')].map((e) => e.textContent.trim());
     assert.deepEqual(names, ['Alpha', 'Zebra']);
+    assert.match(view.root.textContent, /Last recorded S1 E3/);
     assert.deepEqual(series.map((s) => s.id), ['S2', 'S1'], 'the original order is untouched');
     view.unmount();
     view = mount(seriesRecordingsElement, { series: null });
-    assert.match(view.root.textContent, /None/);
+    assert.match(view.root.textContent, /Loading/);
+    view.unmount();
+    view = mount(seriesRecordingsElement, { series: [] });
+    assert.match(view.root.textContent, /No series are being recorded/);
 });
 
 test('searching the guide shows results, and a failed search stops the spinner', async () => {
@@ -716,11 +900,16 @@ test('searching the guide shows results, and a failed search stops the spinner',
     try {
         view.vm.searchQuery = null;
         view.vm.findPrograms();
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        assert.equal(calls.length, 0, 'nothing to search for');
+        view.vm.searchQuery = 'weather';
+        view.vm.findPrograms();
+        await wait();
     } finally {
         console.log = log;
     }
-    assert.deepEqual(calls[0].params, { name: '' });
+    assert.deepEqual(calls[0].params, { name: 'weather' });
     assert.equal(view.vm.searching, false, 'the spinner is not left running');
+    assert.equal(view.vm.failed, true);
+    assert.match(view.root.textContent, /did not work/);
     assert.deepEqual(view.vm.foundPrograms, []);
 });
