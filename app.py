@@ -52,6 +52,10 @@ MAX_STREAMS = int(os.getenv('MAX_STREAMS', '2'))
 PROBE_TIMEOUT_SEC = 20
 STREAM_CHUNK_SIZE = 64 * 1024
 stream_slots = threading.BoundedSemaphore(MAX_STREAMS)
+# Seeking starts a new stream before the server notices that the browser dropped the old one, so a new
+# stream waits a little for a slot. Each stream holds a server thread while it plays: leave enough for the rest.
+STREAM_WAIT_SEC = 5
+SERVER_THREADS = MAX_STREAMS * 2 + 6
 ACTION_ENDPOINTS = frozenset({
     'stream', 'stream_info', 'login', 'logout',
     'send_remote_key', 'change_channel', 'cancel_recording', 'cancel_series', 'record_series',
@@ -655,7 +659,7 @@ def stream():
         return __error_response('start must be a number of seconds', 400)
     if not shutil.which(FFMPEG):
         return __error_response('Watching in the browser needs ffmpeg, which is not installed', 501)
-    if not stream_slots.acquire(blocking=False):
+    if not stream_slots.acquire(timeout=STREAM_WAIT_SEC):
         return __error_response('Too many streams are playing, close one and try again', 429)
     release = release_once(stream_slots.release)
     try:
@@ -827,4 +831,4 @@ if __name__ == "__main__":
     with FetchTV(ping_sec=30) as client:
         start_client(client)
         # Waitress would drop X-Forwarded-For before the app sees it; ForwardedFor decides whom to believe
-        serve(app, host="0.0.0.0", port=5001, clear_untrusted_proxy_headers=False)
+        serve(app, host="0.0.0.0", port=5001, threads=SERVER_THREADS, clear_untrusted_proxy_headers=False)

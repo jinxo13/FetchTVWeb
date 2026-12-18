@@ -39,6 +39,11 @@ const STYLE = `
   touch-action: none; background: linear-gradient(135deg, transparent 50%, var(--bs-secondary-color) 50%, transparent 60%,
   transparent 70%, var(--bs-secondary-color) 70%, transparent 80%); }
 .player-window.player-maximised .player-grip, .player-window:fullscreen .player-grip { display: none; }
+.player-window video { cursor: pointer; }
+.player-window .player-controls .btn { line-height: 1; }
+.player-window .player-volume { width: 5rem; }
+@container player (max-width: 480px) { .player-window .player-volume { display: none; } }
+.player-window { container: player / inline-size; }
 `;
 
 /** 75 -> "1:15", 3725 -> "1:02:05" */
@@ -101,6 +106,10 @@ const playerElement = defineComponent({
             geometry: saved ? clampGeometry(saved, vw, vh) : defaultGeometry(vw, vh),
             maximised: saved ? !!saved.maximised : vw < NARROW,
             fullscreen: false,
+            playing: false,
+            muted: false,
+            volume: 1,
+            pipSupported: false,
             hostname: globalThis.location.hostname
         }
     },
@@ -190,6 +199,36 @@ const playerElement = defineComponent({
         close() {
             watch.closePlayer()
         },
+        /** The player's own controls: the browser's would show a second progress bar that counts from the last seek */
+        togglePlay() {
+            const video = this.$refs.video
+            if (video.paused) {
+                const result = video.play()
+                if (result?.catch) { result.catch(() => {}) }
+            } else {
+                video.pause()
+            }
+        },
+        toggleMute() {
+            this.$refs.video.muted = !this.$refs.video.muted
+        },
+        setVolume(value) {
+            const video = this.$refs.video
+            video.volume = Math.max(0, Math.min(1, Number(value)))
+            video.muted = video.volume === 0
+        },
+        onVolumeChange() {
+            this.muted = this.$refs.video.muted
+            this.volume = this.$refs.video.volume
+        },
+        /** The browser's own floating window, which stays over other apps (with only the browser's controls) */
+        togglePictureInPicture() {
+            const video = this.$refs.video
+            const done = document.pictureInPictureElement ? document.exitPictureInPicture() : video.requestPictureInPicture()
+            if (done?.catch) {
+                done.catch((err) => { this.state.player.error = 'Picture-in-picture is not available: ' + err.message })
+            }
+        },
         toggleMaximised() {
             this.maximised = !this.maximised
             this.saveGeometry()
@@ -223,6 +262,12 @@ const playerElement = defineComponent({
             const typing = target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName)
             if (event.key === 'Escape' && !this.fullscreen) {
                 this.close()
+            } else if (event.key === ' ' && !typing && target?.tagName !== 'BUTTON') {
+                event.preventDefault()
+                this.togglePlay()
+            } else if ((event.key === 'm' || event.key === 'M') && !typing && !event.ctrlKey && !event.metaKey &&
+                       !event.altKey) {
+                this.toggleMute()
             } else if ((event.key === 'f' || event.key === 'F') && !typing && !event.ctrlKey && !event.metaKey &&
                        !event.altKey && this.fullscreenSupported) {
                 event.preventDefault()
@@ -290,6 +335,7 @@ const playerElement = defineComponent({
         const video = this.$refs.video
         this.fullscreenSupported = !!(panel.requestFullscreen || panel.webkitRequestFullscreen || video.webkitEnterFullscreen)
         this.castSupported = !!video.remote
+        this.pipSupported = !!(document.pictureInPictureEnabled && video.requestPictureInPicture)
         if (this.castSupported) {
             try {
                 video.remote.watchAvailability((available) => { this.castAvailable = available })
@@ -327,17 +373,33 @@ const playerElement = defineComponent({
         <button type="button" class="btn btn-sm btn-link text-reset" @click="close()" aria-label="Close" title="Close (Esc)">
           <i class="bi bi-x-lg"></i></button>
       </div>
-      <video ref="video" controls autoplay playsinline controlslist="nofullscreen noremoteplayback"
+      <video ref="video" autoplay playsinline
+             @click="togglePlay()" @dblclick="fullscreenSupported && toggleFullscreen()"
+             @play="playing = true" @pause="playing = false" @emptied="playing = false" @volumechange="onVolumeChange"
              @error="onError" @playing="onPlaying" @timeupdate="onTimeUpdate"></video>
-      <div v-if="state.player.seek" class="d-flex align-items-center gap-2 px-2 pt-2">
-        <button type="button" class="btn btn-sm btn-outline-light text-nowrap" @click="skip(-skipSec)"
-                :aria-label="'Back ' + skipSec + ' seconds'">&minus;{{ skipSec }} s</button>
-        <input type="range" class="form-range flex-grow-1" min="0" :max="state.player.seek.duration" step="1"
-               :value="shownPosition" aria-label="Position in the recording"
-               @input="dragging = Number($event.target.value)" @change="seek($event.target.value)">
-        <button type="button" class="btn btn-sm btn-outline-light text-nowrap" @click="skip(skipSec)"
-                :aria-label="'Forward ' + skipSec + ' seconds'">+{{ skipSec }} s</button>
-        <span class="small text-body-secondary text-nowrap" aria-live="off">{{ formatTime(shownPosition) }} / {{ formatTime(state.player.seek.duration) }}</span>
+      <div class="player-controls d-flex align-items-center gap-2 px-2 pt-2">
+        <button type="button" class="btn btn-sm btn-light" @click="togglePlay()" :aria-label="playing ? 'Pause' : 'Play'"
+                :title="(playing ? 'Pause' : 'Play') + ' (Space)'">
+          <i class="bi" :class="playing ? 'bi-pause-fill' : 'bi-play-fill'"></i></button>
+        <template v-if="state.player.seek">
+          <button type="button" class="btn btn-sm btn-outline-light text-nowrap" @click="skip(-skipSec)"
+                  :aria-label="'Back ' + skipSec + ' seconds'" :title="'Back ' + skipSec + ' seconds (left arrow)'">&minus;{{ skipSec }} s</button>
+          <input type="range" class="form-range flex-grow-1" min="0" :max="state.player.seek.duration" step="1"
+                 :value="shownPosition" aria-label="Position in the recording"
+                 @input="dragging = Number($event.target.value)" @change="seek($event.target.value)">
+          <button type="button" class="btn btn-sm btn-outline-light text-nowrap" @click="skip(skipSec)"
+                  :aria-label="'Forward ' + skipSec + ' seconds'" :title="'Forward ' + skipSec + ' seconds (right arrow)'">+{{ skipSec }} s</button>
+          <span class="small text-body-secondary text-nowrap" aria-live="off">{{ formatTime(shownPosition) }} / {{ formatTime(state.player.seek.duration) }}</span>
+        </template>
+        <span v-else class="flex-grow-1"></span>
+        <button type="button" class="btn btn-sm btn-link text-reset" @click="toggleMute()"
+                :aria-label="muted ? 'Unmute' : 'Mute'" :title="(muted ? 'Unmute' : 'Mute') + ' (M)'">
+          <i class="bi" :class="muted || volume === 0 ? 'bi-volume-mute-fill' : 'bi-volume-up-fill'"></i></button>
+        <input type="range" class="form-range player-volume" min="0" max="1" step="0.05" :value="muted ? 0 : volume"
+               aria-label="Volume" @input="setVolume($event.target.value)">
+        <button v-if="pipSupported" type="button" class="btn btn-sm btn-link text-reset" @click="togglePictureInPicture()"
+                aria-label="Picture in picture" title="Picture in picture: stays over other windows, without the seek bar">
+          <i class="bi bi-pip"></i></button>
       </div>
       <div class="px-2 pb-2">
         <div v-if="state.player.status" class="text-body-secondary small mt-2" role="status">{{ state.player.status }}</div>

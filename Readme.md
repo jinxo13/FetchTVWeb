@@ -74,7 +74,8 @@ The front end has `node:test` + jsdom tests (Node 20 or later): `npm install`, t
 The play button on a recording, and the TV button on a box ("Watch live"), open a player.
 `/stream` has ffmpeg (installed in the Docker image) convert the box's MPEG transport stream to
 fragmented MP4 for the browser: H.264 video is copied, anything else (MPEG-2) is re-encoded to
-H.264, and audio becomes AAC. At most 2 streams run at once (`MAX_STREAMS`); the compose file
+H.264, and audio becomes AAC. At most 2 streams run at once (`MAX_STREAMS`; a seek waits up to 5
+seconds for the stream it replaces to finish); the compose file
 gives the container 2 CPUs and 768 MB for transcoding. Set `FFMPEG` / `FFPROBE` to override
 the binaries.
 
@@ -82,10 +83,13 @@ the binaries.
   and works the same in every browser. Drag its title bar to move it and its bottom right corner to
   resize it; it opens where you left it next time. The title bar has Cast, Maximise (fills the
   browser tab; double-clicking the title bar does the same) and Full screen, which keeps the seek
-  bar. Keys: left and right arrows skip 30 seconds, F toggles full screen and Escape closes the
-  player, which stops playing. On a phone it fills the screen. Safari on an iPhone can only show
-  the video itself full screen, with Apple's controls. To keep watching over other apps or tabs,
-  use the video's own picture-in-picture button (it has only the browser's controls).
+  bar. Below the picture are the player's own controls (play/pause, skip, seek bar, volume and
+  picture-in-picture), in place of the browser's, whose progress bar would only count from the last
+  seek. Click the picture to play or pause and double-click it for full screen. Keys: Space plays
+  and pauses, left and right arrows skip 30 seconds, M mutes, F toggles full screen and Escape
+  closes the player, which stops playing. On a phone it fills the screen. Safari on an iPhone can
+  only show the video itself full screen, with Apple's controls. To keep watching over other apps
+  or tabs, use the picture-in-picture button (the browser's floating window has no seek bar).
 - **Live TV**: the box cannot stream live TV, so Watch Live records the current program on the
   box's channel (or joins one already recording) and plays that recording as it grows. A recording
   that Watch Live started is stopped and deleted when you close the player; tick "Keep this

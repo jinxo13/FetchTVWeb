@@ -259,11 +259,11 @@ test('a live recording made for the player can be kept, and closing the player r
 test('the seek bar follows the video and seeks from where it is dropped', async () => {
     view = mount(playerElement);
     await tick();
-    assert.equal(view.root.querySelector('input[type=range]'), null, 'no seek bar without a seekable recording');
+    assert.equal(view.root.querySelector('input[aria-label="Position in the recording"]'), null, 'no seek bar without a seekable recording');
     state.player.seek = { url: 'stream?s=1', duration: 3725, offset: 0 };
     state.player.src = 'stream?s=1';
     await tick();
-    const bar = view.root.querySelector('input[type=range]');
+    const bar = view.root.querySelector('input[aria-label="Position in the recording"]');
     assert.equal(bar.max, '3725');
     assert.match(view.root.textContent, /0:00 \/ 1:02:05/);
     Object.defineProperty(video(), 'currentTime', { value: 75, configurable: true });
@@ -492,7 +492,7 @@ test('keys: arrows skip, F is full screen and Escape closes, but not while typin
     assert.equal(state.player.src, 'stream?s=1&start=30');
     key(panel(), 'ArrowLeft');
     assert.equal(state.player.src, 'stream?s=1', 'back at the start');
-    key(view.root.querySelector('input[type=range]'), 'ArrowRight');
+    key(view.root.querySelector('input[aria-label="Position in the recording"]'), 'ArrowRight');
     assert.equal(state.player.src, 'stream?s=1', 'the seek bar handles its own arrows');
     key(panel(), 'f');
     assert.equal(fullscreens, 1);
@@ -501,6 +501,100 @@ test('keys: arrows skip, F is full screen and Escape closes, but not while typin
     key(panel(), 'Escape');
     await tick();
     assert.equal(state.player.open, false);
+});
+
+test('the player has its own controls instead of the browser\'s', async (t) => {
+    let paused = true;
+    const media = window.HTMLMediaElement.prototype;
+    const original = { paused: Object.getOwnPropertyDescriptor(media, 'paused'), pause: Object.getOwnPropertyDescriptor(media, 'pause') };
+    Object.defineProperty(media, 'paused', { get: () => paused, configurable: true });
+    media.pause = function () { paused = true; this.dispatchEvent(new window.Event('pause')); };
+    t.after(() => {
+        Object.defineProperty(media, 'paused', original.paused);
+        Object.defineProperty(media, 'pause', original.pause);
+    });
+    view = mount(playerElement);
+    watch.showPlayer('Live', 'stream?x=1');
+    await tick();
+    assert.equal(video().hasAttribute('controls'), false, 'one progress bar, not two');
+    assert.equal(view.root.querySelector('input[type=range][aria-label="Position in the recording"]'), null, 'live: no seek bar');
+    // play and pause
+    video().__played = false;
+    buttons('Play').click();
+    assert.equal(video().__played, true);
+    paused = false;
+    video().dispatchEvent(new window.Event('play'));
+    await tick();
+    buttons('Pause').click();
+    await tick();
+    assert.equal(paused, true);
+    assert.ok(buttons('Play'));
+    // clicking the picture plays and pauses too
+    video().__played = false;
+    video().click();
+    assert.equal(video().__played, true);
+    // mute and volume
+    buttons('Mute').click();
+    assert.equal(video().muted, true);
+    video().dispatchEvent(new window.Event('volumechange'));
+    await tick();
+    assert.ok(buttons('Unmute'));
+    const volume = view.root.querySelector('input[aria-label="Volume"]');
+    assert.equal(volume.value, '0');
+    volume.value = '0.5';
+    volume.dispatchEvent(new window.Event('input'));
+    video().dispatchEvent(new window.Event('volumechange'));
+    await tick();
+    assert.deepEqual([video().volume, video().muted], [0.5, false]);
+    assert.ok(buttons('Mute'));
+    volume.value = '0';
+    volume.dispatchEvent(new window.Event('input'));
+    assert.equal(video().muted, true, 'no volume is muted');
+});
+
+test('keys: Space plays and pauses, M mutes, but not on a button or while typing', async (t) => {
+    let plays = 0;
+    window.HTMLMediaElement.prototype.play = function () { plays++; return Promise.resolve(); };
+    t.after(() => { window.HTMLMediaElement.prototype.play = function () { this.__played = true; return Promise.resolve(); }; });
+    view = mount(playerElement);
+    watch.showPlayer('Show', '');
+    await tick();
+    const key = (target, k) => target.dispatchEvent(new window.KeyboardEvent('keydown', { key: k, bubbles: true }));
+    key(panel(), ' ');
+    assert.equal(plays, 1);
+    key(buttons('Close'), ' ');
+    assert.equal(plays, 1, 'Space on a button presses the button');
+    key(view.root.querySelector('input[aria-label="Volume"]'), 'm');
+    assert.equal(video().muted, false);
+    key(panel(), 'M');
+    assert.equal(video().muted, true);
+});
+
+test('picture-in-picture: the browser\'s own floating window, where there is one', async (t) => {
+    view = mount(playerElement);
+    await tick();
+    assert.equal(buttons('Picture in picture'), null);
+    view.unmount();
+    const calls = [];
+    Object.defineProperty(document, 'pictureInPictureEnabled', { value: true, configurable: true });
+    window.HTMLVideoElement.prototype.requestPictureInPicture = function () { calls.push('enter'); return Promise.resolve(); };
+    document.exitPictureInPicture = () => { calls.push('exit'); return Promise.resolve(); };
+    t.after(() => {
+        delete document.pictureInPictureEnabled;
+        delete window.HTMLVideoElement.prototype.requestPictureInPicture;
+        delete document.exitPictureInPicture;
+        delete document.pictureInPictureElement;
+    });
+    view = mount(playerElement);
+    await tick();
+    buttons('Picture in picture').click();
+    Object.defineProperty(document, 'pictureInPictureElement', { value: video(), configurable: true });
+    buttons('Picture in picture').click();
+    assert.deepEqual(calls, ['enter', 'exit']);
+    document.exitPictureInPicture = () => Promise.reject(new Error('busy'));
+    buttons('Picture in picture').click();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(state.player.error, 'Picture-in-picture is not available: busy');
 });
 
 test('the player shows status and errors', async () => {

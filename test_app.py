@@ -636,10 +636,19 @@ class StreamTests(AppTestCase):
 
     def test_too_many_streams(self):
         self.slots.acquire()
-        with patch.object(app.subprocess, "Popen") as popen:
+        with patch.object(app.subprocess, "Popen") as popen, patch.object(app, "STREAM_WAIT_SEC", 0.05):
             response = self.get("/stream", terminal_id=TID, recording_id="1")
         self.assertEqual(response.status_code, 429)
         popen.assert_not_called()
+
+    def test_a_seek_waits_for_the_stream_it_replaces_to_finish(self):
+        # the browser drops the old stream as it asks for the new one; the server notices a moment later
+        self.slots.acquire()
+        threading.Timer(0.2, self.slots.release).start()
+        started = time.monotonic()
+        result, body, _ = self.stream(FakeProcess(b"x"))
+        self.assertEqual((result.status_code, body), (200, b"x"))
+        self.assertGreaterEqual(time.monotonic() - started, 0.15)
 
     def test_a_failure_starting_releases_the_slot(self):
         with patch.object(app, "probe_streams", side_effect=RuntimeError("boom")):
