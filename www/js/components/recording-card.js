@@ -54,9 +54,6 @@ const recordingElement = defineComponent({
             }
             return parts.join(' · ')
         },
-        recordingVideoUrl() {
-            return this.recording.dlna_url + '.mpg'
-        },
         downloadUrl() {
             return 'download?' + new URLSearchParams({terminal_id: this.recording.terminal_id, recording_id: this.recording.id})
         },
@@ -89,9 +86,6 @@ const recordingElement = defineComponent({
     methods: {
         playClicked() {
             watch.watchRecording(this.recording)
-        },
-        watchClicked() {
-            prompt.showModalOk('Open in VLC', prompt.helpItems['watch'])
         },
         async cancel_clicked() {
             const recording = this.recording
@@ -173,19 +167,10 @@ const recordingElement = defineComponent({
                 :disabled="busy || !!pending" aria-label="cancel" title="Cancel this recording">
           <span v-if="busy" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
           <i v-else class="bi bi-x-lg" aria-hidden="true"></i></button>
-        <div v-if="type === 'stored'" class="dropdown">
-          <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="dropdown" aria-expanded="false"
-                  aria-label="More actions" title="More" :disabled="busy || !!pending">
-            <span v-if="busy" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
-            <i v-else class="bi bi-three-dots" aria-hidden="true"></i></button>
-          <ul class="dropdown-menu dropdown-menu-end shadow-sm">
-            <li><a class="dropdown-item" :href="recordingVideoUrl" @click.prevent="watchClicked()">
-              <i class="bi bi-tv me-2" aria-hidden="true"></i>Open in VLC</a></li>
-            <li><hr class="dropdown-divider"></li>
-            <li><button type="button" class="dropdown-item text-danger" aria-label="delete" @click="delete_clicked($event)">
-              <i class="bi bi-trash me-2" aria-hidden="true"></i>Delete…</button></li>
-          </ul>
-        </div>
+        <button v-if="type === 'stored'" @click="delete_clicked($event)" type="button" class="btn btn-sm btn-outline-danger"
+                :disabled="busy || !!pending" aria-label="delete" title="Delete this recording">
+          <span v-if="busy" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+          <i v-else class="bi bi-trash" aria-hidden="true"></i></button>
       </div>
     </div>
     `

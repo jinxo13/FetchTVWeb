@@ -9,12 +9,16 @@ import threading
 import time
 import unittest
 import urllib.parse
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 
 import requests
 
 import app
 import box_reader
+import channel_scan
+import channels
 from box_fakes import FakeBox, clocked_stream
 from pyfetchtv.api.const.message_types import MessageType, MessageTypeIn
 from pyfetchtv.api.const.remote_keys import RemoteKey
@@ -307,6 +311,17 @@ class ActionEndpointTests(AppTestCase):
         self.assertEqual(response.json, {"result": "recording deleted"})
         self.handler.send_delete_recordings.assert_called_with(TID, [1])
         self.assertEqual(self.get("/delete_recording", terminal_id=TID, recording_id="x").status_code, 400)
+
+    def test_delete_several_recordings(self):
+        response = self.get("/delete_recordings", terminal_id=TID, recording_ids="1, 2,2,")
+        self.assertEqual(response.json, {"result": "recordings deleted", "count": 2})
+        self.handler.send_delete_recordings.assert_called_with(TID, [1, 2])
+        for ids in ("", "1,x", "-1", ",".join(["1"] * (app.MAX_DELETE + 1))):
+            self.assertEqual(self.get("/delete_recordings", terminal_id=TID, recording_ids=ids).status_code, 400, ids)
+        self.assertEqual(self.get("/delete_recordings", terminal_id="nope", recording_ids="1").status_code, 422)
+        cross = self.http.get("/delete_recordings", query_string={"terminal_id": TID, "recording_ids": "1"},
+                              headers={"Sec-Fetch-Site": "cross-site"})
+        self.assertEqual(cross.status_code, 403)
 
 
 class BoxFolderTestCase(AppTestCase):
@@ -989,6 +1004,73 @@ class FilenameTests(unittest.TestCase):
     def test_create_valid_filename(self):
         self.assertEqual(app.create_valid_filename('  A<b>:"c"/d\\e|f?g*h\ti  '), "Abcdefgh_i")
         self.assertEqual(len(app.create_valid_filename("x" * 400)), app.MAX_FILENAME)
+
+
+
+class ChannelEndpointTests(AppTestCase):
+    """The best channels, the region, and starting and stopping the channel scan"""
+
+    def setUp(self):
+        super().setUp()
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.object(app, "DATA_DIR", Path(folder)))
+        self.enterContext(patch.object(app, "channel_settings", None))
+        self.enterContext(patch.object(app, "scanner", None))
+        tv = dict(channel_type="Television", is_recordable=True, is_visible=True, multiplex="m", service_id=1)
+        self.channels = {
+            "1": SimpleNamespace(id="1", number=6, name="7", epg_id=70, high_definition=False, regions=[1], **tv),
+            "2": SimpleNamespace(id="2", number=60, name="7", epg_id=70, high_definition=False, regions=[1], **tv),
+            "3": SimpleNamespace(id="3", number=20, name="ABC HD", epg_id=20, high_definition=True, regions=[1], **tv),
+        }
+        self.box_stub = SimpleNamespace(dvb_channels=self.channels)
+        self.enterContext(patch.object(app, "__first_box", return_value=self.box_stub))
+        self.client.epg_regions = {"1": EpgRegion(["SA", "Adelaide"], "1"), "2": EpgRegion(["NSW", "Sydney"], "2")}
+        self.client.epg_channels = {"70": object(), "20": object()}
+
+    def test_the_best_channels_are_one_per_channel(self):
+        body = self.get("/channels").get_json()
+        self.assertEqual((body["source"], body["region"], body["scanning"]), ("listing", "Adelaide SA", False))
+        self.assertEqual([c["channel_id"] for c in body["channels"]], ["1", "3"])
+        self.assertEqual([a["channel_id"] for a in body["channels"][0]["alternatives"]], ["2"])
+
+    def test_the_region_can_be_chosen_from_fetchs_regions(self):
+        self.assertEqual(self.get("/set_channel_region", region="Atlantis").status_code, 400)
+        self.assertEqual(self.get("/set_channel_region", region="Sydney NSW").status_code, 200)
+        body = self.get("/channels").get_json()
+        self.assertEqual((body["region"], body["region_set"]), ("Sydney NSW", True))
+        self.get("/set_channel_region", region="")
+        self.assertFalse(self.get("/channels").get_json()["region_set"])
+
+    def test_starting_and_stopping_a_scan(self):
+        self.assertEqual(self.get("/start_channel_scan", seconds=1).status_code, 400)
+        self.assertEqual(self.get("/start_channel_scan", seconds="x").status_code, 400)
+        self.assertEqual(self.get("/stop_channel_scan").status_code, 409)
+        with patch.object(channel_scan.ChannelScan, "start", return_value=True) as start:
+            self.assertEqual(self.get("/start_channel_scan", seconds=30).status_code, 200)
+        start.assert_called_once_with(self.box_stub, 30)
+        with patch.object(channel_scan.ChannelScan, "start", return_value=False):
+            self.assertEqual(self.get("/start_channel_scan").status_code, 409)
+        with patch.object(channel_scan.ChannelScan, "stop", return_value=True):
+            self.assertEqual(self.get("/stop_channel_scan").status_code, 200)
+        self.assertFalse(self.get("/channel_scan").get_json()["running"])
+
+    def test_scan_results_can_be_forgotten_but_not_mid_scan(self):
+        app.channel_settings = channels.ChannelSettings(app.DATA_DIR / "channels.json")
+        app.channel_settings.set_results([channels.Result("1", "6", "7", 70, False, [], status="working")], True)
+        self.assertEqual(self.get("/channels").get_json()["source"], "scan")
+        with patch.object(channel_scan.ChannelScan, "running", new=True):
+            self.assertEqual(self.get("/forget_channel_scan").status_code, 409)
+        self.assertEqual(self.get("/forget_channel_scan").status_code, 200)
+        self.assertEqual(self.get("/channels").get_json()["source"], "listing")
+
+    def test_scans_cannot_be_started_from_another_site(self):
+        response = self.http.get("/start_channel_scan", headers={"Sec-Fetch-Site": "cross-site"})
+        self.assertEqual(response.status_code, 403)
+
+    def test_no_box(self):
+        with patch.object(app, "__first_box", return_value=None):
+            self.assertEqual(self.get("/channels").status_code, 422)
+            self.assertEqual(self.get("/start_channel_scan").status_code, 422)
 
 
 if __name__ == "__main__":

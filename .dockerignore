@@ -2,5 +2,8 @@
 !requirements.txt
 !app.py
 !box_reader.py
+!channels.py
+!channel_scan.py
+!stream_check.py
 !www/
 **/.env*

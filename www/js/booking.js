@@ -16,10 +16,15 @@ const seriesKey = (seriesLink) => 'series:' + seriesLink;
 
 /** The guide channel ids (epg ids) the box can record, mapped to the box's channels */
 function boxChannelsByEpgId() {
+    const best = new Set((state.bestChannels?.channels || []).map((c) => String(c.channel_id)));
     const result = {};
     for (const box of Object.values(state.boxes)) {
         for (const channel of Object.values(box.channels || {})) {
-            result[String(channel.epg_id)] = channel;
+            const key = String(channel.epg_id);
+            // of the box's ids for a guide channel, the best one (the server records on that one too)
+            if (!result[key] || (best.has(String(channel.id)) && !best.has(String(result[key].id)))) {
+                result[key] = channel;
+            }
         }
     }
     return result;
@@ -39,6 +44,7 @@ function channelsOnBox(programIds, epgChannels) {
     const onBox = boxChannelsByEpgId();
     const known = Object.keys(onBox).length > 0;
     const result = [];
+    const choice = store.channelChoice();
     (epgChannels || []).forEach((epgChannelId, i) => {
         const channel = onBox[String(epgChannelId)] || null;
         if ((channel || !known) && programIds?.[i] !== undefined) {
@@ -46,6 +52,11 @@ function channelsOnBox(programIds, epgChannels) {
                 channel: channel || guideChannel(epgChannelId) || {name: 'Channel ' + epgChannelId, image_url: ''}});
         }
     });
+    if (choice) {
+        // the best channels only, unless none of them shows it
+        const best = result.filter((option) => !choice.hidesGuide(option.epgChannelId));
+        return best.length ? best : result;
+    }
     return result;
 }
 

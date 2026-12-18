@@ -10,6 +10,7 @@ import mySearchGuideElement from "./components/search-guide-card.js";
 import myProgramRecord from "./components/program-record-card.js";
 import myPlayer from "./components/player-window.js";
 import myToastHost from "./components/toast-host.js";
+import myChannels from "./components/channels-card.js";
 
 let utils = myUtils()
 const boxElement = myFetchBox().boxElement
@@ -21,6 +22,7 @@ const searchGuideElement = mySearchGuideElement().searchGuideElement;
 const programRecordElement = myProgramRecord().programRecordElement;
 const playerElement = myPlayer().playerElement;
 const toastElement = myToastHost().toastElement;
+const channelsElement = myChannels().channelsElement;
 
 const { createApp } = Vue;
 
@@ -64,6 +66,7 @@ const { createApp } = Vue;
         let message = msg.message;
         if (msg.group == 'BOX') {
           set_data('boxes');
+          set_data('channels');
           // the day the guide is showing, not always today
           set_data('epg', {'for_date': state.epgForDate});
           return;
@@ -152,6 +155,8 @@ const { createApp } = Vue;
                 state.recordings = response || [];
                 state.recordingsLoaded = true;
                 break;
+              case 'channels':
+                state.bestChannels = response || null; break;
               case 'epg_regions':
                 state.epgRegions = response; break;
             }
@@ -193,11 +198,13 @@ const { createApp } = Vue;
         'player-window': playerElement,
         'tv-guide-grid': tvGuideElement,
         'search-guide-card': searchGuideElement,
-        'toast-host': toastElement
+        'toast-host': toastElement,
+        'channels-card': channelsElement
     },
     mounted() {
         set_data('boxes');
         set_data('epg');
+        set_data('channels');
         rememberTab();
     },
     template: `
@@ -245,6 +252,10 @@ const { createApp } = Vue;
             <series-recordings-card :series="state.seriesRecordings"/>
           </div>
         </div>
+      </div>
+
+      <div class="tab-pane fade" id="channels" role="tabpanel" aria-labelledby="channels-tab">
+        <channels-card/>
       </div>
 
     </div>

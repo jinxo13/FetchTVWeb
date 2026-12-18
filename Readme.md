@@ -44,12 +44,14 @@ forward the port to the internet.
 - After editing `.env`, run `docker compose up -d --force-recreate fetchtvweb`.
 - After updating the code, run [`./restart.sh`](restart.sh) to rebuild the image, take the Compose project down and start it again.
 - Stop and remove the container with `docker compose down`.
+- The channel choice and scan results are kept in the `fetchtvweb-data` volume (mounted at `/data`), so they survive
+  rebuilds. `docker compose down -v` removes it too.
 
 ### Standalone Docker
 
 ```sh
 docker build -t fetchtvweb .
-docker run --rm --env-file .env -p 5002:5001 fetchtvweb
+docker run --rm --env-file .env -p 5002:5001 -v fetchtvweb-data:/data fetchtvweb
 ```
 
 Open http://localhost:5002/index.html.
@@ -57,12 +59,13 @@ Open http://localhost:5002/index.html.
 ### Python virtual environment
 
 In an activated Python 3.15 virtual environment, run `python -m pip install -r requirements.txt`
-and then `python app.py`. Waitress listens on all interfaces on port 5001.
+and then `python app.py`. Waitress listens on all interfaces on port 5001. The channel choice is kept in `data/`
+(set `DATA_DIR` to put it elsewhere).
 Restrict network access to trusted users and open http://127.0.0.1:5001/index.html locally.
-Run `python -m unittest` for the offline tests (about 110, no box or account needed: `box_fakes.py`
+Run `python -m unittest` for the offline tests (about 150, no box or account needed: `box_fakes.py`
 stands in for the box's DLNA server, quirks included; the streaming tests use `ffmpeg` if it is installed).
 For coverage: `python -m pip install coverage`, then
-`coverage run --branch --include=app.py,box_reader.py -m unittest` and `coverage report -m`.
+`coverage run --branch --include=app.py,box_reader.py,channels.py,channel_scan.py -m unittest` and `coverage report -m`.
 
 ### JavaScript tests
 
@@ -117,6 +120,31 @@ each block it sends, a request that does not start on a 188-byte packet boundary
 data, and the final partial packet is never sent although the size it reports counts it.
 Broadcasts contain no null packets, so `box_reader.py` always asks for a range from a packet
 boundary and drops the null packets, which gives the file's bytes exactly from any point.
+
+## Channels
+
+The box lists most channels several times: the same station from other transmitters and regions, and in SD and HD.
+Only some of these ids are received where the box is. The guide, the channel list and booking show one id for each
+channel, and the **Channels** tab shows which one and why. Switch on *Every channel id* (on the Channels tab, in the
+guide or in the channel list) to see them all.
+
+Without a scan the choice comes from the box's list: ids for your region first, then HD, then the lowest number. The
+region is worked out from the channels; pick it on the Channels tab if the guess is wrong.
+
+**Scan channels** checks which ids actually work. For each id it records a programme for 20 seconds, reads the
+recording from the box (does the picture arrive, at what bit rate, with how many stream errors), then cancels and
+deletes that test recording. A box with 80 ids takes about an hour. The scan:
+
+- waits whenever the box is recording, or is about to start a scheduled recording, so the tuners are free for those;
+- only ever cancels or deletes the test recordings it made itself. If a programme is already being recorded for you,
+  it reads that recording and leaves it alone;
+- never changes the channel on the TV;
+- can be stopped at any time. A stopped scan removes its test recording, and the ids tested so far are used. If the
+  app stops mid-test, the next scan removes the leftover recording first.
+
+After a scan, ids that failed are left out (the tab says why: the box refused it, nothing arrived, scrambled, no
+guide), working ones are preferred over untested ones, and of those, clean streams, HD, then newer codecs win.
+*Forget the scan* goes back to choosing from the list. Programmes are booked on the chosen id too.
 
 ## Downloads
 

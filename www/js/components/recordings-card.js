@@ -1,6 +1,8 @@
 import store from "../store.js";
 import myRecordingElement from "./recording-card.js";
 import myUtils from "../utils.js";
+import myActions from "../actions.js";
+import myModalPrompt from "./modal-prompt.js";
 
 export default function recordingsCard() {
     return {recordingsElement, classify, findDuplicates};
@@ -9,6 +11,10 @@ export default function recordingsCard() {
 const { defineComponent } = Vue;
 
 const utils = myUtils()
+const actions = myActions()
+const prompt = myModalPrompt()
+// The most episodes named in the delete confirmation
+const NAMED_IN_CONFIRM = 8
 const myStore = store()
 const state = myStore.state;
 const recordingElement = myRecordingElement().recordingElement
@@ -67,7 +73,7 @@ const compare = {
 
 const recordingsElement = defineComponent({
     setup() {
-        return {state, FILTERS, SORTS}
+        return {state, FILTERS, SORTS, ui: actions.ui}
     },
     data() {
         const saved = loadSettings()
@@ -158,6 +164,50 @@ const recordingsElement = defineComponent({
             return count + (count === 1 ? ' recording' : ' recordings') + ' · ' + utils.getFileSize(show.size * 1024) +
                 ' · latest ' + utils.dayLabel(show.latest)
         },
+        deleteKey(show) {
+            return 'delete-show:' + show.name
+        },
+        /** Deletes every recording listed under the show (as filtered and searched), after asking */
+        async deleteShow(show) {
+            const recordings = [...show.recordings]
+            const count = recordings.length
+            const names = recordings.slice(0, NAMED_IN_CONFIRM).map((r) =>
+                '<li>' + utils.escapeHtml(utils.episodeLabel(r.season, r.episode, r.episode_title) ||
+                    utils.dayLabel(r.record_start) + ', ' + utils.getTime(r.record_start)) + '</li>').join('')
+            const more = count > NAMED_IN_CONFIRM ? '<li>and ' + (count - NAMED_IN_CONFIRM) + ' more</li>' : ''
+            const narrowed = this.filter !== 'all' || this.searchQuery.trim()
+            const yes = await prompt.confirmAction({
+                title: count === 1 ? 'Delete this recording?' : 'Delete all ' + count + ' recordings?',
+                text: 'Delete ' + (count === 1 ? 'the recording' : 'all ' + count + ' recordings') + ' of <b>' +
+                    utils.escapeHtml(show.name) + '</b> listed here (' + utils.getFileSize(show.size * 1024) + ')?' +
+                    '<ul class="small mt-2 mb-0">' + names + more + '</ul>' +
+                    (narrowed ? '<p class="small text-body-secondary mt-2 mb-0">Only those your filter or search shows.</p>' : '') +
+                    '<p class="mt-2 mb-0">This cannot be undone.</p>',
+                confirm: count === 1 ? 'Delete recording' : 'Delete ' + count + ' recordings'})
+            if (!yes) {
+                return
+            }
+            const key = this.deleteKey(show)
+            const byBox = new Map()
+            for (const r of recordings) {
+                byBox.set(r.terminal_id, [...(byBox.get(r.terminal_id) || []), r.id])
+            }
+            let ok = true
+            for (const [terminalId, ids] of byBox) {
+                ok = await actions.act(key, 'delete_recordings', {terminal_id: terminalId, recording_ids: ids.join(',')},
+                    {failure: 'Could not delete the recordings of ' + show.name}) && ok
+            }
+            if (!ok) {
+                return
+            }
+            const ids = new Set(recordings.map((r) => r.id))
+            const gone = await actions.waitFor(key, 'Deleting ' + count + (count === 1 ? ' recording…' : ' recordings…'),
+                () => !state.recordings.some((r) => ids.has(r.id) && !r.pending_delete),
+                {msec: 30000 + 500 * count, late: 'The box has not yet confirmed deleting all of ' + show.name})
+            if (gone) {
+                actions.toast('Deleted ' + (count === 1 ? '1 recording' : count + ' recordings') + ' of ' + show.name)
+            }
+        },
         channelOf(recording) {
             return myStore.getBox(recording.terminal_id)?.channels?.[recording.channel_id] || null
         },
@@ -221,6 +271,16 @@ const recordingsElement = defineComponent({
             <span class="badge rounded-pill text-bg-secondary">{{ show.recordings.length }}</span>
           </button>
           <div v-if="isExpanded(show)" :id="show.id" class="list-group-item p-0">
+            <div v-if="show.recordings.length > 1" class="d-flex align-items-center gap-2 px-3 py-2 border-bottom small show-actions">
+              <span v-if="ui.pending[deleteKey(show)]" class="text-body-secondary flex-grow-1" role="status">
+                <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{ ui.pending[deleteKey(show)] }}</span>
+              <span v-else class="flex-grow-1"></span>
+              <button type="button" class="btn btn-sm btn-outline-danger" @click="deleteShow(show)"
+                      :disabled="!!ui.busy[deleteKey(show)] || !!ui.pending[deleteKey(show)]">
+                <span v-if="ui.busy[deleteKey(show)]" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                <i v-else class="bi bi-trash me-1" aria-hidden="true"></i>Delete all {{ show.recordings.length }}
+              </button>
+            </div>
             <div class="list-group list-group-flush episodes">
               <recording-item v-for="recording in show.recordings" :key="recording.id" :recording="recording"
                               type="stored" grouped/>

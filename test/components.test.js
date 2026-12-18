@@ -143,8 +143,8 @@ test('changing channel says it worked and closes the list', async () => {
     bootstrap.Modal.getInstance = () => ({ hide() { hidden++; } });
     try {
         view = mount(boxElement, { box: addBox({ channels: {
-            2: { id: 2, name: 'ABC', description: 'ABC TV', image_url: 'abc.png', channel_type: 'Television' },
-            30: { id: 30, name: 'SBS', description: 'SBS', image_url: 'sbs.png', channel_type: 'Television' } } }) });
+            2001: { id: 2001, number: 2, name: 'ABC', description: 'ABC TV', image_url: 'abc.png', channel_type: 'Television' },
+            1030: { id: 1030, number: 30, name: 'SBS', description: 'SBS', image_url: 'sbs.png', channel_type: 'Television' } } }) });
         await tick();
         const list = () => [...view.root.querySelectorAll('.modal .list-group-item')];
         assert.deepEqual(list().map((b) => [...b.querySelectorAll('span')].map((e) => e.textContent.trim())), [['2', 'ABC TV'], ['30', 'SBS']]);
@@ -155,7 +155,7 @@ test('changing channel says it worked and closes the list', async () => {
         assert.equal(list().length, 1);
         list()[0].click();
         await wait();
-        assert.deepEqual(calls[0], { path: 'change_channel', params: { terminal_id: TID, channel_id: '30' } });
+        assert.deepEqual(calls[0], { path: 'change_channel', params: { terminal_id: TID, channel_id: '1030' } });
         assert.deepEqual(toasts(), ['success: Changed to SBS']);
         assert.equal(hidden, 1);
     } finally {
@@ -260,7 +260,8 @@ test('a delete shows it is waiting until the box removes the recording', async (
     await wait();
     assert.match(view.root.textContent, /Deleting…/);
     assert.ok(view.root.querySelector('.list-group-item').classList.contains('is-pending'));
-    assert.equal(view.root.querySelector('button[aria-label="More actions"]').disabled, true);
+    assert.equal(buttons('delete').disabled, true);
+    assert.equal(view.root.textContent.includes('VLC'), false, 'no Open in VLC any more');
     state.recordings[0].pending_delete = true;   // what the box reports
     await wait();
     assert.doesNotMatch(view.root.textContent, /Deleting…/);

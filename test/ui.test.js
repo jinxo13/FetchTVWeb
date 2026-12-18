@@ -17,6 +17,7 @@ const programElement = (await import('../www/js/components/program-card.js')).de
 const activeElement = (await import('../www/js/components/active-recordings-card.js')).default().recordingsElement;
 const guideModule = (await import('../www/js/components/tvguide-grid.js')).default();
 const toastElement = (await import('../www/js/components/toast-host.js')).default().toastElement;
+const channelsModule = (await import('../www/js/components/channels-card.js')).default();
 
 const TID = '100|AA:BB';
 const HOUR = 60 * 60 * 1000;
@@ -33,6 +34,8 @@ beforeEach(() => {
     state.recordingsLoaded = true;
     state.activeRecordings = [];
     state.seriesRecordings = [];
+    state.bestChannels = null;
+    state.showAllChannels = false;
     localStorage.clear();
 });
 afterEach(() => { view?.unmount(); view = null; });
@@ -196,6 +199,60 @@ test('recordings are grouped by show, newest show first, and open when clicked',
     assert.equal(view.root.querySelector('.show-header').getAttribute('aria-expanded'), 'true');
     assert.deepEqual([...view.root.querySelectorAll('.episodes .fw-semibold')].map((e) => e.textContent),
         ['S1 E2 · Hospital', 'S1 E2 · Hospital', 'S1 E1 · Magic']);
+});
+
+test('a whole show can be deleted: the episodes listed, after asking, and it waits for the box', async () => {
+    state.recordings = library();
+    const calls = stubFetch(() => ({ result: 'recordings deleted' }));
+    view = mount(recordingsElement);
+    view.root.querySelector('.show-header').click();
+    await tick();
+    const deleteAll = () => [...view.root.querySelectorAll('.show-actions button')][0];
+    assert.match(deleteAll().textContent, /Delete all 3/);
+    deleteAll().click();
+    await tick();
+    assert.equal(state.prompt.title, 'Delete all 3 recordings?');
+    assert.match(state.prompt.text, /<b>Bluey<\/b>/);
+    assert.match(state.prompt.text, /S1 E2 · Hospital.*S1 E1 · Magic/);
+    state.prompt.action('Keep it');
+    await wait();
+    assert.equal(calls.length, 0, 'keeping them sends nothing');
+
+    deleteAll().click();
+    await tick();
+    state.prompt.action('Delete 3 recordings');
+    await wait();
+    const bluey = state.recordings.filter((r) => r.name === 'Bluey').map((r) => r.id).reverse().join(',');
+    assert.deepEqual(calls, [{ path: 'delete_recordings', params: { terminal_id: TID, recording_ids: bluey } }]);
+    assert.match(text(view.root), /Deleting 3 recordings…/);
+    assert.equal(deleteAll().disabled, true);
+    state.recordings.filter((r) => r.name === 'Bluey').forEach((r) => { r.pending_delete = true; });
+    await wait();
+    assert.ok(toasts().includes('success: Deleted 3 recordings of Bluey'));
+});
+
+test('deleting a show while filtering deletes only the episodes shown, and one recording needs no extra button', async () => {
+    state.recordings = library();
+    const calls = stubFetch(() => ({ result: 'recordings deleted' }));
+    view = mount(recordingsElement);
+    view.vm.filter = 'duplicates';
+    await tick();
+    view.root.querySelector('.show-header').click();
+    await tick();
+    [...view.root.querySelectorAll('.show-actions button')][0].click();
+    await tick();
+    assert.equal(state.prompt.title, 'Delete all 2 recordings?');
+    assert.match(state.prompt.text, /Only those your filter or search shows/);
+    state.prompt.action('Delete 2 recordings');
+    await wait();
+    assert.deepEqual(calls.map((c) => c.params.recording_ids), [state.recordings[2].id + ',' + state.recordings[1].id]);
+
+    view.vm.filter = 'movies';
+    await tick();
+    view.root.querySelector('.show-header').click();
+    await tick();
+    assert.equal(view.root.querySelectorAll('.show-actions').length, 0);
+    assert.equal(view.root.querySelectorAll('.episodes button[aria-label=delete]').length, 1);
 });
 
 test('sorting, filtering and grouping are remembered', async () => {
@@ -452,4 +509,126 @@ test('labels for episodes, durations and days', () => {
     assert.equal(utils.dayLabel(new Date(2026, 11, 17, 1).getTime(), now), 'Yesterday');
     assert.match(utils.dayLabel(new Date(2026, 11, 23).getTime(), now), /23/);
     assert.match(utils.dayLabel(new Date(2025, 0, 2).getTime(), now), /2025/);
+});
+
+// ---- best channels ----
+
+// Two ids of channel 7 (guide ids 70 and 71) and one of ABC (20); radio (99) was not considered
+const BEST = {
+    source: 'listing', region: 'Sunny Coast', region_set: false, regions: ['Sunny Coast', 'Big City'], scan: null,
+    ids: 3, untested: [], not_working: [], scanning: false,
+    considered: { channel_ids: ['6', '60', '2'], epg_ids: [20, 70, 71] },
+    channels: [
+        { channel_id: '2', number: '2', name: 'ABC', epg_id: 20, hd: false, status: 'listed', errors: 0, alternatives: [] },
+        { channel_id: '6', number: '6', name: '7', epg_id: 70, hd: false, status: 'listed', errors: 0,
+            alternatives: [{ channel_id: '60', number: '60', hd: true }] },
+    ],
+};
+const guideRow = (id, name, programs = []) => ({ channel: { id, name, image_url: '', description: name, type: 'tv' },
+    regionIds: [1], regions: [], programs });
+
+test('only the best id of each channel is shown, unless every id is asked for (and remembered)', () => {
+    assert.equal(store.channelChoice(), null, 'not known yet: everything is shown');
+    state.bestChannels = BEST;
+    const choice = store.channelChoice();
+    assert.deepEqual(['6', '60', '2', '99'].map(choice.hidesChannel), [false, true, false, false]);
+    assert.deepEqual([70, 71, 20, 99].map(choice.hidesGuide), [false, true, false, false]);
+    assert.equal(choice.number(70), 6);
+    store.setShowAllChannels(true);
+    assert.equal(store.channelChoice(), null);
+    assert.equal(localStorage.getItem('fetchtvweb.allChannels'), 'true');
+});
+
+test('the guide shows one row per channel in number order, and every id when switched on', async () => {
+    state.bestChannels = BEST;
+    state.epg = [guideRow(99, 'Radio'), guideRow(71, '7 HD'), guideRow(70, '7'), guideRow(20, 'ABC')];
+    view = mount(guideModule.guideElement, { channels: {} });
+    await tick();
+    const rows = () => [...view.root.querySelectorAll('img.channel-logo')].map((i) => i.getAttribute('alt'));
+    assert.deepEqual(rows(), ['ABC', '7', 'Radio']);
+    assert.equal(view.root.querySelector('select[aria-label="Region"]'), null, 'no region to pick: the best are shown');
+    const all = view.root.querySelector('#guideAllIds');
+    all.checked = true;
+    all.dispatchEvent(new window.Event('change'));
+    await tick();
+    assert.deepEqual(rows(), ['Radio', '7 HD', '7', 'ABC']);
+    assert.ok(view.root.querySelector('select[aria-label="Region"]'));
+});
+
+test('booking and search results use the best id of a channel', () => {
+    addBox({ 60: { id: 60, epg_id: 70, name: '7 HD' }, 6: { id: 6, epg_id: 70, name: '7' }, 2: { id: 2, epg_id: 20, name: 'ABC' },
+        61: { id: 61, epg_id: 71, name: '7 again' } });
+    state.bestChannels = BEST;
+    assert.deepEqual(booking.channelsOnBox([1, 2, 3], ['71', '70', '20']).map((c) => c.channel.name), ['7', 'ABC']);
+    assert.deepEqual(booking.channelsOnBox([1], ['71']).map((c) => c.channel.name), ['7 again'],
+        'shown only on an id not chosen: that one is offered');
+});
+
+test('the channels page shows the choice, sets the region and runs a scan to the end', async () => {
+    let scan = { running: false, log: [] };
+    let best = BEST;
+    const calls = stubFetch((path) => {
+        switch (path) {
+            case 'channels': return best;
+            case 'channel_scan': return scan;
+            default: return { result: 'ok' };
+        }
+    });
+    addBox({ 2: { id: 2, epg_id: 20, name: 'ABC', image_url: 'abc.png' } });
+    view = mount(channelsModule.channelsElement);
+    await wait();
+    assert.match(text(view.root), /2 channels, the best id of each, from the 3 ids/);
+    assert.match(text(view.root), /Automatic \(Sunny Coast\)/);
+    assert.match(text(view.root), /\+1 other id/);
+    assert.equal(view.root.querySelector('img.channel-logo').getAttribute('src'), 'abc.png');
+
+    const region = view.root.querySelector('#channelRegion');
+    region.value = 'Big City';
+    region.dispatchEvent(new window.Event('change'));
+    await wait();
+    assert.ok(calls.some((c) => c.path === 'set_channel_region' && c.params.region === 'Big City'));
+
+    const scanButton = [...view.root.querySelectorAll('button')].find((b) => b.textContent.includes('Scan channels'));
+    scanButton.click();
+    await tick();
+    assert.match(state.prompt.text, /test recording of each of the <b>3<\/b> channel ids/);
+    assert.match(state.prompt.text, /about <b>2 minutes<\/b>/);
+    scan = { running: true, index: 2, total: 3, current: { number: '6', name: '7' }, waiting: '1 recording(s) in progress',
+        log: [{ text: 'Testing 7' }] };
+    state.prompt.action('Start the scan');
+    await wait();
+    assert.ok(calls.some((c) => c.path === 'start_channel_scan' && c.params.seconds === '20'));
+    assert.match(text(view.root), /Testing 2 of 3/);
+    assert.match(text(view.root), /Waiting: 1 recording\(s\) in progress/);
+    assert.match(text(view.root), /no\. 6 7/);
+
+    scan = { running: false, log: [{ text: 'Finished.' }] };
+    best = { ...BEST, source: 'scan', scan: { time: new Date().toISOString(), complete: true, counts: { working: 2, refused: 1 } },
+        not_working: [{ channel_id: '60', number: '60', name: '7 HD', reason: 'The box refused to record it' }] };
+    await wait(channelsModule.POLL_MSEC + 100);
+    await wait();
+    assert.ok(toasts().includes('success: Channel scan finished'));
+    assert.match(text(view.root), /ids work here, 1 do not/);
+    assert.match(text(view.root), /The box refused to record it/);
+});
+
+test('a scan can be stopped, and its results forgotten', async () => {
+    let scan = { running: true, index: 1, total: 3, log: [] };
+    const calls = stubFetch((path) => path === 'channels' ? { ...BEST, scan: { time: '', counts: {} } }
+        : path === 'channel_scan' ? scan : { result: 'ok' });
+    view = mount(channelsModule.channelsElement);
+    await wait();
+    [...view.root.querySelectorAll('button')].find((b) => b.textContent.includes('Stop the scan')).click();
+    await wait();
+    assert.ok(calls.some((c) => c.path === 'stop_channel_scan'));
+    assert.ok(toasts().some((t) => t.startsWith('info: Stopping')));
+    scan = { running: false, stopped: true, log: [] };
+    view.vm.setScan(scan);
+    await wait();
+    assert.ok(toasts().some((t) => t.startsWith('warning: Channel scan stopped')));
+    [...view.root.querySelectorAll('button')].find((b) => b.textContent.includes('Forget the scan')).click();
+    await tick();
+    state.prompt.action('Forget the scan');
+    await wait();
+    assert.ok(calls.some((c) => c.path === 'forget_channel_scan'));
 });

@@ -71,10 +71,19 @@ const guideElement = defineComponent({
         regions() {
             return this.getRegions()
         },
+        choice() {
+            return store.channelChoice()
+        },
         filteredChannels() {
             let result = state.epg || []
-            const region = Number(this.regionFilter)
-            if (region !== REGION_ALL) {
+            const choice = this.choice
+            if (choice) {
+                // one row per channel, in channel number order (anything not chosen between, such as radio, after)
+                const order = (row) => choice.number(row.channel.id) ?? Infinity
+                result = result.filter((row) => !choice.hidesGuide(row.channel.id))
+                    .sort((a, b) => (order(a) - order(b)) || a.channel.name.localeCompare(b.channel.name))
+            } else if (Number(this.regionFilter) !== REGION_ALL) {
+                const region = Number(this.regionFilter)
                 result = result.filter((channel) => channel['regionIds'].length > 0 && channel['regionIds'][0] === region)
             }
             const kind = this.channelFilter
@@ -124,6 +133,7 @@ const guideElement = defineComponent({
     },
     methods: {
         getTime: utils.getTime,
+        setShowAll: store.setShowAllChannels,
         /** A time as a CSS length from the start of the programmes */
         position(time) {
             return 'calc(var(--slot) * ' + ((time - this.start) / HALF_HOUR).toFixed(4) + ')'
@@ -296,9 +306,15 @@ const guideElement = defineComponent({
                   aria-label="Next match" title="Next (Enter)"><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
         </template>
       </form>
-      <select v-model="regionFilter" class="form-select form-select-sm w-auto" aria-label="Region">
+      <select v-if="!choice" v-model="regionFilter" class="form-select form-select-sm w-auto" aria-label="Region">
         <option v-for="region in regions" :value="region.id">{{ region.location }}</option>
       </select>
+      <div v-if="state.bestChannels?.channels?.length" class="form-check form-switch mb-0 small"
+           title="The box lists some channels several times (other transmitters, regions, HD and SD). Normally only the best one of each is shown.">
+        <input class="form-check-input" type="checkbox" role="switch" id="guideAllIds" :checked="state.showAllChannels"
+               @change="setShowAll($event.target.checked)">
+        <label class="form-check-label" for="guideAllIds">Every channel id</label>
+      </div>
       <div class="btn-group btn-group-sm" role="group" aria-label="Kind of channel">
         <button v-for="btn in ['All', 'TV', 'HD', 'Radio']" type="button" @click="channelFilter = btn" :aria-pressed="channelFilter === btn"
                 :class="['btn', channelFilter === btn ? 'btn-primary' : 'btn-outline-secondary']">{{ btn }}</button>

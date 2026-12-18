@@ -1,0 +1,329 @@
+import myStore from "../store.js";
+import myUtils from "../utils.js";
+import myActions from "../actions.js";
+import myModalPrompt from "./modal-prompt.js";
+
+const { defineComponent } = Vue;
+const store = myStore();
+const state = store.state;
+const utils = myUtils();
+const actions = myActions();
+const prompt = myModalPrompt();
+
+export default function channelsCard() {
+    return {channelsElement, POLL_MSEC, SCAN_SECONDS};
+}
+
+const POLL_MSEC = 2000;
+const SCAN_SECONDS = 20;
+// What a test costs on top of its recording: booking, waiting for it to play, cancelling and deleting
+const OVERHEAD_SECONDS = 20;
+
+/** The best id of each channel, how it was chosen, and the channel scan that checks which ids work here */
+const channelsElement = defineComponent({
+    setup() {
+        return {state, ui: actions.ui};
+    },
+    data() {
+        return {scan: null, showLog: false};
+    },
+    computed: {
+        best() {
+            return state.bestChannels;
+        },
+        chosen() {
+            return this.best?.channels || [];
+        },
+        scanning() {
+            return !!(this.scan?.running || this.best?.scanning);
+        },
+        boxChannels() {
+            const result = {};
+            for (const box of Object.values(state.boxes)) {
+                Object.assign(result, box.channels || {});
+            }
+            return result;
+        },
+        progress() {
+            const total = this.scan?.total || 0;
+            return total ? Math.round(Math.max(0, (this.scan.index - 1)) / total * 100) : 0;
+        },
+        minutes() {
+            return Math.max(1, Math.round((this.best?.ids || 0) * (SCAN_SECONDS + OVERHEAD_SECONDS) / 60));
+        },
+        scanSummary() {
+            const scan = this.best?.scan;
+            if (!scan) {
+                return '';
+            }
+            const counts = scan.counts || {};
+            const failed = Object.entries(counts).filter(([status]) => !['working', 'listed'].includes(status))
+                .reduce((sum, [, n]) => sum + n, 0);
+            const when = scan.time ? utils.dayLabel(new Date(scan.time).getTime()) + ', ' + utils.getTime(new Date(scan.time).getTime()) : '';
+            return 'Scanned ' + when + ': ' + (counts.working || 0) + ' ids work here, ' + failed + ' do not' +
+                (this.best.untested?.length ? ', ' + this.best.untested.length + ' not tested' : '') + '.';
+        },
+        log() {
+            return [...(this.scan?.log || [])].reverse();
+        }
+    },
+    methods: {
+        logo(channelId) {
+            return this.boxChannels[channelId]?.image_url || '';
+        },
+        stream(channel) {
+            if (channel.status === 'listed') {
+                return this.best?.source === 'scan' ? 'Not tested' : '';
+            }
+            const parts = [channel.video || '?', channel.megabits ? channel.megabits.toFixed(1) + ' Mb/s' : ''];
+            parts.push(channel.errors ? channel.errors + ' stream errors' : 'clean');
+            return parts.filter(Boolean).join(' · ');
+        },
+        others(channel) {
+            return channel.alternatives.map((a) => 'no. ' + a.number + (a.hd ? ' (HD)' : '')).join(', ');
+        },
+        async refresh() {
+            try {
+                const [channels, scan] = await Promise.all([utils.request('channels'), utils.request('channel_scan')]);
+                if (channels.ok) {
+                    state.bestChannels = await channels.json();
+                }
+                if (scan.ok) {
+                    this.setScan(await scan.json());
+                }
+            } catch (err) {
+                console.log('Could not load the channels: ' + err);
+            }
+        },
+        setScan(scan) {
+            const wasRunning = this.scan?.running;
+            this.scan = scan;
+            if (scan.running) {
+                this.poll();
+            } else {
+                clearTimeout(this.timer);
+                if (wasRunning) {
+                    this.finished(scan);
+                }
+            }
+        },
+        finished(scan) {
+            if (scan.error) {
+                actions.toast('The channel scan failed: ' + scan.error, 'danger');
+            } else if (scan.stopped) {
+                actions.toast('Channel scan stopped. The results so far are used.', 'warning');
+            } else {
+                actions.toast('Channel scan finished');
+            }
+            utils.request('channels').then((r) => r.ok && r.json()).then((best) => {
+                if (best) {
+                    state.bestChannels = best;
+                }
+            });
+        },
+        poll() {
+            clearTimeout(this.timer);
+            this.timer = setTimeout(async () => {
+                try {
+                    const response = await utils.request('channel_scan');
+                    if (response.ok) {
+                        this.setScan(await response.json());
+                        return;
+                    }
+                } catch (err) {
+                    console.log('Could not read the scan: ' + err);
+                }
+                this.poll();
+            }, POLL_MSEC);
+        },
+        async setRegion(region) {
+            const ok = await actions.act('channels:region', 'set_channel_region', {region},
+                {success: region ? 'Region set to ' + region : 'The region is worked out from the channels again',
+                    failure: 'Could not set the region'});
+            if (ok) {
+                await this.refresh();
+            }
+        },
+        setShowAll: store.setShowAllChannels,
+        async startScan() {
+            const yes = await prompt.confirmAction({title: 'Scan the channels?',
+                text: 'The scan makes a ' + SCAN_SECONDS + '-second test recording of each of the <b>' +
+                    (this.best?.ids || 0) + '</b> channel ids, checks the picture arrives, then cancels and deletes it. ' +
+                    'It takes about <b>' + this.minutes + ' minutes</b>.<br><br>It waits whenever the box is recording ' +
+                    'or about to, and never touches your recordings. You can stop it at any time.',
+                confirm: 'Start the scan', dismiss: 'Not now', danger: false});
+            if (!yes) {
+                return;
+            }
+            const ok = await actions.act('channels:scan', 'start_channel_scan', {seconds: SCAN_SECONDS},
+                {success: 'Channel scan started', failure: 'Could not start the scan'});
+            if (ok) {
+                await this.refresh();
+            }
+        },
+        async stopScan() {
+            const ok = await actions.act('channels:stop', 'stop_channel_scan', {},
+                {failure: 'Could not stop the scan'});
+            if (ok) {
+                actions.toast('Stopping: removing the test recording…', 'info');
+                this.poll();
+            }
+        },
+        async forgetScan() {
+            const yes = await prompt.confirmAction({title: 'Forget the scan?',
+                text: 'The channels will be chosen from the box\'s list again, without knowing which ids work here.',
+                confirm: 'Forget the scan', dismiss: 'Keep it'});
+            if (yes && await actions.act('channels:forget', 'forget_channel_scan', {},
+                {success: 'Scan results forgotten', failure: 'Could not forget the scan'})) {
+                await this.refresh();
+            }
+        },
+        tabShown(event) {
+            if (event.detail === '#channels') {
+                this.refresh();
+            }
+        }
+    },
+    mounted() {
+        this.onTab = (event) => this.tabShown(event);
+        document.addEventListener('fetchtv:tab', this.onTab);
+        this.refresh();
+    },
+    beforeUnmount() {
+        clearTimeout(this.timer);
+        document.removeEventListener('fetchtv:tab', this.onTab);
+    },
+    template: `
+    <div v-if="!best" class="text-body-secondary py-4" role="status">
+      <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Loading the channels…
+    </div>
+    <div v-else class="row g-3">
+      <div class="col-lg-5">
+        <div class="card shadow-sm mb-3">
+          <div class="card-body">
+            <h2 class="h5 card-title">Channels</h2>
+            <p class="mb-2">
+              <strong>{{ chosen.length }}</strong> channels, the best id of each, from the <strong>{{ best.ids }}</strong>
+              ids the box lists.
+            </p>
+            <p v-if="best.source === 'listing'" class="small text-body-secondary mb-3">
+              Chosen from the box's list: your region, then HD, then the lowest number. The list can't tell which ids
+              actually receive at your place. A scan checks.
+            </p>
+            <p v-else class="small text-body-secondary mb-3">{{ scanSummary }} Only ids that work are used.</p>
+
+            <label class="form-label small mb-1" for="channelRegion">Region</label>
+            <div class="d-flex gap-2 align-items-center mb-3">
+              <select id="channelRegion" class="form-select form-select-sm" :disabled="!!ui.busy['channels:region']"
+                      :value="best.region_set ? best.region : ''" @change="setRegion($event.target.value)">
+                <option value="">Automatic{{ best.region && !best.region_set ? ' (' + best.region + ')' : '' }}</option>
+                <option v-for="region in best.regions" :value="region">{{ region }}</option>
+              </select>
+              <span v-if="ui.busy['channels:region']" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+            </div>
+
+            <div class="form-check form-switch mb-0">
+              <input class="form-check-input" type="checkbox" role="switch" id="channelsAllIds"
+                     :checked="state.showAllChannels" @change="setShowAll($event.target.checked)">
+              <label class="form-check-label" for="channelsAllIds">Show every channel id in the guide and lists</label>
+            </div>
+          </div>
+        </div>
+
+        <div class="card shadow-sm">
+          <div class="card-body">
+            <h2 class="h6 card-title d-flex align-items-center gap-2">
+              <i class="bi bi-broadcast" aria-hidden="true"></i>Channel scan
+              <span v-if="scanning" class="badge text-bg-primary">Running</span>
+            </h2>
+            <template v-if="scanning && scan">
+              <div class="d-flex justify-content-between small text-body-secondary mb-1">
+                <span>{{ scan.index ? 'Testing ' + scan.index + ' of ' + scan.total : 'Starting…' }}</span>
+                <span>{{ progress }}%</span>
+              </div>
+              <div class="progress mb-2" style="height: .5rem;" role="progressbar" :aria-valuenow="progress"
+                   aria-valuemin="0" aria-valuemax="100" aria-label="Scan progress">
+                <div class="progress-bar progress-bar-striped progress-bar-animated" :style="{width: progress + '%'}"></div>
+              </div>
+              <p v-if="scan.current" class="mb-1">
+                <span class="text-body-secondary">no. {{ scan.current.number }}</span> {{ scan.current.name }}
+              </p>
+              <p v-if="scan.waiting" class="small text-warning-emphasis mb-2" role="status">
+                <i class="bi bi-hourglass-split me-1" aria-hidden="true"></i>Waiting: {{ scan.waiting }}
+              </p>
+              <button type="button" class="btn btn-sm btn-outline-danger" @click="stopScan()"
+                      :disabled="scan.stopping || !!ui.busy['channels:stop']">
+                <span v-if="scan.stopping || ui.busy['channels:stop']" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                {{ scan.stopping ? 'Stopping…' : 'Stop the scan' }}
+              </button>
+            </template>
+            <template v-else>
+              <p class="small text-body-secondary">
+                Makes a short test recording of each id to find the ones that work at your place, then picks the best of
+                each channel. About {{ minutes }} minutes; it waits while the box is busy.
+              </p>
+              <div class="d-flex flex-wrap gap-2">
+                <button type="button" class="btn btn-primary" @click="startScan()" :disabled="!!ui.busy['channels:scan']">
+                  <span v-if="ui.busy['channels:scan']" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                  <i v-else class="bi bi-broadcast me-1" aria-hidden="true"></i>{{ best.scan ? 'Scan again' : 'Scan channels' }}
+                </button>
+                <button v-if="best.scan" type="button" class="btn btn-outline-secondary" @click="forgetScan()"
+                        :disabled="!!ui.busy['channels:forget']">Forget the scan</button>
+              </div>
+            </template>
+            <div v-if="log.length" class="mt-3">
+              <button type="button" class="btn btn-link btn-sm p-0" @click="showLog = !showLog" :aria-expanded="showLog">
+                {{ showLog ? 'Hide' : 'Show' }} the scan's progress</button>
+              <ul v-if="showLog" class="list-unstyled small text-body-secondary mt-2 mb-0" style="max-height: 16rem; overflow: auto;">
+                <li v-for="line in log">{{ line.text }}</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-lg-7">
+        <div class="card shadow-sm">
+          <div class="card-header bg-transparent d-flex align-items-center gap-2">
+            <i class="bi bi-list-ol" aria-hidden="true"></i>
+            <h2 class="h6 mb-0 flex-grow-1">Best channels</h2>
+            <span class="badge rounded-pill text-bg-secondary">{{ chosen.length }}</span>
+          </div>
+          <div v-if="chosen.length === 0" class="card-body text-body-secondary">
+            No channels yet. They appear once the box has sent its channel list.
+          </div>
+          <div v-else class="list-group list-group-flush">
+            <div v-for="channel in chosen" :key="channel.channel_id" class="list-group-item item-row align-items-center py-2">
+              <span class="text-body-secondary small text-end" style="width: 2rem;">{{ channel.number }}</span>
+              <img class="channel-logo channel-logo-md" :src="logo(channel.channel_id)" alt="">
+              <div class="flex-grow-1 min-w-0">
+                <div class="fw-semibold text-truncate">{{ channel.name }}
+                  <span v-if="channel.hd" class="badge text-bg-secondary ms-1">HD</span></div>
+                <div v-if="stream(channel)" class="small text-body-secondary">{{ stream(channel) }}</div>
+              </div>
+              <span v-if="channel.alternatives.length" class="small text-body-secondary text-end" :title="'Also listed as ' + others(channel)">
+                +{{ channel.alternatives.length }} other {{ channel.alternatives.length === 1 ? 'id' : 'ids' }}</span>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="best.not_working?.length" class="card shadow-sm mt-3">
+          <div class="card-header bg-transparent d-flex align-items-center gap-2">
+            <i class="bi bi-slash-circle" aria-hidden="true"></i>
+            <h2 class="h6 mb-0 flex-grow-1">Ids that don't work here</h2>
+            <span class="badge rounded-pill text-bg-secondary">{{ best.not_working.length }}</span>
+          </div>
+          <div class="list-group list-group-flush">
+            <div v-for="channel in best.not_working" :key="channel.channel_id" class="list-group-item item-row py-2">
+              <span class="text-body-secondary small text-end" style="width: 2rem;">{{ channel.number }}</span>
+              <div class="flex-grow-1 min-w-0">
+                <div class="text-truncate">{{ channel.name }}</div>
+                <div class="small text-body-secondary">{{ channel.reason }}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    `
+});

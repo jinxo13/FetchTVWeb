@@ -14,6 +14,7 @@ import time
 from waitress import serve
 import os
 from datetime import datetime, timedelta
+from pathlib import Path
 from urllib.parse import urlencode
 
 import flask
@@ -25,10 +26,13 @@ from pyfetchtv.api.fetchtv import FetchTV
 from pyfetchtv.api.fetchtv_box_interface import RecordProgramParameters, RecordSeriesParameters
 
 import box_reader
+import channel_scan
+import channels
 from box_reader import BoxReadError
 
 MAX_FILENAME = 255
 NO_SUCH_BOX = 'No such Box matching the provided terminal_id'
+NO_BOX = 'No Box is available'
 COULD_NOT_READ = 'Could not read %s: %s'
 BASE_DIR = 'www'
 LOGIN_PAGE = 'login.html'
@@ -59,8 +63,13 @@ SERVER_THREADS = MAX_STREAMS * 2 + 6
 ACTION_ENDPOINTS = frozenset({
     'stream', 'stream_info', 'login', 'logout',
     'send_remote_key', 'change_channel', 'cancel_recording', 'cancel_series', 'record_series',
-    'record_program', 'delete_recording', 'download',
+    'record_program', 'delete_recording', 'delete_recordings', 'download',
+    'start_channel_scan', 'stop_channel_scan', 'set_channel_region', 'forget_channel_scan',
 })
+# The chosen region and the channel scan's results (DATA_DIR is /data in Docker)
+DATA_DIR = Path(os.getenv('DATA_DIR', 'data'))
+channel_settings: channels.ChannelSettings | None = None
+scanner: channel_scan.ChannelScan | None = None
 
 app = Flask(__name__)
 # Logins last until the server restarts, unless SECRET_KEY is set
@@ -427,13 +436,11 @@ def record_series():
         return __error_response('series_link, program_id, epg_program_id are mandatory parameters', 400)
     box = __first_box()
     if not box:
-        return __error_response('No Box is available', 422)
+        return __error_response(NO_BOX, 422)
 
-    # find matching dvb channel
-    channels = [channel for channel in box.dvb_channels.values() if str(channel.epg_id) == epg_channel_id]
-    if len(channels) == 0:
+    channel_id = __channel_for(box, epg_channel_id)
+    if channel_id is None:
         return __error_response('Unable to determine channel for epg_channel_id: ' + epg_channel_id, 422)
-    channel_id = str(channels[0].id)
     box.record_series(
         RecordSeriesParameters(
             series_link=series_link,
@@ -452,13 +459,12 @@ def record_program():
         return __error_response('epg_channel_id, epg_program_id and program_id are mandatory parameters', 400)
     box = __first_box()
     if not box:
-        return __error_response('No Box is available', 422)
-    channel_ids = [channel.id for channel in box.dvb_channels.values()
-                   if str(channel.epg_id) == epg_channel_id]
-    if not channel_ids:
+        return __error_response(NO_BOX, 422)
+    channel_id = __channel_for(box, epg_channel_id)
+    if channel_id is None:
         return __error_response('Unable to determine channel for epg_channel_id: ' + epg_channel_id, 422)
     box.record_program(RecordProgramParameters(
-        channel_id=channel_ids[0],
+        channel_id=channel_id,
         program_id=program_id,
         epg_program_id=epg_program_id))
     return __valid_response({'result': 'program recording'})
@@ -477,6 +483,29 @@ def delete_recording():
         return __error_response('recording_id must be a number', 400)
     box.delete_recordings([int(recording_id)])
     return __valid_response({'result': 'recording deleted'})
+
+
+# The most recordings one request may delete (a long-running series can have a few hundred)
+MAX_DELETE = 1000
+
+
+@app.get("/delete_recordings")
+def delete_recordings():
+    """Deletes several recordings on one box at once: recording_ids is a comma-separated list"""
+    terminal_id = request.args.get('terminal_id', default='')
+    ids = [part.strip() for part in request.args.get('recording_ids', default='').split(',') if part.strip()]
+    if not ids or not terminal_id:
+        return __error_response('recording_ids and terminal_id are mandatory parameters', 400)
+    if not all(part.isdigit() for part in ids):
+        return __error_response('recording_ids must be numbers', 400)
+    if len(ids) > MAX_DELETE:
+        return __error_response(f'At most {MAX_DELETE} recordings can be deleted at once', 400)
+    box = fetchtv.get_box(terminal_id)
+    if not box:
+        return __error_response(NO_SUCH_BOX, 422)
+    recording_ids = list(dict.fromkeys(int(part) for part in ids))
+    box.delete_recordings(recording_ids)
+    return __valid_response({'result': 'recordings deleted', 'count': len(recording_ids)})
 
 
 def tail(text, size: int = 600) -> str:
@@ -717,6 +746,83 @@ def download():
     response.headers.set("Content-Disposition", "attachment", filename=filename.encode("ascii", "replace").decode())
     response.call_on_close(getattr(body, 'close', lambda: None))
     return response
+
+
+def __channel_for(box, epg_channel_id: str):
+    """The box's channel to record a guide channel on: the best of its ids for it (see channels.py)"""
+    return channels.best_for(box.dvb_channels, channels.region_names(fetchtv.epg_regions), __channel_settings(),
+                             epg_channel_id)
+
+
+def __channel_settings() -> channels.ChannelSettings:
+    global channel_settings
+    if channel_settings is None:
+        channel_settings = channels.ChannelSettings(DATA_DIR / 'channels.json')
+    return channel_settings
+
+
+def __scanner() -> channel_scan.ChannelScan:
+    global scanner
+    if scanner is None:
+        scanner = channel_scan.ChannelScan(fetchtv, __channel_settings(), DATA_DIR)
+    return scanner
+
+
+@app.get("/channels")
+def best_channels():
+    """One id per channel (the best), how they were chosen, and the ids a scan found do not work"""
+    box = __first_box()
+    if not box:
+        return __error_response(NO_BOX, 422)
+    names = channels.region_names(fetchtv.epg_regions)
+    guide_ids = {str(key) for key in (fetchtv.epg_channels or {})}
+    result = channels.summary(box.dvb_channels, names, __channel_settings(), guide_ids)
+    result['scanning'] = __scanner().running
+    return __valid_response(result)
+
+
+@app.get("/set_channel_region")
+def set_channel_region():
+    region = request.args.get('region', default='').strip()
+    names = set(channels.region_names(fetchtv.epg_regions).values())
+    if region and region not in names:
+        return __error_response('Unknown region: ' + region, 400)
+    __channel_settings().set_region(region or None)
+    return __valid_response({'result': 'region set', 'region': region})
+
+
+@app.get("/channel_scan")
+def channel_scan_status():
+    return __valid_response(__scanner().status())
+
+
+@app.get("/start_channel_scan")
+def start_channel_scan():
+    seconds = __int_arg('seconds', channel_scan.DEFAULT_SECONDS)
+    if seconds is None or not channel_scan.MIN_SECONDS <= seconds <= channel_scan.MAX_SECONDS:
+        return __error_response(f'seconds must be a number from {channel_scan.MIN_SECONDS} to '
+                                f'{channel_scan.MAX_SECONDS}', 400)
+    box = __first_box()
+    if not box:
+        return __error_response(NO_BOX, 422)
+    if not __scanner().start(box, seconds):
+        return __error_response('A channel scan is already running', 409)
+    return __valid_response({'result': 'scan started'})
+
+
+@app.get("/stop_channel_scan")
+def stop_channel_scan():
+    if not __scanner().stop():
+        return __error_response('No channel scan is running', 409)
+    return __valid_response({'result': 'stopping'})
+
+
+@app.get("/forget_channel_scan")
+def forget_channel_scan():
+    if __scanner().running:
+        return __error_response('Stop the channel scan first', 409)
+    __channel_settings().forget_scan()
+    return __valid_response({'result': 'scan results forgotten'})
 
 
 @app.get("/active_recordings")

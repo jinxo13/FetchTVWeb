@@ -38,7 +38,9 @@ const programElement = defineComponent({
         logos() {
             const seen = new Set()
             const logos = []
-            for (const id of this.epg_channels || []) {
+            const choice = store.channelChoice()
+            const ids = (this.epg_channels || []).filter((id) => !choice?.hidesGuide(id))
+            for (const id of ids.length ? ids : this.epg_channels || []) {
                 const channel = this.guideChannel(id)
                 if (channel && !seen.has(channel.image_url)) {
                     seen.add(channel.image_url)

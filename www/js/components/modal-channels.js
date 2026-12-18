@@ -36,13 +36,26 @@ const channelElement = defineComponent({
                 hd: (c) => c.high_definition,
                 radio: (c) => c.channel_type === 'Radio'
             }
+            const choice = this.choice
+            const number = (c) => Number(c.number ?? Infinity)
             return Object.values(this.box.channels || {})
+                .filter((c) => !choice?.hidesChannel(c.id))
                 .filter((c) => kinds[this.kind](c))
-                .filter((c) => !query || [c.name, c.description, String(c.id)].some((t) => (t || '').toLowerCase().includes(query)))
-                .sort((a, b) => (Number(a.id) - Number(b.id)) || a.name.localeCompare(b.name))
+                .filter((c) => !query || [c.name, c.description, String(c.number ?? '')].some((t) => (t || '').toLowerCase().includes(query)))
+                .sort((a, b) => (number(a) - number(b)) || a.name.localeCompare(b.name))
+        },
+        bestKnown() {
+            return !!store.state.bestChannels?.channels?.length
+        },
+        showAll() {
+            return store.state.showAllChannels
+        },
+        choice() {
+            return store.channelChoice()
         }
     },
     methods: {
+        setShowAll: store.setShowAllChannels,
         filterChannel(filter) {
             this.kind = filter
         },
@@ -73,12 +86,17 @@ const channelElement = defineComponent({
                       @click="filterChannel(k[0])" :aria-pressed="kind === k[0]"
                       :class="['btn', 'btn-sm', 'rounded-pill', kind === k[0] ? 'btn-primary' : 'btn-outline-secondary']">{{ k[1] }}</button>
             </div>
+            <div v-if="bestKnown" class="form-check form-switch small mb-2">
+              <input class="form-check-input" type="checkbox" role="switch" :id="elementId + 'All'"
+                     :checked="showAll" @change="setShowAll($event.target.checked)">
+              <label class="form-check-label" :for="elementId + 'All'">Every channel id</label>
+            </div>
           </div>
           <div class="modal-body pt-0">
             <div class="list-group list-group-flush">
               <button v-for="item in filteredChannels" :key="item.id" type="button" @click="changeChannel(item)"
                       class="list-group-item list-group-item-action d-flex align-items-center gap-3" :disabled="busy(item.id)">
-                <span class="text-body-secondary small" style="width: 2.5rem;">{{ item.id }}</span>
+                <span class="text-body-secondary small" style="width: 2.5rem;">{{ item.number ?? '' }}</span>
                 <img class="channel-logo channel-logo-md" :src="item.image_url" alt="">
                 <span class="flex-grow-1">{{ item.description || item.name }}</span>
                 <span v-if="busy(item.id)" class="spinner-border spinner-border-sm" aria-hidden="true"></span>

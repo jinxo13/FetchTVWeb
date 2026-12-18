@@ -59,15 +59,6 @@ function showModal(title, text, buttons, action) {
 }
 
 const helpItems = {
-    'watch': `
-    Steps to watch:
-    <ol>
-      <li>Install VLC</li>
-      <li>Install the "Open in VLC" browser addon</li>
-      <li>In a recording's <i class="bi bi-three-dots" aria-hidden="true"></i> menu, right-click
-        <i class="bi bi-tv" aria-hidden="true"></i> <b>Open in VLC</b> and choose the add-on's "Open in VLC"</li>
-    </ol>
-    `,
     'watch-live': `
     Press the watch button on a box to record the current program and watch it as it is recorded.
     `
