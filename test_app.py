@@ -1,5 +1,3 @@
-import functools
-import http.server
 import io
 import json
 import logging
@@ -8,13 +6,15 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import MagicMock, Mock, patch
 
 import requests
-from urllib3.exceptions import IncompleteRead, ProtocolError, ReadTimeoutError
 
 import app
+import box_reader
+from box_fakes import FakeBox, clocked_stream
 from pyfetchtv.api.const.message_types import MessageType, MessageTypeIn
 from pyfetchtv.api.const.remote_keys import RemoteKey
 from pyfetchtv.api.fetchtv_box import FetchTvBox
@@ -69,6 +69,8 @@ class AppTestCase(unittest.TestCase):
         self.client.get_box.side_effect = lambda tid: self.box if tid == TID else None
         self.enterContext(patch.object(app, "fetchtv", self.client))
         self.enterContext(patch.object(app, "startup_error", "DISCONNECTED"))
+        with self.http.session_transaction() as session:
+            session["user"] = True
 
     def get(self, path, **params):
         return self.http.get(path, query_string=params)
@@ -82,6 +84,8 @@ class StartupTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, {"ACTIVATION_CODE": "example", "PIN": "test"}))
         self.enterContext(patch.object(app, "fetchtv", None))
         self.enterContext(patch.object(app, "startup_error", "NOT_STARTED"))
+        with self.http.session_transaction() as session:
+            session["user"] = True
 
     def test_rejection(self):
         app.start_client(self.client)
@@ -304,104 +308,85 @@ class ActionEndpointTests(AppTestCase):
         self.assertEqual(self.get("/delete_recording", terminal_id=TID, recording_id="x").status_code, 400)
 
 
-def stream_response(chunks, length, content_type="video/mpeg", ok=True):
-    """A stand-in for requests' streamed response: body chunks come from raw.read1()"""
-    response = Mock(ok=ok, headers={"content-length": str(length), "content-type": content_type})
-    items = list(chunks)
+class BoxFolderTestCase(AppTestCase):
+    """Recordings served by a stand-in for the box's DLNA server"""
 
-    def read1(amount=None):
-        if not items:
-            return b""
-        item = items.pop(0)
-        if isinstance(item, Exception):
-            raise item
-        return item
-    response.raw.read1.side_effect = read1
-    return response
+    def setUp(self):
+        super().setUp()
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.fake = self.enterContext(FakeBox(self.folder.name))
+        box_reader._timelines.clear()
+
+    def add_recording(self, disk_id, data, recording_id=1, **fields):
+        with open(os.path.join(self.folder.name, disk_id), "wb") as file:
+            file.write(data)
+        bj = box_json()
+        bj["sysInfo"]["dlnaURL"] = self.fake.url("")
+        bj["recordings"] = [{"id": recording_id, "diskId": disk_id, "name": "Show: One", "size": 5, **fields}]
+        self.box = FetchTvBox(self.handler, bj)
 
 
-class DownloadTests(AppTestCase):
-    def download(self, response, recording_id="1"):
-        with patch.object(app.requests, "get", return_value=response) as get:
-            result = self.get("/download", terminal_id=TID, recording_id=recording_id)
-            body = result.get_data()
-        return result, body, get
+class DownloadTests(BoxFolderTestCase):
+    def setUp(self):
+        super().setUp()
+        self.data = clocked_stream(10)
+        self.add_recording("7", self.data, seriesNumber="2", episodeNumber="3", episodeTitle="Pilot")
 
-    def test_complete_download(self):
-        response = stream_response([b"abc", b"defg"], 7)
-        result, body, get = self.download(response)
-        self.assertEqual(body, b"abcdefg")
+    def download(self, recording_id="1"):
+        result = self.get("/download", terminal_id=TID, recording_id=recording_id)
+        return result, result.get_data()
+
+    def test_the_recording_exactly_with_its_size(self):
+        result, body = self.download()
+        self.assertEqual(body, self.data)  # the box's padding removed, nothing missing
+        self.assertEqual(result.content_length, len(self.data))
         self.assertEqual(result.content_type, "video/mpeg")
-        self.assertEqual(get.call_args.args[0], DLNA + "7")
-        self.assertTrue(get.call_args.kwargs["stream"])
-        response.close.assert_called()
+        self.assertEqual(self.fake.requests, [("7", "bytes=0-")])
 
     def test_filename_has_series_episode_and_extension(self):
-        result, _, _ = self.download(stream_response([b"x"], 1))
+        result, _ = self.download()
         self.assertEqual(result.headers["Content-Disposition"], "attachment; filename=Show_One_-_S2E3_-_Pilot.mpeg")
-        result, _, _ = self.download(stream_response([b"x"], 1), "2")
+        self.add_recording("8", b"", name="Movie", seriesNumber="1")
+        result, _ = self.download()
         self.assertIn("Movie_(1).mpeg", result.headers["Content-Disposition"])
 
-    def test_the_boxs_rounded_up_length_is_not_an_error(self):
-        # The box advertises a length rounded up to 1024, so a complete stream is short by up to 1023
-        # bytes. iter_content() raised on that and dropped the last read, truncating the file.
-        data = b"x" * 1000
-        short = ProtocolError("Connection broken", IncompleteRead(1000, 24))
-        result, body, _ = self.download(stream_response([data[:600], data[600:], short], 1024))
-        self.assertEqual(body, data)
-        self.assertEqual(result.status_code, 200)
+    def test_the_box_stopping_part_way_is_resumed(self):
+        self.fake.break_after = 20_000
+        self.assertEqual(self.download()[1], self.data)
+        self.assertEqual(len(self.fake.requests), 2)
 
-    def test_every_received_byte_is_delivered_before_the_shortfall_error(self):
-        short = ProtocolError("Connection broken", IncompleteRead(5000, 100))
-        _, body, _ = self.download(stream_response([b"a" * 2500, b"b" * 2500, short], 5100))
-        self.assertEqual(len(body), 5000)
-
-    def test_a_real_shortfall_is_a_failure(self):
-        short = ProtocolError("Connection broken", IncompleteRead(100, 5000))
-        with self.assertRaises(ProtocolError):
-            self.download(stream_response([b"x" * 100, short], 5100))
-
-    def test_a_connection_reset_is_a_failure_even_when_nearly_complete(self):
-        reset = ProtocolError("Connection aborted", ConnectionResetError())
-        with self.assertRaises(ProtocolError):
-            self.download(stream_response([b"x" * 5000, reset], 5100))
-
-    def test_a_read_timeout_is_a_failure(self):
-        with self.assertRaises(requests.ConnectionError):
-            self.download(stream_response([b"x", ReadTimeoutError(None, None, "slow")], 100))
-
-    def test_a_stream_that_ends_early_without_an_error_is_a_failure(self):
-        with self.assertRaises(requests.exceptions.ChunkedEncodingError):
-            self.download(stream_response([b"x" * 10], 5000))
+    def test_a_box_that_keeps_stopping_fails_the_download(self):
+        self.fake.break_always = 20_000
+        with self.assertRaises(box_reader.BoxReadError):
+            self.download()
 
     def test_a_recording_in_progress_has_no_known_length(self):
-        result, body, _ = self.download(stream_response([b"abc"], app.STILL_RECORDING_LENGTH))
-        self.assertEqual(body, b"abc")
-
-    def test_missing_content_length(self):
-        response = stream_response([b"abc"], 0)
-        del response.headers["content-length"]
-        self.assertEqual(self.download(response)[1], b"abc")
-
-    def test_download_requests_use_a_timeout(self):
-        _, _, get = self.download(stream_response([b"x"], 1))
-        self.assertEqual(get.call_args.kwargs["timeout"], (5, 60))
+        self.fake.growing.add("7")
+        result, body = self.download()
+        self.assertEqual(body, self.data)
+        self.assertIsNone(result.content_length)
 
     def test_box_errors(self):
-        with patch.object(app.requests, "get", side_effect=requests.ConnectionError()):
-            self.assertEqual(self.get("/download", terminal_id=TID, recording_id="1").status_code, 502)
-        response = stream_response([], 0, ok=False)
-        result, _, _ = self.download(response)
-        self.assertEqual(result.status_code, 502)
-        response.close.assert_called_once()
+        self.fake.status = 500
+        self.assertEqual(self.download()[0].status_code, 502)
+        with patch.object(box_reader.requests, "get", side_effect=requests.ConnectionError()):
+            self.assertEqual(self.download()[0].status_code, 502)
 
     def test_unknown_or_invalid_recordings(self):
         self.assertEqual(self.get("/download", terminal_id=TID, recording_id="99").status_code, 422)
         self.assertEqual(self.get("/download", terminal_id=TID, recording_id="x").status_code, 400)
 
 
+class FakeInput(io.BytesIO):
+    def close(self):
+        self.written = self.getvalue()
+        super().close()
+
+
 class FakeProcess:
     def __init__(self, data=b"", chunk=4):
+        self.stdin = FakeInput()
         self.stdout = io.BytesIO(data)
         self.killed = False
         self.waited = False
@@ -422,43 +407,41 @@ def stream(index, kind, codec="x"):
 
 class StreamCommandTests(unittest.TestCase):
     def test_h264_video_is_copied(self):
-        command = app.ffmpeg_command("http://box/x", H264)
+        command = app.ffmpeg_command(H264)
         self.assertEqual(command[command.index("-c:v") + 1], "copy")
         self.assertNotIn("libx264", command)
 
     def test_other_video_is_re_encoded_and_deinterlaced(self):
         for codec in ("mpeg2video", None):
             with self.subTest(codec=codec):
-                command = app.ffmpeg_command("http://box/x", {**H264, "codec": codec})
+                command = app.ffmpeg_command({**H264, "codec": codec})
                 self.assertEqual(command[command.index("-c:v") + 1], "libx264")
                 self.assertIn("yadif=0:-1:1", command)
 
     def test_exactly_the_chosen_streams_are_mapped(self):
-        command = app.ffmpeg_command("http://box/x", {"codec": "h264", "video": 3, "audio": 5, "services": 2})
+        command = app.ffmpeg_command({"codec": "h264", "video": 3, "audio": 5, "services": 2})
         maps = [command[i + 1] for i, arg in enumerate(command) if arg == "-map"]
         self.assertEqual(maps, ["0:3", "0:5"])
 
     def test_stream_index_zero_is_a_valid_audio_stream(self):
-        command = app.ffmpeg_command("http://box/x", {"codec": "h264", "video": 1, "audio": 0, "services": 1})
+        command = app.ffmpeg_command({"codec": "h264", "video": 1, "audio": 0, "services": 1})
         maps = [command[i + 1] for i, arg in enumerate(command) if arg == "-map"]
         self.assertEqual(maps, ["0:1", "0:0"])
 
     def test_a_service_without_audio_is_still_mapped(self):
-        command = app.ffmpeg_command("http://box/x", {"codec": "h264", "video": 2, "audio": None, "services": 1})
+        command = app.ffmpeg_command({"codec": "h264", "video": 2, "audio": None, "services": 1})
         maps = [command[i + 1] for i, arg in enumerate(command) if arg == "-map"]
         self.assertEqual(maps, ["0:2"])
 
     def test_output_is_browser_playable_fragmented_mp4_on_stdout(self):
-        command = app.ffmpeg_command("http://box/x", H264)
+        command = app.ffmpeg_command(H264)
         self.assertEqual(command[command.index("-c:a") + 1], "aac")
         self.assertIn("frag_keyframe+empty_moov+default_base_moof", command)
         self.assertEqual(command[-3:], ["-f", "mp4", "pipe:1"])
-        self.assertEqual(command[command.index("-i") + 1], "http://box/x")
 
-    def test_a_recording_that_is_still_growing_is_never_seeked(self):
-        command = app.ffmpeg_command("http://box/x", H264)
-        self.assertEqual(command[command.index("-seekable") + 1], "0")
-        self.assertLess(command.index("-seekable"), command.index("-i"), "an input option goes before -i")
+    def test_the_recording_comes_in_on_stdin(self):
+        command = app.ffmpeg_command(H264)
+        self.assertEqual(command[command.index("-i") - 2:command.index("-i") + 2], ["-f", "mpegts", "-i", "pipe:0"])
 
     def test_probe_failures_are_logged_with_the_reason(self):
         result = Mock(stdout=b"", stderr=b"Server returned 404 Not Found\n")
@@ -473,9 +456,9 @@ class StreamCommandTests(unittest.TestCase):
             self.assertIsNone(app.probe_streams("http://box/x"))
         self.assertIn("no video", str(warning.call_args))
 
-    def test_only_http_inputs_are_allowed(self):
-        command = app.ffmpeg_command("http://box/x", H264)
-        self.assertEqual(command[command.index("-protocol_whitelist") + 1], "http,tcp")
+    def test_only_its_input_pipe_is_allowed(self):
+        command = app.ffmpeg_command(H264)
+        self.assertEqual(command[command.index("-protocol_whitelist") + 1], "pipe")
 
     def test_a_single_service_stream_is_read_from_the_stream_list(self):
         info = {"streams": [stream(0, "video", "h264"), stream(1, "audio")]}
@@ -532,7 +515,7 @@ class FfmpegErrorLogTests(unittest.TestCase):
             return FakeProcess(video)
         release = Mock()
         with patch.object(app.subprocess, "Popen", side_effect=popen), patch.object(app.logger, "warning") as warning:
-            list(app.run_ffmpeg(["ffmpeg"], release))
+            list(app.run_ffmpeg(["ffmpeg"], release, iter([])))
         release.assert_called_once()
         return warning
 
@@ -544,6 +527,38 @@ class FfmpegErrorLogTests(unittest.TestCase):
         self.run_it(b"data", b"a harmless warning").assert_not_called()
 
 
+class FeedTests(unittest.TestCase):
+    def test_the_recording_is_copied_into_ffmpeg(self):
+        pipe = FakeInput()
+        app.feed(iter([b"ab", b"cd"]), pipe)
+        self.assertEqual(pipe.written, b"abcd")
+
+    def test_ffmpeg_stopping_ends_the_copy_and_closes_the_recording(self):
+        closed = []
+
+        def recording():
+            try:
+                yield b"x"
+                yield b"y"
+            finally:
+                closed.append(True)
+        pipe = Mock()
+        pipe.write.side_effect = BrokenPipeError()
+        app.feed(recording(), pipe)
+        self.assertEqual(closed, [True])
+        pipe.close.assert_called_once()
+
+    def test_box_failures_are_logged(self):
+        def recording():
+            yield b"x"
+            raise box_reader.BoxReadError("ended early")
+        pipe = FakeInput()
+        with patch.object(app.logger, "warning") as warning:
+            app.feed(recording(), pipe)
+        self.assertIn("ended early", str(warning.call_args))
+        self.assertEqual(pipe.written, b"x")
+
+
 class StreamTests(AppTestCase):
     def setUp(self):
         super().setUp()
@@ -551,10 +566,12 @@ class StreamTests(AppTestCase):
         self.enterContext(patch.object(app, "stream_slots", self.slots))
         self.enterContext(patch.object(app.shutil, "which", return_value="/usr/bin/ffmpeg"))
         self.enterContext(patch.object(app, "probe_streams", return_value=H264))
+        self.opened = self.enterContext(patch.object(app.box_reader, "open_recording",
+                                                     return_value=(100, iter([b"ts-data"]))))
 
-    def stream(self, process):
+    def stream(self, process, **params):
         with patch.object(app.subprocess, "Popen", return_value=process) as popen:
-            result = self.get("/stream", terminal_id=TID, recording_id="1")
+            result = self.get("/stream", terminal_id=TID, recording_id="1", **params)
             body = result.get_data()
         return result, body, popen
 
@@ -564,8 +581,32 @@ class StreamTests(AppTestCase):
         self.assertEqual(body, b"mp4-bytes" * 100)
         self.assertEqual(result.content_type, "video/mp4")
         self.assertEqual(result.headers["Cache-Control"], "no-store")
-        self.assertEqual(popen.call_args.args[0], app.ffmpeg_command(DLNA + "7", H264))
+        self.assertEqual(popen.call_args.args[0], app.ffmpeg_command(H264))
+        self.assertEqual(self.opened.call_args.args, (DLNA + "7", 0))
         self.assertTrue(process.killed and process.waited)
+
+    def test_starting_part_way_through(self):
+        timeline = Mock()
+        timeline.offset_for.return_value = 18800
+        with patch.object(app.box_reader, "timeline", return_value=timeline):
+            self.stream(FakeProcess(b"x"), start="61.5")
+        timeline.offset_for.assert_called_once_with(61.5)
+        self.assertEqual(self.opened.call_args.args, (DLNA + "7", 18800))
+
+    def test_a_recording_that_cannot_be_seeked_plays_from_the_start(self):
+        with patch.object(app.box_reader, "timeline", return_value=None):
+            self.stream(FakeProcess(b"x"), start="30")
+        self.assertEqual(self.opened.call_args.args, (DLNA + "7", 0))
+
+    def test_bad_start_times(self):
+        for start in ("x", "-1", "nan", "inf"):
+            with self.subTest(start=start):
+                self.assertEqual(self.get("/stream", terminal_id=TID, recording_id="1", start=start).status_code, 400)
+
+    def test_the_box_failing_gives_back_the_slot(self):
+        self.opened.side_effect = box_reader.BoxReadError("The box answered 500")
+        self.assertEqual(self.get("/stream", terminal_id=TID, recording_id="1").status_code, 502)
+        self.assertTrue(self.slots.acquire(blocking=False))
 
     def test_the_stream_slot_is_released_afterwards(self):
         self.stream(FakeProcess(b"x"))
@@ -622,26 +663,6 @@ class StreamTests(AppTestCase):
         self.assertEqual(self.get("/stream", terminal_id=TID, recording_id="99").status_code, 422)
 
 
-class FakeBoxServer:
-    """Serves files from a folder over HTTP, standing in for the box's DLNA server"""
-
-    def __init__(self, folder):
-        class QuietHandler(http.server.SimpleHTTPRequestHandler):
-            def log_message(self, *args):
-                pass
-        handler = functools.partial(QuietHandler, directory=folder)
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
-
-    def __enter__(self):
-        self.thread.start()
-        return f"http://127.0.0.1:{self.server.server_address[1]}/"
-
-    def __exit__(self, *args):
-        self.server.shutdown()
-        self.server.server_close()
-
-
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "ffmpeg is not installed")
 class StreamWithRealFfmpegTests(AppTestCase):
     """Plays real MPEG transport streams (like the box's) through the real ffmpeg"""
@@ -663,14 +684,16 @@ class StreamWithRealFfmpegTests(AppTestCase):
     def tearDownClass(cls):
         cls.folder.cleanup()
 
-    def play(self, name):
-        with FakeBoxServer(self.folder.name) as base_url:
+    def play(self, name, growing=False, **params):
+        with FakeBox(self.folder.name) as box:
+            if growing:
+                box.growing.add(name)
             bj = box_json()
-            bj["sysInfo"]["dlnaURL"] = base_url
+            bj["sysInfo"]["dlnaURL"] = box.url("")
             bj["recordings"] = [{"id": 1, "diskId": name, "name": "Test", "size": 5}]
             self.box = FetchTvBox(self.handler, bj)
             self.client.get_box.side_effect = lambda tid: self.box
-            response = self.get("/stream", terminal_id=TID, recording_id="1")
+            response = self.get("/stream", terminal_id=TID, recording_id="1", **params)
             data = response.get_data()
         path = os.path.join(self.folder.name, "out-" + name + ".mp4")
         with open(path, "wb") as out:
@@ -712,6 +735,236 @@ class StreamWithRealFfmpegTests(AppTestCase):
     def test_mpeg2_video_is_re_encoded_to_h264(self):
         data, streams = self.play("mpeg2.ts")
         self.assertEqual(streams, {"video": "h264", "audio": "aac"})
+
+    def test_a_recording_still_being_made_plays(self):
+        data, streams = self.play("h264.ts", growing=True)
+        self.assertEqual(streams, {"video": "h264", "audio": "aac"})
+
+    def duration_and_first_frame(self, path):
+        probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries",
+                                "format=duration", "-of", "json", path], capture_output=True, check=True)
+        return float(json.loads(probe.stdout)["format"]["duration"])
+
+    def test_playing_from_part_way_through(self):
+        self.make_ts("long.ts", ["-f", "lavfi", "-i", "testsrc=duration=20:size=320x240:rate=25",
+                                 "-f", "lavfi", "-i", "sine=duration=20", "-c:v", "libx264", "-g", "25",
+                                 "-c:a", "mp2"])
+        box_reader._timelines.clear()
+        whole = self.duration_and_first_frame(os.path.join(self.folder.name, "long.ts"))
+        data, streams = self.play("long.ts", start="12")
+        self.assertEqual(streams, {"video": "h264", "audio": "aac"})
+        rest = self.duration_and_first_frame(os.path.join(self.folder.name, "out-long.ts.mp4"))
+        self.assertAlmostEqual(rest, whole - 12, delta=2)  # from a keyframe at or a little before 12 s
+
+
+GOOD = "correct horse battery"
+BAD = "wrong horse battery"
+
+
+class LoginTests(unittest.TestCase):
+    def setUp(self):
+        self.http = app.app.test_client()
+        self.client = Mock(is_connected=True, login_error=None)
+        self.client.get_boxes.return_value = {}
+        self.enterContext(patch.object(app, "fetchtv", self.client))
+        self.enterContext(patch.dict(os.environ, {"PIN": "0123", "WEB_PASSWORD": GOOD}))
+        self.enterContext(patch.object(app, "login_guard", app.LoginGuard()))
+
+    def login(self, password, address="192.0.2.20"):
+        return self.http.post("/login", data={"password": password}, environ_base={"REMOTE_ADDR": address})
+
+    def test_pages_and_data_need_a_login(self):
+        self.assertEqual(self.http.get("/index.html").headers["Location"], "login")
+        self.assertEqual(self.http.get("/").headers["Location"], "login")
+        response = self.http.get("/boxes")
+        self.assertEqual((response.status_code, response.json), (401, {"error": "Log in first"}))
+        self.assertEqual(self.http.get("/stream", query_string={"terminal_id": TID, "recording_id": "1"})
+                         .status_code, 401)
+
+    def test_the_login_page_and_what_it_needs_are_open(self):
+        self.assertEqual(self.http.get("/login").status_code, 200)
+        self.assertEqual(self.http.get("/img/fetchtv.png").status_code, 200)
+        self.assertEqual(self.http.get("/js/ext/bootstrap.min.css").status_code, 200)
+        self.assertEqual(self.http.get("/health").status_code, 200)
+
+    def test_logging_in_and_out(self):
+        response = self.login(GOOD)
+        self.assertEqual((response.status_code, response.headers["Location"]), (303, "index.html"))
+        cookie = response.headers["Set-Cookie"]
+        self.assertIn("HttpOnly", cookie)
+        self.assertIn("SameSite=Lax", cookie)
+        self.assertIn("Expires=", cookie, "the login lasts")
+        self.assertEqual(self.http.get("/boxes").status_code, 200)
+        self.assertEqual(self.http.get("/").headers["Location"], "index.html")
+        self.assertEqual(self.http.post("/logout").headers["Location"], "login")
+        self.assertEqual(self.http.get("/boxes").status_code, 401)
+
+    def test_a_wrong_password(self):
+        response = self.login(BAD)
+        self.assertEqual(response.headers["Location"], "login?error=password")
+        self.assertEqual(self.http.get("/boxes").status_code, 401)
+        self.assertEqual(self.login("").headers["Location"], "login?error=password")
+
+    def test_the_fetch_pin_is_not_the_password(self):
+        self.assertEqual(self.login("0123").headers["Location"], "login?error=password")
+
+    def test_without_a_password_configured_nobody_can_log_in(self):
+        with patch.dict(os.environ, {"WEB_PASSWORD": ""}), patch.object(app.logger, "error") as error:
+            self.assertEqual(self.login("").headers["Location"], "login?error=unset")
+            self.assertEqual(self.login("0123").headers["Location"], "login?error=unset")
+        self.assertEqual(error.call_count, 2)
+        self.assertEqual(self.http.get("/boxes").status_code, 401)
+
+    def test_the_password_is_checked_at_startup(self):
+        with patch.object(app.logger, "error") as error, patch.object(app.logger, "warning") as warning:
+            with patch.dict(os.environ, {"WEB_PASSWORD": ""}):
+                app.check_web_password()
+            self.assertEqual((error.call_count, warning.call_count), (1, 0))
+            with patch.dict(os.environ, {"WEB_PASSWORD": "short"}):
+                app.check_web_password()
+            self.assertEqual((error.call_count, warning.call_count), (1, 1))
+            app.check_web_password()
+            self.assertEqual((error.call_count, warning.call_count), (1, 1))
+
+    def test_too_many_wrong_passwords_lock_the_address_out(self):
+        for _ in range(app.LOGIN_FAILURES_PER_ADDRESS):
+            self.login(BAD)
+        self.assertEqual(self.login(GOOD).headers["Location"], "login?error=locked")
+        self.assertEqual(self.login(GOOD, "192.0.2.21").headers["Location"], "index.html")
+
+    def test_too_many_wrong_passwords_from_everywhere_lock_everyone_out(self):
+        for i in range(app.LOGIN_FAILURES_IN_ALL):
+            self.login(BAD, f"192.0.2.{100 + i}")
+        self.assertEqual(self.login(GOOD, "192.0.2.50").headers["Location"], "login?error=locked")
+
+    def test_the_lockout_ends(self):
+        clock = [1000.0]
+        guard = app.LoginGuard(lambda: clock[0])
+        for _ in range(app.LOGIN_FAILURES_PER_ADDRESS):
+            guard.failed("a")
+        self.assertTrue(guard.locked("a"))
+        clock[0] += app.LOGIN_LOCKOUT_SEC
+        self.assertFalse(guard.locked("a"))
+
+    def test_a_good_login_clears_the_count(self):
+        for _ in range(app.LOGIN_FAILURES_PER_ADDRESS - 1):
+            self.login(BAD)
+        self.login(GOOD)
+        self.login(BAD)
+        self.assertEqual(self.login(GOOD).headers["Location"], "index.html")
+
+    def test_cross_site_logins_are_refused(self):
+        response = self.http.post("/login", data={"password": GOOD}, headers={"Sec-Fetch-Site": "cross-site"})
+        self.assertEqual(response.status_code, 403)
+
+
+class ForwardedForTests(unittest.TestCase):
+    PROXY = "198.51.100.5"
+
+    def seen(self, networks, remote, forwarded=None, proto=None):
+        """The address and scheme the app sees for one request"""
+        seen = {}
+
+        def inner(environ, start_response):
+            seen.update(address=environ["REMOTE_ADDR"], scheme=environ["wsgi.url_scheme"])
+            return []
+
+        environ = {"REMOTE_ADDR": remote, "wsgi.url_scheme": "http"}
+        if forwarded is not None:
+            environ["HTTP_X_FORWARDED_FOR"] = forwarded
+        if proto is not None:
+            environ["HTTP_X_FORWARDED_PROTO"] = proto
+        app.ForwardedFor(inner, app.trusted_networks(networks))(environ, None)
+        return seen["address"], seen["scheme"]
+
+    def test_a_trusted_proxy_passes_on_the_client(self):
+        self.assertEqual(self.seen("198.51.100.0/24", self.PROXY, "192.0.2.20", "https"), ("192.0.2.20", "https"))
+
+    def test_the_client_is_the_last_address_that_is_not_a_proxy(self):
+        # a client can put anything in the header; the proxies append the real address after it
+        self.assertEqual(self.seen("198.51.100.0/24", self.PROXY, "203.0.113.9, 192.0.2.20, 198.51.100.7")[0],
+                         "192.0.2.20")
+
+    def test_headers_from_anyone_else_are_ignored(self):
+        self.assertEqual(self.seen("198.51.100.0/24", "192.0.2.30", "192.0.2.20", "https"), ("192.0.2.30", "http"))
+        self.assertEqual(self.seen("", self.PROXY, "192.0.2.20", "https"), (self.PROXY, "http"))
+
+    def test_odd_headers_change_nothing(self):
+        self.assertEqual(self.seen("198.51.100.0/24", self.PROXY), (self.PROXY, "http"))
+        self.assertEqual(self.seen("198.51.100.0/24", self.PROXY, " , ", "gopher"), (self.PROXY, "http"))
+        self.assertEqual(self.seen("198.51.100.0/24", self.PROXY, "198.51.100.8")[0], self.PROXY)
+
+    def test_the_setting(self):
+        self.assertEqual([str(n) for n in app.trusted_networks(" 172.16.0.0/12, 198.51.100.5 ,,")],
+                         ["172.16.0.0/12", "198.51.100.5/32"])
+        with patch.object(app.logger, "error") as error:
+            self.assertEqual([str(n) for n in app.trusted_networks("caddy, 10.0.0.0/8")], ["10.0.0.0/8"])
+        error.assert_called_once()
+
+    def test_lockouts_count_the_client_behind_the_proxy(self):
+        guard = app.LoginGuard()
+        http = app.app.test_client()
+        with patch.object(app, "login_guard", guard), patch.dict(os.environ, {"WEB_PASSWORD": GOOD}), \
+                patch.object(app.app, "wsgi_app", app.ForwardedFor(app.app.wsgi_app, app.trusted_networks(
+                    "198.51.100.0/24"))):
+            for _ in range(app.LOGIN_FAILURES_PER_ADDRESS):
+                http.post("/login", data={"password": BAD}, environ_base={"REMOTE_ADDR": self.PROXY},
+                          headers={"X-Forwarded-For": "192.0.2.20"})
+            other = http.post("/login", data={"password": GOOD}, environ_base={"REMOTE_ADDR": self.PROXY},
+                              headers={"X-Forwarded-For": "192.0.2.21"})
+        self.assertEqual(other.headers["Location"], "index.html")
+        self.assertTrue(guard.locked("192.0.2.20"))
+
+
+class StreamTokenTests(AppTestCase):
+    @staticmethod
+    def logged_out():
+        return app.app.test_client()
+
+    def test_a_signed_link_plays_without_a_login(self):
+        url = app.signed_stream_url(TID, "1")
+        with patch.object(app.shutil, "which", return_value="/usr/bin/ffmpeg"), \
+                patch.object(app, "probe_streams", return_value=None):
+            response = self.logged_out().get("/" + url + "&start=30")
+        # let in: it got as far as reading the recording
+        self.assertEqual(response.json, {"error": "The recording cannot be read from the box yet"})
+
+    def test_bad_or_expired_links_are_refused(self):
+        url = app.signed_stream_url(TID, "1")
+        for changed in (url.replace("recording_id=1", "recording_id=2"), url[:-4] + "0000",
+                        url.replace("expires=", "expires=x"), "stream?terminal_id=a&recording_id=1"):
+            with self.subTest(url=changed):
+                self.assertEqual(self.logged_out().get("/" + changed).status_code, 401)
+        with patch.object(app.time, "time", return_value=time.time() + app.STREAM_TOKEN_SEC + 5):
+            self.assertEqual(self.logged_out().get("/" + url).status_code, 401)
+
+    def test_links_only_play(self):
+        url = app.signed_stream_url(TID, "1")
+        query = url.split("?", 1)[1]
+        self.assertEqual(self.logged_out().get("/download?" + query).status_code, 401)
+
+
+class StreamInfoTests(BoxFolderTestCase):
+    def test_a_finished_recording_can_be_played_from_any_point(self):
+        self.add_recording("7", clocked_stream(30))
+        info = self.get("/stream_info", terminal_id=TID, recording_id="1").json
+        self.assertAlmostEqual(info["duration"], 29.8, delta=0.1)
+        self.assertTrue(info["seekable"])
+        self.assertTrue(info["url"].startswith("stream?terminal_id=" + TID.replace("|", "%7C").replace(":", "%3A")))
+        self.assertIn("&token=", info["url"])
+
+    def test_a_recording_still_being_made_plays_from_the_start(self):
+        self.add_recording("7", clocked_stream(30))
+        self.fake.growing.add("7")
+        info = self.get("/stream_info", terminal_id=TID, recording_id="1").json
+        self.assertEqual((info["duration"], info["seekable"]), (None, False))
+
+    def test_errors(self):
+        self.add_recording("7", clocked_stream(1))
+        self.fake.status = 500
+        self.assertEqual(self.get("/stream_info", terminal_id=TID, recording_id="1").status_code, 502)
+        self.assertEqual(self.get("/stream_info", terminal_id=TID, recording_id="9").status_code, 422)
+        self.assertEqual(self.get("/stream_info", terminal_id=TID).status_code, 400)
 
 
 class FilenameTests(unittest.TestCase):

@@ -1,24 +1,26 @@
 # FetchTV Web UI
 
-Python 3.15 • Waitress • Flask • pyfetchtv 0.6.0
+Python 3.15 • Waitress • Flask • pyfetchtv 0.7.0
 
 ## Description
 Connects to the FetchTV ecosystem allowing:
 - Sending commands to a Fetch Box
 - Recording free-to-air (FTA) programs
 - Listing and deleting recordings
-- Watching recordings and "live" TV in the browser (no VLC needed), with casting; VLC links remain available
+- Watching recordings and "live" TV in the browser (no VLC needed), with seeking and casting; VLC links remain available
+- A password login, separate from the Fetch PIN
 
 ## Running the web client
 
 Run these commands from the repository root. Create a private file named
 `.env` alongside [docker-compose.yaml](docker-compose.yaml). Replace the
 example values with your Fetch activation code and PIN, keeping any leading
-zeroes. Keep this file out of version control.
+zeroes, and choose a password for the web client. Keep this file out of version control.
 
 ```dotenv
 ACTIVATION_CODE=your_activation_code
 PIN=your_pin
+WEB_PASSWORD=a long passphrase of your own
 ```
 
 ### Docker Compose
@@ -30,17 +32,13 @@ docker compose up -d --build
 docker compose ps
 ```
 
-Open [FetchTV Web](http://127.0.0.1:5002/index.html) on the Docker host.
-Compose maps port 5002 on the host to port 5001 in the container and binds
-only to the host’s loopback address. To use a browser on another computer,
-run this SSH tunnel there, replacing `user@docker-host` with your SSH login.
-Keep the tunnel open and use the same link.
+Open `http://<docker-host>:5002/` in a browser. Compose maps port 5002 on the host to port 5001 in
+the container; set `FETCHTVWEB_PORT` in `.env` to use another port. To serve it over HTTPS with a
+name, see [Behind a reverse proxy](#behind-a-reverse-proxy).
 
-```sh
-ssh -N -L 5002:127.0.0.1:5002 user@docker-host
-```
-
-Only allow trusted users to reach the app because its routes control the box.
+Only allow trusted users to reach the app because its routes control the box. It asks for the
+password (`WEB_PASSWORD` in `.env`) before showing anything; see [Logging in](#logging-in). Do not
+forward the port to the internet.
 
 - View logs with `docker compose logs --tail=100 fetchtvweb`.
 - After editing `.env`, run `docker compose up -d --force-recreate fetchtvweb`.
@@ -51,7 +49,7 @@ Only allow trusted users to reach the app because its routes control the box.
 
 ```sh
 docker build -t fetchtvweb .
-docker run --rm --env-file .env -p 127.0.0.1:5002:5001 fetchtvweb
+docker run --rm --env-file .env -p 5002:5001 fetchtvweb
 ```
 
 Open http://localhost:5002/index.html.
@@ -61,10 +59,10 @@ Open http://localhost:5002/index.html.
 In an activated Python 3.15 virtual environment, run `python -m pip install -r requirements.txt`
 and then `python app.py`. Waitress listens on all interfaces on port 5001.
 Restrict network access to trusted users and open http://127.0.0.1:5001/index.html locally.
-Run `python -m unittest` for the offline tests (about 75, no box or account needed; the
-streaming tests use `ffmpeg` if it is installed).
+Run `python -m unittest` for the offline tests (about 110, no box or account needed: `box_fakes.py`
+stands in for the box's DLNA server, quirks included; the streaming tests use `ffmpeg` if it is installed).
 For coverage: `python -m pip install coverage`, then
-`coverage run --branch --include=app.py -m unittest` and `coverage report -m`.
+`coverage run --branch --include=app.py,box_reader.py -m unittest` and `coverage report -m`.
 
 ### JavaScript tests
 
@@ -90,20 +88,83 @@ the binaries.
 - **Which video is played**: a recording lists many services, but only the recorded service's
   streams are present. The player picks the first service that has video, with its own first audio.
   A recording that has only just started may not be readable for a few seconds, the player retries.
-- **No seek bar**: the stream is progressive, so you can't scrub.
+- **Seeking**: a finished recording has a seek bar under the video, with buttons to skip back and
+  forward 30 seconds. The browser cannot seek in a stream that is converted as it plays, so the
+  server starts a new one from the chosen time: it finds that time in the recording from the
+  broadcast's clock (PCR) in a few small reads, to within a second, and reads the box's file
+  exactly from there. Playback restarts in about a second, at the keyframe at or just before that
+  time. A recording that is still being made (including Watch Live) plays from its start.
 - **Cast**: the Cast button uses the browser's Remote Playback (Chromecast in Chrome/Edge,
   AirPlay in Safari; not Firefox). The cast device must reach this page, so open it using the
   server's LAN address, not localhost or an SSH tunnel. Casting to the Fetch box itself is not supported.
 
+## Reading recordings from the box
+
+The box's DLNA server has some quirks (tested on a Fetch Mighty): every answer starts with a
+blank (null) transport stream packet, a recording that is still being made gets one more before
+each block it sends, a request that does not start on a 188-byte packet boundary returns garbled
+data, and the final partial packet is never sent although the size it reports counts it.
+Broadcasts contain no null packets, so `box_reader.py` always asks for a range from a packet
+boundary and drops the null packets, which gives the file's bytes exactly from any point.
+
 ## Downloads
 
-`/download` streams a recording from the box to the browser as an `.mpeg` file.
-The box advertises a length rounded up to a multiple of 1024, so a complete
-recording always ends a few bytes short of it. The app treats that as a normal
-end of file and delivers every byte; any other early end fails the download
-instead of producing a silently truncated file. Actions (record, cancel, delete,
-change channel, download) refuse requests that a browser reports as coming from
-another website.
+`/download` streams a recording from the box to the browser as an `.mpeg` file, exactly as the
+box holds it. A finished recording's size is sent, so the browser shows progress, and if the box
+stops sending part way the download carries on from where it stopped (up to 3 times) before
+failing. Actions (record, cancel, delete, change channel, download) refuse requests that a browser
+reports as coming from another website.
+
+## Logging in
+
+Every page and request needs a login, except the login page and `/health`. The password is
+`WEB_PASSWORD` from `.env`: use a long passphrase (the server warns about one shorter than 12
+characters). It is deliberately not the Fetch PIN: four digits are quick to guess, and the PIN
+also approves things on the box. Without `WEB_PASSWORD` nobody can log in. Five wrong passwords
+from one address, or twenty in all, refuse logins for five minutes. A login lasts 30 days, or until the server restarts unless `SECRET_KEY` is set
+in `.env` to a long random value (for example the output of `python -c "import secrets;
+print(secrets.token_hex(32))"`). Behind an HTTPS reverse proxy, set `SECURE_COOKIES=true`. The Log
+out link is at the right of the tabs. Video links carry a token valid for 12 hours, because a
+cast device fetches the video without the browser's login.
+
+## Behind a reverse proxy
+
+To reach the app through a reverse proxy (Caddy, Traefik, nginx) on the same Docker host, put the
+container on the proxy's Docker network and stop publishing the port, so the proxy is the only way
+in. Create `docker-compose.override.yaml` next to `docker-compose.yaml`; Compose reads it
+automatically, and git ignores it. Replace `caddy` with the name of your proxy's network
+(`docker network ls`):
+
+```yaml
+services:
+  fetchtvweb:
+    ports: !reset []        # reachable only through the proxy
+    networks: [proxy]
+networks:
+  proxy:
+    name: caddy
+    external: true
+```
+
+Point the proxy at the container by name, for example in a Caddyfile:
+
+```
+fetchtv.example.lan {
+  reverse_proxy fetchtvweb:5001
+}
+```
+
+and add to `.env`:
+
+```dotenv
+TRUSTED_PROXIES=172.16.0.0/12
+SECURE_COOKIES=true
+```
+
+`TRUSTED_PROXIES` lists the proxy's addresses or networks (`172.16.0.0/12` covers Docker's usual
+networks). From those addresses only, the app takes the client's address from `X-Forwarded-For`, so
+that login lockouts count each client and not the proxy. `SECURE_COOKIES=true` keeps the login
+cookie to HTTPS. Then run `docker compose up -d`.
 
 ## Authentication and health
 
@@ -115,9 +176,9 @@ successful login. This does not verify that a physical box is reachable.
 
 ## Updating dependencies
 
-pyfetchtv 0.6.0 is installed from GitHub, pinned to an exact commit in the first
+pyfetchtv 0.7.0 is installed from GitHub, pinned to an exact commit in the first
 line of `requirements.txt`. To upgrade, tag a release in the pyfetchtv repository,
-change that line to the new tag or commit (for example `@v0.6.1`), run the tests
+change that line to the new tag or commit (for example `@v0.7.1`), run the tests
 and rebuild the image. The image build needs network access to GitHub; it installs
 `git` temporarily and removes it again. Review the other pins when you rebuild.
 The web client serves Bootstrap 5.3.9, Bootstrap Icons 1.13.2 and Vue 3.5.47

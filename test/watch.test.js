@@ -38,14 +38,68 @@ test('findLiveRecording picks the latest recording in progress on the channel of
     assert.equal(find([recording({ record_start: NOW + 1 })]), null, 'not started yet');
 });
 
-test('watching a recording opens the player on its stream', () => {
-    watch.watchRecording({ id: 3, terminal_id: 't1', name: 'Show', episode_title: 'Pilot' });
+const SIGNED = 'stream?terminal_id=t1&recording_id=3&expires=9&token=ab';
+
+test('watching a recording opens the player on its signed stream, which can be seeked', async () => {
+    const calls = stubFetch(() => ({ url: SIGNED, duration: 600, seekable: true }));
+    const opening = watch.watchRecording({ id: 3, terminal_id: 't1', name: 'Show', episode_title: 'Pilot' });
     assert.equal(state.player.title, 'Show - Pilot');
-    assert.equal(state.player.src, 'stream?terminal_id=t1&recording_id=3');
-    assert.equal(state.player.live, false);
+    assert.equal(state.player.status, 'Opening the recording...');
     assert.equal(modal.shown, 1);
-    watch.watchRecording({ id: 4, terminal_id: 't1', name: 'Movie' });
+    await opening;
+    assert.equal(state.player.src, SIGNED);
+    assert.deepEqual(state.player.seek, { url: SIGNED, duration: 600, offset: 0 });
+    assert.equal(state.player.live, false);
+    assert.equal(state.player.status, '');
+    assert.deepEqual(calls[0], { path: 'stream_info', params: { terminal_id: 't1', recording_id: '3' } });
+});
+
+test('a recording that cannot be seeked, or whose details are unavailable, still plays', async () => {
+    stubFetch(() => ({ url: SIGNED, duration: null, seekable: false }));
+    await watch.watchRecording({ id: 3, terminal_id: 't1', name: 'Movie' });
     assert.equal(state.player.title, 'Movie');
+    assert.equal(state.player.src, SIGNED);
+    assert.equal(state.player.seek, null);
+    stubFetch(() => ({ ok: false, status: 502, json: { error: 'x' } }));
+    await watch.watchRecording({ id: 4, terminal_id: 't1', name: 'Movie' });
+    assert.equal(state.player.src, 'stream?terminal_id=t1&recording_id=4');
+    stubFetch(() => { throw new Error('offline'); });
+    await watch.watchRecording({ id: 4, terminal_id: 't1', name: 'Movie' });
+    assert.equal(state.player.src, 'stream?terminal_id=t1&recording_id=4');
+});
+
+test('a recording closed while it was opening does not start playing', async () => {
+    let answer;
+    stubFetch(() => new Promise((resolve) => { answer = resolve; }));
+    const opening = watch.watchRecording({ id: 3, terminal_id: 't1', name: 'Show' });
+    await new Promise((resolve) => setImmediate(resolve));
+    watch.closePlayer();
+    answer({ url: SIGNED, duration: 600, seekable: true });
+    await opening;
+    assert.equal(state.player.src, '');
+    assert.equal(state.player.seek, null);
+});
+
+test('seeking starts the stream again from the new time', async () => {
+    stubFetch(() => ({ url: SIGNED, duration: 600, seekable: true }));
+    await watch.watchRecording({ id: 3, terminal_id: 't1', name: 'Show' });
+    watch.seekTo(90.04);
+    assert.equal(state.player.src, SIGNED + '&start=90');
+    assert.equal(state.player.seek.offset, 90.04);
+    watch.seekTo(9999);
+    assert.equal(state.player.src, SIGNED + '&start=599');
+    watch.seekTo(-5);
+    assert.equal(state.player.src, SIGNED);
+    assert.equal(state.player.seek.offset, 0);
+    watch.closePlayer();
+    assert.equal(state.player.seek, null);
+    watch.seekTo(30);  // nothing to seek in
+    assert.equal(state.player.src, '');
+});
+
+test('seekUrl', () => {
+    assert.equal(watch.seekUrl('stream?a=1', 0), 'stream?a=1');
+    assert.equal(watch.seekUrl('stream?a=1', 12.345), 'stream?a=1&start=12.3');
 });
 
 test('closing the player drops the source so the server stops ffmpeg', () => {
@@ -56,11 +110,16 @@ test('closing the player drops the source so the server stops ffmpeg', () => {
 });
 
 test('live: an existing recording of the program is used without recording again', async () => {
-    const calls = stubFetch((path) => (path === 'active_recordings' ? [recording()] : assert.fail(path)));
+    const calls = stubFetch((path) => {
+        if (path === 'active_recordings') return [recording()];
+        if (path === 'stream_info') return { url: 'stream?signed=5', duration: null, seekable: false };
+        return assert.fail(path);
+    });
     assert.equal(await watch.watchLive(box(), dependencies(calls)), true);
-    assert.equal(state.player.src, 'stream?terminal_id=t1&recording_id=5');
+    assert.equal(state.player.src, 'stream?signed=5');
     assert.equal(state.player.live, true);
-    assert.deepEqual(calls.map((c) => c.path), ['active_recordings']);
+    assert.equal(state.player.seek, null, 'live TV plays from the start of the recording');
+    assert.deepEqual(calls.map((c) => c.path), ['active_recordings', 'stream_info']);
     assert.equal(calls[0].params.terminal_id, 't1');
 });
 
@@ -260,9 +319,9 @@ test('live: an existing recording is never cancelled', async () => {
 test('opening another video tidies up the previous live recording', async () => {
     state.player.cleanup = { terminal_id: 't1', program_id: 77, recording_id: 5 };
     const calls = stubFetch(() => ({}));
-    watch.watchRecording({ id: 3, terminal_id: 't1', name: 'Show' });
+    await watch.watchRecording({ id: 3, terminal_id: 't1', name: 'Show' });
     await watch.idle();
-    assert.deepEqual(calls.map((c) => c.path), ['cancel_recording', 'delete_recording']);
+    assert.deepEqual(calls.map((c) => c.path).filter((p) => p !== 'stream_info'), ['cancel_recording', 'delete_recording']);
     assert.equal(state.player.cleanup, null);
 });
 

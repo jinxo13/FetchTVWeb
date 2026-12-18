@@ -1,5 +1,6 @@
 *
 !requirements.txt
 !app.py
+!box_reader.py
 !www/
 **/.env*

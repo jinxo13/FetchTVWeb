@@ -7,8 +7,10 @@ services:
     restart: always
     env_file:
       - .env
+    # Port 5002 on every address of the host. Behind a reverse proxy, see "Behind a reverse proxy" in the
+    # Readme: a docker-compose.override.yaml can drop this and join the proxy's network instead.
     ports:
-      - "127.0.0.1:5002:5001"
+      - "${FETCHTVWEB_PORT:-5002}:5001"
 
     logging:
       driver: "json-file"

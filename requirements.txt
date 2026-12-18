@@ -1,5 +1,5 @@
-# pyfetchtv 0.6.0. To upgrade, change this to the new tag or commit (for example @v0.6.1).
-pyfetchtv @ git+https://github.com/jinxo13/pyfetchtv@a948b53cce7628a6d7c1385d7c257bcc28cfa6b6
+# pyfetchtv 0.7.0. To upgrade, change this to the new tag or commit (for example @v0.7.1).
+pyfetchtv @ git+https://github.com/jinxo13/pyfetchtv@3964dbd1949f334ea175b0b54e8a85ce996bed62
 blinker==1.9.0
 certifi==2026.11.20
 charset-normalizer==3.5.3

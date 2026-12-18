@@ -155,10 +155,12 @@ test('a scheduled recording can be cancelled but not downloaded', async () => {
 });
 
 test('watching a recording opens the player on its stream', async () => {
+    stubFetch(() => ({ url: 'stream?signed=1', duration: 60, seekable: true }));
     mountRecording(recordingData(), 'stored');
     buttons('watch').click();
-    assert.equal(state.player.src, `stream?terminal_id=${encodeURIComponent(TID)}&recording_id=1`);
     assert.equal(modal.shown, 1);
+    for (let i = 0; i < 10 && !state.player.src; i++) await tick();
+    assert.equal(state.player.src, 'stream?signed=1');
 });
 
 test('the delete confirmation shows names as text, never as markup', async () => {
@@ -251,6 +253,37 @@ test('a live recording made for the player can be kept, and closing the player r
     document.getElementById('playerModal').dispatchEvent(new window.Event('hidden.bs.modal'));
     await watch.idle();
     assert.deepEqual(calls.map((c) => c.path), ['cancel_recording', 'delete_recording']);
+});
+
+test('the seek bar follows the video and seeks from where it is dropped', async () => {
+    view = mount(playerElement);
+    await tick();
+    assert.equal(view.root.querySelector('input[type=range]'), null, 'no seek bar without a seekable recording');
+    state.player.seek = { url: 'stream?s=1', duration: 3725, offset: 0 };
+    state.player.src = 'stream?s=1';
+    await tick();
+    const bar = view.root.querySelector('input[type=range]');
+    assert.equal(bar.max, '3725');
+    assert.match(view.root.textContent, /0:00 \/ 1:02:05/);
+    Object.defineProperty(video(), 'currentTime', { value: 75, configurable: true });
+    video().dispatchEvent(new window.Event('timeupdate'));
+    await tick();
+    assert.match(view.root.textContent, /1:15 \/ 1:02:05/);
+    bar.value = '600';
+    bar.dispatchEvent(new window.Event('input'));
+    await tick();
+    assert.match(view.root.textContent, /10:00 \//, 'shows where it is being dragged');
+    bar.dispatchEvent(new window.Event('change'));
+    await tick();
+    assert.equal(state.player.src, 'stream?s=1&start=600');
+    assert.equal(video().getAttribute('src'), 'stream?s=1&start=600');
+    video().dispatchEvent(new window.Event('timeupdate'));  // the new stream counts from 0 again
+    await tick();
+    assert.match(view.root.textContent, /11:15 \//);
+    buttons('Back 30 seconds').click();
+    assert.equal(state.player.src, 'stream?s=1&start=645');
+    buttons('Forward 30 seconds').click();
+    assert.equal(state.player.src, 'stream?s=1&start=675');
 });
 
 test('the player shows status and errors', async () => {

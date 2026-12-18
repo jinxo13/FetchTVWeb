@@ -64,7 +64,10 @@ function request(path, params) {
         "headers": {}
     })
     .then(response => {
-        if(!response.ok){
+        if (response.status === 401) {
+            // The login has expired (or the server restarted): log in again
+            window.location.href = 'login';
+        } else if (!response.ok) {
             console.log("Server returned " + response.status + " : " + response.statusText);
         }
         return response;
