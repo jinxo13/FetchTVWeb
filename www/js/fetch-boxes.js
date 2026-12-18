@@ -64,7 +64,8 @@ const { createApp } = Vue;
         let message = msg.message;
         if (msg.group == 'BOX') {
           set_data('boxes');
-          set_data('epg');
+          // the day the guide is showing, not always today
+          set_data('epg', {'for_date': state.epgForDate});
           return;
         }
         let box =  store.getBox(msg.terminal_id)

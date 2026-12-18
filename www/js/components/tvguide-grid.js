@@ -204,11 +204,10 @@ const guideElement = defineComponent({
             this.dayOffset = offset
             this.now = Date.now()
             this.loadingEpg = true
-            const forDate = new Date(this.start)
-            const isoDay = forDate.getFullYear() + '-' + String(forDate.getMonth() + 1).padStart(2, '0') + '-' +
-                String(forDate.getDate()).padStart(2, '0')
+            // The moment the day starts here, with its time zone: the server may be in another one
+            state.epgForDate = offset === 0 ? '' : new Date(this.start).toISOString()
             const request = ++this.requests
-            utils.request('epg', {'for_date': offset === 0 ? '' : isoDay})
+            utils.request('epg', {'for_date': state.epgForDate})
                 .then(response => {
                     if (!response.ok) {
                         throw new Error('The guide did not load: ' + response.status)

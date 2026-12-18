@@ -420,6 +420,21 @@ test('finding a programme in the guide highlights it, hides channels without it,
     assert.match(text(view.root), /Nothing in this day's guide matches “cricket”/);
 });
 
+test('another day of the guide is asked for from its start here, with the time zone', async () => {
+    const calls = stubFetch(() => []);
+    state.epg = [];
+    view = mount(guideModule.guideElement, { channels: {} });
+    view.vm.setEpgDay(2);
+    await wait();
+    const expected = new Date(guideModule.windowStart(2, Date.now())).toISOString();
+    assert.deepEqual(calls.map((c) => c.params.for_date), [expected]);
+    assert.match(expected, /Z$/, 'an exact moment, so a server in another time zone gives the right day');
+    assert.equal(state.epgForDate, expected, 'kept, so refreshes reload this day');
+    view.vm.setEpgDay(0);
+    await wait();
+    assert.equal(state.epgForDate, '');
+});
+
 // ---- labels ----
 
 test('labels for episodes, durations and days', () => {

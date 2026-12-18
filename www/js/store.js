@@ -19,6 +19,8 @@ const state = reactive({
     recordings: [],
     // false until the list of recordings has first arrived from the server
     recordingsLoaded: false,
+    // the day the guide shows ('' for today), as sent to the server
+    epgForDate: '',
     // seek: {url, duration, offset} when the recording can be played from any point (offset is where src starts)
     // open: the player window is showing
     player: { 'open': false, 'title': '', 'src': '', 'status': '', 'error': '', 'live': false, 'cleanup': null, 'keep': false, 'seek': null},
