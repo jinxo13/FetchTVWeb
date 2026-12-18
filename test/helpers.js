@@ -16,6 +16,13 @@ export function setupBrowser() {
         globalThis[name] = window[name];
     }
     Object.defineProperty(globalThis, 'navigator', { value: window.navigator, configurable: true });
+    // In a browser these belong to globalThis (the window)
+    for (const name of ['innerWidth', 'innerHeight', 'localStorage', 'location']) {
+        Object.defineProperty(globalThis, name, { get: () => window[name], configurable: true });
+    }
+    for (const name of ['addEventListener', 'removeEventListener', 'dispatchEvent']) {
+        globalThis[name] = window[name].bind(window);
+    }
     // jsdom does not implement media playback
     window.HTMLMediaElement.prototype.play = function () { this.__played = true; return Promise.resolve(); };
     window.HTMLMediaElement.prototype.load = function () { this.__loaded = true; };

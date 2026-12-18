@@ -9,7 +9,6 @@ export default ()=>({
     findLiveRecording,
     showPlayer,
     closePlayer,
-    setPlayerWindow,
     watchRecording,
     watchLive,
     idle,
@@ -80,19 +79,6 @@ function findLiveRecording(recordings, terminalId, channelId, now) {
 // was closed (or reopened for something else) does not start playing
 let playerSession = 0;
 
-function showModal() {
-    bootstrap.Modal.getOrCreateInstance(document.getElementById("playerModal")).show();
-}
-
-// Opens the player's window. The player component replaces this with its own (a pop-out window where the
-// browser has one), which must start before anything is awaited: a browser opens a window only straight
-// after a click.
-let openPlayerWindow = showModal;
-
-function setPlayerWindow(open) {
-    openPlayerWindow = open || showModal;
-}
-
 function showPlayer(title, src, options = {}) {
     cleanUpRecording()
     playerSession++;
@@ -104,7 +90,7 @@ function showPlayer(title, src, options = {}) {
     state.player.seek = null;
     state.player.status = options.status || '';
     state.player.error = options.error || '';
-    openPlayerWindow();
+    state.player.open = true;
 }
 
 /**
@@ -128,6 +114,7 @@ function closePlayer(request) {
     state.player.seek = null;
     state.player.status = '';
     state.player.error = '';
+    state.player.open = false;
 }
 
 async function watchRecording(recording, deps = {}) {

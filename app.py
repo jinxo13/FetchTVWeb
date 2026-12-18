@@ -115,7 +115,9 @@ login_guard = LoginGuard()
 
 def stream_token(terminal_id: str, recording_id: str, expires: int) -> str:
     message = f'{terminal_id}|{recording_id}|{expires}'.encode()
-    return hmac.new(app.secret_key, message, hashlib.sha256).hexdigest()
+    key = app.secret_key
+    key = key.encode() if isinstance(key, str) else key  # SECRET_KEY from .env is text
+    return hmac.new(key, message, hashlib.sha256).hexdigest()
 
 
 def signed_stream_url(terminal_id: str, recording_id: str) -> str:

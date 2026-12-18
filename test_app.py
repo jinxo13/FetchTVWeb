@@ -8,6 +8,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.parse
 from unittest.mock import MagicMock, Mock, patch
 
 import requests
@@ -921,6 +922,14 @@ class StreamTokenTests(AppTestCase):
     def logged_out():
         return app.app.test_client()
 
+
+    def test_a_secret_key_from_the_environment_signs_links_too(self):
+        # SECRET_KEY in .env is text, the random default is bytes
+        with patch.dict(app.app.config, {"SECRET_KEY": "text from .env"}):
+            url = app.signed_stream_url(TID, "1")
+            args = dict(part.split("=", 1) for part in url.split("?", 1)[1].split("&"))
+            args = {key: urllib.parse.unquote(value) for key, value in args.items()}
+            self.assertTrue(app.valid_stream_token(args))
     def test_a_signed_link_plays_without_a_login(self):
         url = app.signed_stream_url(TID, "1")
         with patch.object(app.shutil, "which", return_value="/usr/bin/ffmpeg"), \
