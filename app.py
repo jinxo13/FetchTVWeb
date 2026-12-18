@@ -1,31 +1,43 @@
+import hashlib
+import hmac
 import json
 import logging
+import math
+import secrets
 import shutil
 import signal
 import subprocess
 import tempfile
 import threading
+import time
 from waitress import serve
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
+from urllib.parse import urlencode
 
 import flask
 import requests
 from dotenv import load_dotenv
-from flask import Flask, request, Response, stream_with_context
+from flask import Flask, request, Response, session, stream_with_context
 from pyfetchtv.api.const.remote_keys import RemoteKey
 from pyfetchtv.api.fetchtv import FetchTV
 from pyfetchtv.api.fetchtv_box_interface import RecordProgramParameters, RecordSeriesParameters
-from urllib3.exceptions import HTTPError as Urllib3Error, IncompleteRead, ProtocolError
+
+import box_reader
+from box_reader import BoxReadError
 
 MAX_FILENAME = 255
+NO_SUCH_BOX = 'No such Box matching the provided terminal_id'
+COULD_NOT_READ = 'Could not read %s: %s'
 BASE_DIR = 'www'
-CHUNK_SIZE = 64 * 1024
-# The box advertises a Content-Length rounded up to a multiple of 1024, so a complete stream
-# ends 1 to 1023 bytes short of it. That is not an error.
-LENGTH_QUIRK_TOLERANCE = 1024
-# The box advertises this length for a recording that is still in progress
-STILL_RECORDING_LENGTH = 4398046510080
+LOGIN_PAGE = 'login.html'
+# Logging in: the Fetch account PIN. Wrong PINs from one address, or from everywhere, lock logins for a while.
+LOGIN_FAILURES_PER_ADDRESS = 5
+LOGIN_FAILURES_IN_ALL = 20
+LOGIN_LOCKOUT_SEC = 300
+SESSION_DAYS = 30
+# Stream links carry a signed token, because a cast device fetches the video without the browser's login
+STREAM_TOKEN_SEC = 12 * 3600
 # Routes that change something on the box (or are expensive). A browser tells us when a request
 # was made by a page on another site, which must never trigger these.
 # Watching in the browser: ffmpeg turns the box's MPEG transport stream into fragmented MP4
@@ -38,12 +50,17 @@ PROBE_TIMEOUT_SEC = 20
 STREAM_CHUNK_SIZE = 64 * 1024
 stream_slots = threading.BoundedSemaphore(MAX_STREAMS)
 ACTION_ENDPOINTS = frozenset({
-    'stream',
+    'stream', 'stream_info', 'login', 'logout',
     'send_remote_key', 'change_channel', 'cancel_recording', 'cancel_series', 'record_series',
     'record_program', 'delete_recording', 'download',
 })
 
 app = Flask(__name__)
+# Logins last until the server restarts, unless SECRET_KEY is set
+app.secret_key = os.getenv('SECRET_KEY') or secrets.token_bytes(32)
+app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax',
+                  SESSION_COOKIE_SECURE=os.getenv('SECURE_COOKIES', '').lower() in ('1', 'true', 'yes'),
+                  PERMANENT_SESSION_LIFETIME=timedelta(days=SESSION_DAYS))
 fetchtv: FetchTV | None = None
 startup_error = "NOT_STARTED"
 
@@ -61,9 +78,119 @@ def reject_cross_site_actions():
         return __error_response('Cross-site requests are not allowed', 403)
 
 
+class LoginGuard:
+    """Counts wrong PINs, per address and in all, and refuses logins for a while after too many"""
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.failures: dict[str, list[float]] = {}
+
+    def _recent(self, key: str) -> list[float]:
+        now = self.clock()
+        times = [t for t in self.failures.get(key, []) if now - t < LOGIN_LOCKOUT_SEC]
+        self.failures[key] = times
+        return times
+
+    def locked(self, address: str) -> bool:
+        with self.lock:
+            return len(self._recent(address)) >= LOGIN_FAILURES_PER_ADDRESS or \
+                len(self._recent('*')) >= LOGIN_FAILURES_IN_ALL
+
+    def failed(self, address: str):
+        with self.lock:
+            for key in (address, '*'):
+                self._recent(key).append(self.clock())
+
+    def succeeded(self, address: str):
+        with self.lock:
+            self.failures.pop(address, None)
+
+
+login_guard = LoginGuard()
+
+
+def stream_token(terminal_id: str, recording_id: str, expires: int) -> str:
+    message = f'{terminal_id}|{recording_id}|{expires}'.encode()
+    return hmac.new(app.secret_key, message, hashlib.sha256).hexdigest()
+
+
+def signed_stream_url(terminal_id: str, recording_id: str) -> str:
+    expires = int(time.time()) + STREAM_TOKEN_SEC
+    return 'stream?' + urlencode({'terminal_id': terminal_id, 'recording_id': recording_id, 'expires': expires,
+                                  'token': stream_token(terminal_id, recording_id, expires)})
+
+
+def valid_stream_token(args) -> bool:
+    try:
+        expires = int(args.get('expires', ''))
+    except ValueError:
+        return False
+    expected = stream_token(args.get('terminal_id', ''), args.get('recording_id', ''), expires)
+    return expires >= time.time() and hmac.compare_digest(expected, args.get('token', ''))
+
+
+def public_request() -> bool:
+    """The login page and what it needs, and the health check, are open to everyone"""
+    if request.endpoint in (None, 'health', 'login', 'login_page', 'static'):
+        return True
+    if request.endpoint == 'serve_static':
+        filename = (request.view_args or {}).get('filename', '')
+        return not filename.endswith('.html')
+    return False
+
+
+@app.before_request
+def require_user():
+    if public_request() or session.get('user'):
+        return None
+    if request.endpoint == 'stream' and valid_stream_token(request.args):
+        return None
+    if request.endpoint in ('serve_static', 'home'):
+        return flask.redirect('login')
+    return __error_response('Log in first', 401)
+
+
+@app.get('/')
+def home():
+    return flask.redirect('index.html')
+
+
+@app.get('/login')
+def login_page():
+    page = flask.send_from_directory(os.path.join(app.root_path, BASE_DIR), LOGIN_PAGE)
+    page.headers['Cache-Control'] = 'no-store'
+    return page
+
+
+@app.post('/login')
+def login():
+    address = request.remote_addr or ''
+    if login_guard.locked(address):
+        logger.warning('Login refused from %s: too many wrong PINs', address)
+        return flask.redirect('login?error=locked', 303)
+    pin = os.getenv('PIN') or ''
+    given = request.form.get('pin', '')
+    if not pin or not hmac.compare_digest(given.encode(), pin.encode()):
+        login_guard.failed(address)
+        logger.warning('Wrong PIN from %s', address)
+        return flask.redirect('login?error=pin', 303)
+    login_guard.succeeded(address)
+    session.clear()
+    session['user'] = True
+    session.permanent = True
+    return flask.redirect('index.html', 303)
+
+
+@app.post('/logout')
+def logout():
+    session.clear()
+    return flask.redirect('login', 303)
+
+
 @app.before_request
 def require_login():
-    if request.endpoint not in (None, "health", "serve_static", "static"):
+    if request.endpoint not in (None, "health", "serve_static", "static", "login", "login_page", "logout", "home"):
         if not fetchtv or not fetchtv.is_connected:
             return health()
 
@@ -116,7 +243,7 @@ def __first_box():
     return boxes[0] if boxes else None
 
 
-@app.route('/messages')
+@app.get('/messages')
 def messages():
     time = __int_arg('time', 0)
     if time is None:
@@ -125,7 +252,7 @@ def messages():
     return __valid_response(result)
 
 
-@app.route("/boxes")
+@app.get("/boxes")
 def boxes():
     result = {}
     for v in fetchtv.get_boxes().values():
@@ -133,7 +260,7 @@ def boxes():
     return __valid_response(result)
 
 
-@app.route("/epg")
+@app.get("/epg")
 def epg():
     for_date = request.args.get('for_date', default='') or datetime.now()
     if isinstance(for_date, str):
@@ -158,13 +285,13 @@ def epg():
     return __valid_response(results)
 
 
-@app.route("/epg_regions")
+@app.get("/epg_regions")
 def epg_regions():
     result = [region.to_dict() for region in fetchtv.epg_regions.values()]
     return __valid_response(result)
 
 
-@app.route("/current_program")
+@app.get("/current_program")
 def current_program():
     box_id = request.args.get('box_id', default='')
     if not box_id:
@@ -179,7 +306,7 @@ def current_program():
     return __valid_response(result.to_dict() if result else {})
 
 
-@app.route("/find_program")
+@app.get("/find_program")
 def find_program():
     program_name = request.args.get('name', default='')
     if not program_name:
@@ -192,13 +319,13 @@ def find_program():
     return __valid_response(matches if matches else {})
 
 
-@app.route('/<path:filename>')
+@app.get('/<path:filename>')
 def serve_static(filename):
     # send_from_directory refuses paths that escape the directory (404) and unknown files (404)
     return flask.send_from_directory(os.path.join(app.root_path, BASE_DIR), filename)
 
 
-@app.route("/send_remote_key")
+@app.get("/send_remote_key")
 def send_remote_key():
     remote_key = request.args.get('remote_key', default='')
     terminal_id = request.args.get('terminal_id', default='')
@@ -206,8 +333,8 @@ def send_remote_key():
         return __error_response('remote_key and terminal_id are mandatory parameters', 400)
     box = fetchtv.get_box(terminal_id)
     if not box:
-        return __error_response('No such Box matching the provided terminal_id', 422)
-    if remote_key not in set(item.name for item in RemoteKey):
+        return __error_response(NO_SUCH_BOX, 422)
+    if remote_key not in {item.name for item in RemoteKey}:
         return __error_response('Remote key is not recognised', 422)
     if remote_key == RemoteKey.Record.name:
         program = box.get_current_program()
@@ -222,7 +349,7 @@ def send_remote_key():
     return __valid_response({'result': 'key sent'})
 
 
-@app.route("/dvb_channels")
+@app.get("/dvb_channels")
 def dvb_channels():
     result = {}
     for box in fetchtv.get_boxes().values():
@@ -235,9 +362,9 @@ def dvb_channels():
     )
     response.headers.add('Access-Control-Allow-Origin', '*')
     return response
-    
 
-@app.route("/change_channel")
+
+@app.get("/change_channel")
 def change_channel():
     terminal_id = request.args.get('terminal_id', default='')
     channel_id = request.args.get('channel_id', default='')
@@ -245,12 +372,12 @@ def change_channel():
         return __error_response('channel_id and terminal_id are mandatory parameters', 400)
     box = fetchtv.get_box(terminal_id)
     if not box:
-        return __error_response('No such Box matching the provided terminal_id', 422)
+        return __error_response(NO_SUCH_BOX, 422)
     box.play_channel(channel_id)
     return __valid_response({'result': 'channel changed'})
 
 
-@app.route("/cancel_recording")
+@app.get("/cancel_recording")
 def cancel_recording():
     terminal_id = request.args.get('terminal_id', default='')
     program_id = request.args.get('program_id', default='')
@@ -258,12 +385,12 @@ def cancel_recording():
         return __error_response('program_id and terminal_id are mandatory parameters', 400)
     box = fetchtv.get_box(terminal_id)
     if not box:
-        return __error_response('No such Box matching the provided terminal_id', 422)
+        return __error_response(NO_SUCH_BOX, 422)
     box.cancel_recording(program_id)
     return __valid_response({'result': 'recording cancelled'})
 
 
-@app.route("/cancel_series")
+@app.get("/cancel_series")
 def cancel_series():
     terminal_id = request.args.get('terminal_id', default='')
     program_id = request.args.get('program_id', default='')
@@ -272,12 +399,12 @@ def cancel_series():
         return __error_response('series_link and terminal_id are mandatory parameters', 400)
     box = fetchtv.get_box(terminal_id)
     if not box:
-        return __error_response('No such Box matching the provided terminal_id', 422)
+        return __error_response(NO_SUCH_BOX, 422)
     box.cancel_series(program_id, series_link)
     return __valid_response({'result': 'series cancelled'})
 
 
-@app.route("/record_series")
+@app.get("/record_series")
 def record_series():
     program_id = request.args.get('program_id', default='')
     series_link = request.args.get('series_link', default='')
@@ -304,7 +431,7 @@ def record_series():
     return __valid_response({'result': 'series linked'})
 
 
-@app.route("/record_program")
+@app.get("/record_program")
 def record_program():
     epg_program_id = request.args.get('epg_program_id', default='')
     program_id = request.args.get('program_id', default='')
@@ -325,7 +452,7 @@ def record_program():
     return __valid_response({'result': 'program recording'})
 
 
-@app.route("/delete_recording")
+@app.get("/delete_recording")
 def delete_recording():
     terminal_id = request.args.get('terminal_id', default='')
     recording_id = request.args.get('recording_id', default='')
@@ -333,7 +460,7 @@ def delete_recording():
         return __error_response('recording_id and terminal_id are mandatory parameters', 400)
     box = fetchtv.get_box(terminal_id)
     if not box:
-        return __error_response('No such Box matching the provided terminal_id', 422)
+        return __error_response(NO_SUCH_BOX, 422)
     if not recording_id.isdigit():
         return __error_response('recording_id must be a number', 400)
     box.delete_recordings([int(recording_id)])
@@ -384,9 +511,9 @@ def probe_streams(url: str) -> dict | None:
     return chosen
 
 
-def ffmpeg_command(url: str, chosen: dict) -> list:
-    # -seekable 0: a recording that is still being made advertises a huge length, so never seek in it
-    command = [FFMPEG, '-v', 'warning', '-nostdin', '-protocol_whitelist', 'http,tcp', '-seekable', '0', '-i', url,
+def ffmpeg_command(chosen: dict) -> list:
+    """Ffmpeg reading the recording's transport stream on its input and writing MP4 to its output"""
+    command = [FFMPEG, '-v', 'warning', '-protocol_whitelist', 'pipe', '-f', 'mpegts', '-i', 'pipe:0',
                '-map', f"0:{chosen['video']}"]
     if chosen.get('audio') is not None:
         command += ['-map', f"0:{chosen['audio']}"]
@@ -415,10 +542,31 @@ def release_once(release):
     return once
 
 
-def run_ffmpeg(command: list, release):
-    """Yield ffmpeg's output. Ffmpeg is stopped when the browser goes away or the stream ends."""
+def feed(source, pipe):
+    """Copy the recording into ffmpeg. Ends when the recording does or ffmpeg stops."""
+    try:
+        for data in source:
+            pipe.write(data)
+    except (BrokenPipeError, ValueError):
+        pass  # ffmpeg was stopped: the browser went away
+    except (BoxReadError, OSError) as err:  # requests' errors are OSErrors
+        logger.warning('Reading the recording from the box failed: %s', err)
+    finally:
+        close = getattr(source, 'close', None)
+        if close:
+            close()
+        try:
+            pipe.close()
+        except OSError:
+            pass
+
+
+def run_ffmpeg(command: list, release, source=()):
+    """Yield ffmpeg's output, feeding it `source` (the recording's bytes) from another thread.
+    Ffmpeg is stopped when the browser goes away or the stream ends."""
     errors = tempfile.TemporaryFile()
-    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=errors)
+    process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors)
+    threading.Thread(target=feed, args=(source, process.stdin), daemon=True).start()
     sent = 0
     try:
         while True:
@@ -441,22 +589,62 @@ def run_ffmpeg(command: list, release):
             release()
 
 
-@app.route("/stream")
-def stream():
-    """Play a recording in a browser. A recording that is still being recorded can be played too,
-    which is how live TV works: record the current program and watch the recording."""
+def __recording_arg():
+    """The recording named by terminal_id and recording_id, or an error response"""
     terminal_id = request.args.get('terminal_id', default='')
     recording_id = request.args.get('recording_id', default='')
     if not recording_id or not terminal_id:
-        return __error_response('recording_id and terminal_id are mandatory parameters', 400)
+        return None, __error_response('recording_id and terminal_id are mandatory parameters', 400)
     box = fetchtv.get_box(terminal_id)
     if not box:
-        return __error_response('No such Box matching the provided terminal_id', 422)
+        return None, __error_response(NO_SUCH_BOX, 422)
     if not recording_id.isdigit():
-        return __error_response('recording_id must be a number', 400)
+        return None, __error_response('recording_id must be a number', 400)
     recording = box.recordings.items.get(int(recording_id))
     if not recording:
-        return __error_response('Recording not found', 422)
+        return None, __error_response('Recording not found', 422)
+    return recording, None
+
+
+@app.get("/stream_info")
+def stream_info():
+    """How long a recording is and whether it can be played from any point, and a link to play it with
+    (which also works for a cast device). A recording that is still being made plays from the start."""
+    recording, error = __recording_arg()
+    if error:
+        return error
+    try:
+        timeline = box_reader.timeline(recording.dlna_url)
+    except (requests.RequestException, BoxReadError) as err:
+        logger.warning(COULD_NOT_READ, recording.dlna_url, err)
+        return __error_response('The recording cannot be read from the box', 502)
+    return __valid_response({
+        'url': signed_stream_url(request.args['terminal_id'], request.args['recording_id']),
+        'duration': round(timeline.duration, 1) if timeline else None,
+        'seekable': timeline is not None,
+    })
+
+
+def __start_arg():
+    """The start= time in seconds (0 if not given), or None if it is not a valid time"""
+    try:
+        start = float(request.args.get('start', '0') or 0)
+    except ValueError:
+        return None
+    return start if math.isfinite(start) and start >= 0 else None
+
+
+@app.get("/stream")
+def stream():
+    """Play a recording in a browser, from the start or from start= seconds into it. A recording that
+    is still being recorded can be played too (from the start), which is how live TV works: record the
+    current program and watch the recording."""
+    recording, error = __recording_arg()
+    if error:
+        return error
+    start = __start_arg()
+    if start is None:
+        return __error_response('start must be a number of seconds', 400)
     if not shutil.which(FFMPEG):
         return __error_response('Watching in the browser needs ffmpeg, which is not installed', 501)
     if not stream_slots.acquire(blocking=False):
@@ -468,8 +656,17 @@ def stream():
             # Typical for a recording that has only just started: the box has no data to show yet
             release()
             return __error_response('The recording cannot be read from the box yet', 502)
-        command = ffmpeg_command(recording.dlna_url, chosen)
-        response = Response(stream_with_context(run_ffmpeg(command, release)), mimetype='video/mp4')
+        offset = 0
+        if start:
+            timeline = box_reader.timeline(recording.dlna_url)
+            offset = timeline.offset_for(start) if timeline else 0
+        _, source = box_reader.open_recording(recording.dlna_url, offset)
+        command = ffmpeg_command(chosen)
+        response = Response(stream_with_context(run_ffmpeg(command, release, source)), mimetype='video/mp4')
+    except (requests.RequestException, BoxReadError) as err:
+        release()
+        logger.warning(COULD_NOT_READ, recording.dlna_url, err)
+        return __error_response('The recording cannot be read from the box', 502)
     except BaseException:
         release()
         raise
@@ -479,55 +676,13 @@ def stream():
     return response
 
 
-def stream_recording(req):
-    """Yield the body of a recording as it arrives from the box.
-
-    iter_content() loses the last read when the stream ends short of its Content-Length, which a
-    complete download always does (see LENGTH_QUIRK_TOLERANCE). read1() hands over everything
-    that arrived, and a shortfall of less than LENGTH_QUIRK_TOLERANCE is a normal end. Any other
-    failure is raised so the browser sees a failed download rather than a truncated "good" one.
-    """
-    expected = int(req.headers.get('content-length') or 0)
-    received = 0
-    try:
-        while True:
-            try:
-                chunk = req.raw.read1(CHUNK_SIZE)
-            except ProtocolError as err:
-                missing = expected - received
-                if any(isinstance(arg, IncompleteRead) for arg in getattr(err, 'args', ())) \
-                        and 0 < missing < LENGTH_QUIRK_TOLERANCE:
-                    return
-                raise
-            except Urllib3Error as err:
-                raise requests.ConnectionError(err) from err
-            if not chunk:
-                break
-            received += len(chunk)
-            yield chunk
-        if expected and expected != STILL_RECORDING_LENGTH and expected - received >= LENGTH_QUIRK_TOLERANCE:
-            raise requests.exceptions.ChunkedEncodingError(
-                f'Recording ended early: received {received} of {expected} bytes')
-    finally:
-        req.close()
-
-
-@app.route("/download")
+@app.get("/download")
 def download():
-    terminal_id = request.args.get('terminal_id', default='')
-    recording_id = request.args.get('recording_id', default='')
-    if not recording_id or not terminal_id:
-        return __error_response('recording_id and terminal_id are mandatory parameters', 400)
-    box = fetchtv.get_box(terminal_id)
-    if not box:
-        return __error_response('No such Box matching the provided terminal_id', 422)
-
-    if not recording_id.isdigit():
-        return __error_response('recording_id must be a number', 400)
-    recording = box.recordings.items.get(int(recording_id))
-    if not recording:
-        return __error_response('Recording not found', 422)
-
+    """The recording's transport stream, exactly as the box holds it (the box's padding removed).
+    A finished recording has a known size, and is resumed if the box stops sending part way."""
+    recording, error = __recording_arg()
+    if error:
+        return error
     url = recording.dlna_url
     filename = str(recording.name)
     if recording.episode:
@@ -539,21 +694,20 @@ def download():
     filename = create_valid_filename(filename) + '.mpeg'
 
     try:
-        req = requests.get(url, stream=True, timeout=(5, 60))
-    except requests.RequestException:
-        return __error_response("Recording unavailable", 502)
-    if not req.ok:
-        req.close()
+        size, body = box_reader.open_recording(url)
+    except (requests.RequestException, BoxReadError) as err:
+        logger.warning(COULD_NOT_READ, url, err)
         return __error_response("Recording unavailable", 502)
 
-    response = Response(stream_with_context(stream_recording(req)),
-                        content_type=req.headers.get("content-type", "application/octet-stream"))
+    response = Response(stream_with_context(body), content_type='video/mpeg')
+    if size is not None:
+        response.content_length = size
     response.headers.set("Content-Disposition", "attachment", filename=filename.encode("ascii", "replace").decode())
-    response.call_on_close(req.close)
+    response.call_on_close(getattr(body, 'close', lambda: None))
     return response
 
 
-@app.route("/active_recordings")
+@app.get("/active_recordings")
 def active_recordings():
     terminal_id = request.args.get('terminal_id', default='')
     result = []
@@ -565,7 +719,7 @@ def active_recordings():
     return __valid_response(result)
 
 
-@app.route("/series_recordings")
+@app.get("/series_recordings")
 def series_recordings():
     terminal_id = request.args.get('terminal_id', default='')
     result = []
@@ -579,7 +733,7 @@ def series_recordings():
     return __valid_response(result)
 
 
-@app.route("/recordings")
+@app.get("/recordings")
 def recordings():
     result = []
     for box in fetchtv.get_boxes().values():

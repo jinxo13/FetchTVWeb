@@ -14,3 +14,4 @@ build
 /.scannerwork/
 /.idea/
 node_modules/
+/lcov.info

@@ -17,7 +17,8 @@ const state = reactive({
     epgRegions: null,
     selectedProgram: null,
     recordings: [],
-    player: { 'title': '', 'src': '', 'status': '', 'error': '', 'live': false, 'cleanup': null, 'keep': false},
+    // seek: {url, duration, offset} when the recording can be played from any point (offset is where src starts)
+    player: { 'title': '', 'src': '', 'status': '', 'error': '', 'live': false, 'cleanup': null, 'keep': false, 'seek': null},
     prompt: { 'title': 'Prompt', 'text': 'Do something....', 'buttons': [], 'action': false}
 })
 

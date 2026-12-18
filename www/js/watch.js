@@ -3,6 +3,9 @@ import myUtils from "./utils.js";
 
 export default ()=>({
     streamUrl,
+    seekUrl,
+    seekTo,
+    streamInfo,
     findLiveRecording,
     showPlayer,
     closePlayer,
@@ -25,6 +28,39 @@ const LIVE_POLL_MSEC = 2000;
 
 function streamUrl(terminalId, recordingId) {
     return 'stream?' + new URLSearchParams({terminal_id: terminalId, recording_id: recordingId});
+}
+
+/** The stream of a recording from `seconds` into it */
+function seekUrl(url, seconds) {
+    return seconds > 0 ? url + '&' + new URLSearchParams({start: Math.round(seconds * 10) / 10}) : url;
+}
+
+/**
+ * How to play a recording: {url, duration, seekable}. The link carries a token so that a cast device,
+ * which fetches the video without this browser's login, can play it too. Null if the server cannot say.
+ */
+async function streamInfo(request, terminalId, recordingId) {
+    try {
+        const response = await request('stream_info', {terminal_id: terminalId, recording_id: recordingId});
+        return response.ok ? await response.json() : null;
+    } catch (err) {
+        console.log('Could not get the details of the recording: ' + err);
+        return null;
+    }
+}
+
+/**
+ * Play from another point. The browser cannot seek in a stream that is being converted as it plays,
+ * so the server starts a new one from that time, and the player counts from `offset`.
+ */
+function seekTo(seconds) {
+    const seek = state.player.seek;
+    if (!seek) {
+        return;
+    }
+    const target = Math.max(0, Math.min(Number(seconds) || 0, seek.duration - 1));
+    seek.offset = target;
+    state.player.src = seekUrl(seek.url, target);
 }
 
 /**
@@ -51,6 +87,7 @@ function showPlayer(title, src, options = {}) {
     state.player.live = !!options.live;
     state.player.cleanup = null;
     state.player.keep = false;
+    state.player.seek = null;
     state.player.status = options.status || '';
     state.player.error = options.error || '';
     bootstrap.Modal.getOrCreateInstance(document.getElementById("playerModal")).show();
@@ -74,13 +111,24 @@ function closePlayer(request) {
     playerSession++;
     // Dropping the source closes the connection, which stops the server's ffmpeg
     state.player.src = '';
+    state.player.seek = null;
     state.player.status = '';
     state.player.error = '';
 }
 
-function watchRecording(recording) {
+async function watchRecording(recording, deps = {}) {
+    const request = deps.request || utils.request;
     const title = recording.name + (recording.episode_title ? ' - ' + recording.episode_title : '');
-    showPlayer(title, streamUrl(recording.terminal_id, recording.id));
+    showPlayer(title, '', {status: 'Opening the recording...'});
+    const session = playerSession;
+    const info = await streamInfo(request, recording.terminal_id, recording.id);
+    if (session !== playerSession) {
+        return;
+    }
+    state.player.status = '';
+    const url = info?.url || streamUrl(recording.terminal_id, recording.id);
+    state.player.seek = info?.seekable && info.duration > 0 ? {url, duration: info.duration, offset: 0} : null;
+    state.player.src = url;
 }
 
 async function errorOf(response) {
@@ -101,7 +149,7 @@ function track(promise) {
 }
 
 function idle() {
-    return Promise.all([...background]);
+    return Promise.all(background);
 }
 
 /**
@@ -256,7 +304,11 @@ async function watchLive(box, deps = {}) {
     } else {
         state.player.status = '';
     }
+    const info = await streamInfo(request, box.terminal_id, recording.id);
+    if (session !== playerSession) {
+        return false;  // closing the player already removed a recording made for it (state.player.cleanup)
+    }
     state.player.live = true;
-    state.player.src = streamUrl(box.terminal_id, recording.id);
+    state.player.src = info?.url || streamUrl(box.terminal_id, recording.id);
     return true;
 }

@@ -31,5 +31,5 @@ test('recording and series lookups', () => {
 });
 
 test('the player starts closed', () => {
-    assert.deepEqual(store.state.player, { title: '', src: '', status: '', error: '', live: false, cleanup: null, keep: false });
+    assert.deepEqual(store.state.player, { title: '', src: '', status: '', error: '', live: false, cleanup: null, keep: false, seek: null });
 });
