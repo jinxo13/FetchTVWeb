@@ -224,17 +224,32 @@ The web client serves Bootstrap 5.3.9, Bootstrap Icons 1.13.2 and Vue 3.5.47
 from `www/js/ext/`.
 
 ## Screenshots
-### FetchTV Box control/info
-![](https://raw.githubusercontent.com/jinxo13/FetchTVWeb/main/screenshots/box.png "FetchTV Box")
 
-### TV Guide
-![](https://raw.githubusercontent.com/jinxo13/FetchTVWeb/main/screenshots/tv_guide.png "TV Guide")
+The screenshots use made-up channels, programmes and recordings.
 
-### Search Guide
-![](https://raw.githubusercontent.com/jinxo13/FetchTVWeb/main/screenshots/search_guide.png "Search Guide")
+### Home: the box and what is coming up
+![Home: the box and what is coming up](screenshots/box.png "Home: the box and what is coming up")
 
-### List Recordings
-![](https://raw.githubusercontent.com/jinxo13/FetchTVWeb/main/screenshots/recordings.png "Recordings")
+### TV guide
+![TV guide](screenshots/tv_guide.png "TV guide")
 
-### Record Program/Series
-![](https://raw.githubusercontent.com/jinxo13/FetchTVWeb/main/screenshots/record.png "Record")
+### TV guide, dark theme
+![TV guide, dark theme](screenshots/tv_guide_dark.png "TV guide, dark theme")
+
+### Recording a programme or series
+![Recording a programme or series](screenshots/record.png "Recording a programme or series")
+
+### Searching the guide
+![Searching the guide](screenshots/search_guide.png "Searching the guide")
+
+### Recordings, grouped by show
+![Recordings, grouped by show](screenshots/recordings.png "Recordings, grouped by show")
+
+### Watching a recording in the player
+![Watching a recording in the player](screenshots/player.png "Watching a recording in the player")
+
+### Scheduled and series recordings
+![Scheduled and series recordings](screenshots/scheduled.png "Scheduled and series recordings")
+
+### Channels: the best id of each, after a channel scan
+![Channels: the best id of each, after a channel scan](screenshots/channels.png "Channels: the best id of each, after a channel scan")
