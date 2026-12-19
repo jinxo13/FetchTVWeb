@@ -389,6 +389,36 @@ test('a search result can be booked with one press, and shows when it is booked'
     assert.deepEqual(toasts(), ['success: Recording booked: News']);
 });
 
+test('a search result\'s series can be recorded with one press, and the button goes once it is', async () => {
+    addBox();
+    const calls = stubFetch(() => ({ result: 'series recording' }));
+    view = mount(programElement, { match: match(7001, Date.now() + HOUR) });
+    const series = () => view.root.querySelector('button[aria-label="record series"]');
+    series().click();
+    await tick();
+    assert.ok(series().querySelector('.spinner-border'));
+    assert.equal(view.root.querySelector('button[aria-label="record"]').disabled, true, 'one booking at a time');
+    await wait();
+    assert.equal(calls[0].path, 'record_series');
+    assert.deepEqual(calls[0].params, { series_link: 'SL', program_id: '7001', epg_program_id: 'E7001', epg_channel_id: '42' });
+    state.seriesRecordings = [{ id: 'SL', terminal_id: TID }];
+    await wait();
+    assert.equal(series(), null);
+    assert.match(text(view.root), /Series/);
+    assert.deepEqual(toasts(), ['success: Series recording set up: News']);
+});
+
+test('a search result has no series button without a series, or once it has finished', () => {
+    addBox();
+    view = mount(programElement, { match: match(7001, Date.now() + HOUR, { series_link: '' }) });
+    assert.equal(view.root.querySelector('button[aria-label="record series"]'), null);
+    assert.ok(view.root.querySelector('button[aria-label="record"]'));
+    view.unmount();
+    view = mount(programElement, { match: match(7002, Date.now() - 3 * HOUR) });
+    assert.equal(view.root.querySelector('button[aria-label="record series"]'), null);
+    assert.equal(view.root.querySelector('button[aria-label="details"]'), null, 'the row itself opens the details');
+});
+
 test('a search result shows the box\'s logo on a dark tile, and the guide\'s own where the box lacks the channel', async () => {
     addBox({ 1: { id: 1, epg_id: 42, name: 'ABC', image_url: 'box-abc.png' } });
     state.epg = [{ channel: { id: 42, image_url: 'guide-abc.png', description: 'ABC', type: 'tv' }, regionIds: [], regions: [], programs: [] },

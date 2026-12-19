@@ -65,11 +65,14 @@ const programElement = defineComponent({
         key() {
             return booking.programKey(this.onBox[0]?.programId ?? this.program.program_id)
         },
+        seriesKey() {
+            return booking.seriesKey(this.program.series_link)
+        },
         busy() {
-            return !!this.ui.busy[this.key]
+            return !!(this.ui.busy[this.key] || this.ui.busy[this.seriesKey])
         },
         pending() {
-            return this.ui.pending[this.key] || ''
+            return this.ui.pending[this.key] || this.ui.pending[this.seriesKey] || ''
         },
         finished() {
             return this.program.end < Date.now()
@@ -82,6 +85,9 @@ const programElement = defineComponent({
         },
         record() {
             booking.recordProgram(this.program, this.onBox[0])
+        },
+        recordSeries() {
+            booking.recordSeries(this.program, this.onBox[0])
         },
         guideChannel(channelId) {
             return (state.epg || []).find((c) => String(c.channel.id) === String(channelId))?.channel || null
@@ -110,10 +116,15 @@ const programElement = defineComponent({
         <button v-if="!booked.kind && !finished" type="button" class="btn btn-sm btn-outline-danger text-nowrap"
                 @click="record()" :disabled="busy || !!pending || onBox.length === 0"
                 :title="onBox.length ? 'Record this programme' : 'None of its channels are on the box'" aria-label="record">
-          <span v-if="busy" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+          <span v-if="ui.busy[key]" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
           <i v-else class="bi bi-record-circle" aria-hidden="true"></i> Record</button>
-        <button type="button" class="btn btn-sm btn-outline-secondary" @click="programClicked($event)"
-                aria-label="details" title="Details, series and cancelling"><i class="bi bi-three-dots" aria-hidden="true"></i></button>
+        <button v-if="booked.kind !== 'S' && !finished && program.series_link" type="button"
+                class="btn btn-sm btn-outline-danger text-nowrap" @click="recordSeries()"
+                :disabled="busy || !!pending || onBox.length === 0"
+                :title="onBox.length ? 'Record every episode of this series' : 'None of its channels are on the box'"
+                aria-label="record series">
+          <span v-if="ui.busy[seriesKey]" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+          <i v-else class="bi bi-collection" aria-hidden="true"></i> Record series</button>
       </div>
     </div>
     `
