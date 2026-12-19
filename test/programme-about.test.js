@@ -32,7 +32,10 @@ test('a show\'s score, genres, years, seasons, network and overview are shown, w
     assert.equal(score.getAttribute('title'), 'TMDB user score, from 900 votes');
     assert.deepEqual([...view.root.querySelectorAll('.badge.rounded-pill')].map((b) => b.textContent), ['Animation', 'Kids']);
     assert.match(text(view.root), /2018– · 3 seasons · 154 episodes · ABC Kids/);
-    assert.match(text(view.root), /A blue heeler puppy\.\s*More on TMDB/);
+    const more = view.root.querySelector('a[aria-label="More on TMDB"]');
+    assert.equal(more.getAttribute('href'), SHOW.link);
+    assert.ok(more.closest('.d-flex'), 'on the badge row, not a line of its own');
+    assert.match(text(view.root), /A blue heeler puppy\.$/);
 });
 
 test('an ended show gives its years, and a movie its year and length', async () => {
@@ -46,7 +49,7 @@ test('an ended show gives its years, and a movie its year and length', async () 
     view = mount(aboutElement, { title: 'Body of Lies' });
     await wait();
     assert.equal(view.root.querySelector('a.badge'), null, 'no score without votes');
-    assert.match(text(view.root), /^2008 · 2 h 8 min\s*More on TMDB$/);
+    assert.match(text(view.root), /^TMDB\s*2008 · 2 h 8 min$/);
 });
 
 test('the overview is left out when it is the guide\'s synopsis, and opens up when clicked', async () => {

@@ -205,10 +205,11 @@ test('a whole show can be deleted: the episodes listed, after asking, and it wai
     state.recordings = library();
     const calls = stubFetch(() => ({ result: 'recordings deleted' }));
     view = mount(recordingsElement);
-    view.root.querySelector('.show-header').click();
     await tick();
-    const deleteAll = () => [...view.root.querySelectorAll('.show-actions button')][0];
-    assert.match(deleteAll().textContent, /Delete all 3/);
+    const deleteAll = () => view.root.querySelector('.show-row .show-delete');
+    assert.equal(deleteAll().title, 'Delete all 3 recordings');
+    assert.equal(deleteAll().getAttribute('aria-label'), 'delete all 3 recordings of Bluey');
+    assert.equal(view.root.querySelector('.show-header').getAttribute('aria-expanded'), 'false', 'without opening the show');
     deleteAll().click();
     await tick();
     assert.equal(state.prompt.title, 'Delete all 3 recordings?');
@@ -231,15 +232,13 @@ test('a whole show can be deleted: the episodes listed, after asking, and it wai
     assert.ok(toasts().includes('success: Deleted 3 recordings of Bluey'));
 });
 
-test('deleting a show while filtering deletes only the episodes shown, and one recording needs no extra button', async () => {
+test('deleting a show while filtering deletes only the episodes shown, and a show of one recording has a Delete button', async () => {
     state.recordings = library();
     const calls = stubFetch(() => ({ result: 'recordings deleted' }));
     view = mount(recordingsElement);
     view.vm.filter = 'duplicates';
     await tick();
-    view.root.querySelector('.show-header').click();
-    await tick();
-    [...view.root.querySelectorAll('.show-actions button')][0].click();
+    view.root.querySelector('.show-row .show-delete').click();
     await tick();
     assert.equal(state.prompt.title, 'Delete all 2 recordings?');
     assert.match(state.prompt.text, /Only those your filter or search shows/);
@@ -249,10 +248,11 @@ test('deleting a show while filtering deletes only the episodes shown, and one r
 
     view.vm.filter = 'movies';
     await tick();
-    view.root.querySelector('.show-header').click();
+    const one = view.root.querySelector('.show-row .show-delete');
+    assert.equal(one.title, 'Delete this recording');
+    one.click();
     await tick();
-    assert.equal(view.root.querySelectorAll('.show-actions').length, 0);
-    assert.equal(view.root.querySelectorAll('.episodes button[aria-label=delete]').length, 1);
+    assert.equal(state.prompt.title, 'Delete this recording?');
 });
 
 test('sorting, filtering and grouping are remembered', async () => {

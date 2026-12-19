@@ -61,6 +61,9 @@ body { min-height: 100vh; }
 .show-header { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; text-align: start; }
 .show-header::after { content: ""; position: absolute; inset: 0; }
 .show-row .programme-about { position: relative; z-index: 1; }
+/* How many recordings a show has and the space they take, on the right of its row */
+.show-stats { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: .35rem; white-space: nowrap; }
+.show-stats .show-delete { position: relative; z-index: 1; }
 .episodes { border-left: 2px solid var(--bs-border-color); margin-left: 1.9rem; }
 .day-heading { position: sticky; top: 3.5rem; z-index: 2; background: var(--bs-body-bg); }
 

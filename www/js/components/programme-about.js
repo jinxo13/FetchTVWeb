@@ -98,11 +98,12 @@ const aboutElement = defineComponent({
         <a v-if="rating" :href="details.link" target="_blank" rel="noopener" class="badge text-bg-warning text-decoration-none"
            :title="'TMDB user score, from ' + details.votes + ' votes'"><i class="bi bi-star-fill me-1" aria-hidden="true"></i>{{ rating }}</a>
         <span v-for="genre in (details.genres || []).slice(0, 4)" class="badge rounded-pill text-bg-secondary">{{ genre }}</span>
+        <a :href="details.link" target="_blank" rel="noopener" class="text-decoration-none text-nowrap" title="More on TMDB"
+           aria-label="More on TMDB">TMDB<i class="bi bi-box-arrow-up-right ms-1" aria-hidden="true"></i></a>
       </div>
       <div v-if="facts" class="text-body-secondary">{{ facts }}</div>
       <p v-if="overview" :class="['mb-0', 'mt-1', 'cursor-pointer', {'line-clamp-3': !expanded}]"
          @click="expanded = !expanded" :title="expanded ? '' : 'Show more'">{{ overview }}</p>
-      <a :href="details.link" target="_blank" rel="noopener" class="d-inline-block mt-1">More on TMDB<i class="bi bi-box-arrow-up-right ms-1" aria-hidden="true"></i></a>
     </div>
     `
 });

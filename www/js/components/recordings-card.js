@@ -165,8 +165,14 @@ const recordingsElement = defineComponent({
         },
         showSummary(show) {
             const count = show.recordings.length
-            return count + (count === 1 ? ' recording' : ' recordings') + ' · ' + utils.getFileSize(show.size * 1024) +
-                ' · latest ' + utils.dayLabel(show.latest)
+            return 'Latest ' + utils.dayLabel(show.latest)
+        },
+        showCount(show) {
+            const count = show.recordings.length
+            return count + (count === 1 ? ' recording' : ' recordings')
+        },
+        showSize(show) {
+            return utils.getFileSize(show.size * 1024)
         },
         deleteKey(show) {
             return 'delete-show:' + show.name
@@ -271,19 +277,21 @@ const recordingsElement = defineComponent({
               </button>
               <programme-about :title="show.name" class="mt-1"/>
             </div>
-            <span class="badge rounded-pill text-bg-secondary">{{ show.recordings.length }}</span>
+            <div class="show-stats">
+              <span class="badge rounded-pill text-bg-primary">{{ showCount(show) }}</span>
+              <span class="small fw-semibold">{{ showSize(show) }}</span>
+              <button type="button" class="btn btn-sm btn-outline-danger show-delete" @click="deleteShow(show)"
+                      :disabled="!!ui.busy[deleteKey(show)] || !!ui.pending[deleteKey(show)]"
+                      :aria-label="show.recordings.length === 1 ? 'delete the recording of ' + show.name : 'delete all ' + showCount(show) + ' of ' + show.name"
+                      :title="show.recordings.length === 1 ? 'Delete this recording' : 'Delete all ' + showCount(show)">
+                <span v-if="ui.busy[deleteKey(show)]" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+                <i v-else class="bi bi-trash" aria-hidden="true"></i>
+              </button>
+              <span v-if="ui.pending[deleteKey(show)]" class="small text-body-secondary" role="status">
+                <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{ ui.pending[deleteKey(show)] }}</span>
+            </div>
           </div>
           <div v-if="isExpanded(show)" :id="show.id" class="list-group-item p-0">
-            <div v-if="show.recordings.length > 1" class="d-flex align-items-center gap-2 px-3 py-2 border-bottom small show-actions">
-              <span v-if="ui.pending[deleteKey(show)]" class="text-body-secondary flex-grow-1" role="status">
-                <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{ ui.pending[deleteKey(show)] }}</span>
-              <span v-else class="flex-grow-1"></span>
-              <button type="button" class="btn btn-sm btn-outline-danger" @click="deleteShow(show)"
-                      :disabled="!!ui.busy[deleteKey(show)] || !!ui.pending[deleteKey(show)]">
-                <span v-if="ui.busy[deleteKey(show)]" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
-                <i v-else class="bi bi-trash me-1" aria-hidden="true"></i>Delete all {{ show.recordings.length }}
-              </button>
-            </div>
             <div class="list-group list-group-flush episodes">
               <recording-item v-for="recording in show.recordings" :key="recording.id" :recording="recording"
                               type="stored" grouped/>
