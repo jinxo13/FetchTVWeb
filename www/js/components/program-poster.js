@@ -20,7 +20,7 @@ const posterElement = defineComponent({
     props: {
         title: String,
         genre: String,
-        // twice the size, for a programme's own view and the guide's search results
+        // twice the size: a programme's own view, the guide's search results and what is on the TV
         large: Boolean
     },
     data() {

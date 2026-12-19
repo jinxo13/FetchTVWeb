@@ -175,9 +175,9 @@ Fetch does not say what is a movie or a documentary, so the type is worked out:
 
 ## Programme pictures
 
-Optionally, what is on the TV (on Home), the recordings (on each show's heading when grouped by show), and the
-scheduled and series recordings show a poster of the show or movie, and the guide's search results and a
-programme's own view (opened to record it) a larger one. The pictures come from
+Optionally, the recordings (on each show's heading when grouped by show), and the scheduled and series recordings
+show a poster of the show or movie, and what is on the TV (on Home), the guide's search results and a programme's
+own view (opened to record it) a larger one. The pictures come from
 [FetchTV-PVR](https://github.com/jinxo13/FetchTV-PVR), which looks titles up on TMDB: set `TMDB_API_KEY` there (see
 its "Show and movie pictures (TMDB)" section). Then set its address in `.env`:
 

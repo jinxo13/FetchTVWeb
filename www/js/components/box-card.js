@@ -252,7 +252,7 @@ const { defineComponent } = Vue;
         <modal-channels v-if="this.box.channels" :boxId="this.box.terminal_id"/>
 
         <div class="d-flex align-items-center gap-3 p-2 mt-3 rounded-3 bg-body-tertiary">
-          <program-poster :title="box.current_program?.title" :genre="box.current_program?.genre"/>
+          <program-poster :title="box.current_program?.title" :genre="box.current_program?.genre" large/>
           <div class="flex-grow-1 min-w-0">
             <div class="small text-body-secondary">Now on the TV</div>
             <div class="fw-semibold text-truncate">{{ currentProgramTitle }}</div>

@@ -93,6 +93,7 @@ test('now on the TV shows the programme\'s poster, with the channel logo below i
         await tick();
         const img = view.root.querySelector('img.program-poster');
         assert.equal(img.getAttribute('src'), 'artwork?kind=poster&title=Bluey');
+        assert.ok(img.classList.contains('program-poster-lg'), 'twice the list size');
         const column = img.nextElementSibling;
         assert.match(column.textContent, /Now on the TV\s*Bluey/);
         assert.equal(column.lastElementChild.getAttribute('src'), 'abc.png');
