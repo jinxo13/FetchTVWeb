@@ -389,6 +389,17 @@ test('a search result can be booked with one press, and shows when it is booked'
     assert.deepEqual(toasts(), ['success: Recording booked: News']);
 });
 
+test('a search result shows the box\'s logo on a dark tile, and the guide\'s own where the box lacks the channel', async () => {
+    addBox({ 1: { id: 1, epg_id: 42, name: 'ABC', image_url: 'box-abc.png' } });
+    state.epg = [{ channel: { id: 42, image_url: 'guide-abc.png', description: 'ABC', type: 'tv' }, regionIds: [], regions: [], programs: [] },
+        { channel: { id: 43, image_url: 'guide-sbs.png', description: 'SBS', type: 'tv' }, regionIds: [], regions: [], programs: [] }];
+    view = mount(programElement, { match: { ...match(7001, Date.now() + HOUR), program_ids: [7001, 7002], epg_channels: ['42', '43'] } });
+    await tick();
+    const logos = [...view.root.querySelectorAll('img.channel-logo')];
+    assert.deepEqual(logos.map((i) => i.getAttribute('src')), ['box-abc.png', 'guide-sbs.png']);
+    assert.deepEqual(logos.map((i) => i.classList.contains('channel-logo-plain')), [false, true]);
+});
+
 test('a result on no channel the box has, or already over, cannot be booked', async () => {
     addBox({ 1: { id: 1, epg_id: 99, name: 'Other' } });
     view = mount(programElement, { match: match(7001, Date.now() + HOUR) });
@@ -446,6 +457,18 @@ test('the guide places programmes by time, marks what is booked and opens a prog
     programs[1].click();
     assert.deepEqual(state.selectedProgram, { program: state.epg[0].programs.find((p) => p.program_id === 2),
         program_ids: [2], epg_channels: ['42'] });
+});
+
+test('the guide shows the box\'s logo on a dark tile, as the Channels page does, and the guide\'s own for the rest', async () => {
+    addBox({ 1: { id: 1, epg_id: 42, name: 'ABC', image_url: 'box-abc.png' } });
+    state.epg = [{ channel: { id: 42, image_url: 'guide-abc.png', description: 'ABC', type: 'tv' }, regionIds: [1], regions: [], programs: [] },
+        { channel: { id: 43, image_url: 'guide-sbs.png', description: 'SBS', type: 'tv' }, regionIds: [1], regions: [], programs: [] }];
+    view = mount(guideModule.guideElement, { channels: {} });
+    await tick();
+    const logos = [...view.root.querySelectorAll('img.channel-logo')];
+    assert.deepEqual(logos.map((i) => i.getAttribute('src')), ['box-abc.png', 'guide-sbs.png']);
+    assert.equal(logos[0].classList.contains('channel-logo-plain'), false, 'a dark tile');
+    assert.equal(logos[1].classList.contains('channel-logo-plain'), true, 'the guide logo keeps its own background');
 });
 
 test('finding a programme in the guide highlights it, hides channels without it, and steps through matches', async (t) => {

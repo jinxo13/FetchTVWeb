@@ -110,6 +110,16 @@ const guideElement = defineComponent({
         findText() {
             return this.programQuery.trim().toLowerCase()
         },
+        /** The box's logos (as on the Channels page), by guide channel id; the guide's own logos are used for the rest */
+        boxLogos() {
+            const result = {}
+            for (const [epgId, channel] of Object.entries(booking.boxChannelsByEpgId())) {
+                if (channel.image_url) {
+                    result[epgId] = channel.image_url
+                }
+            }
+            return result
+        },
         /** The programmes found, in time order (then channel order) */
         found() {
             if (!this.findText) {
@@ -338,7 +348,9 @@ const guideElement = defineComponent({
         </div>
         <div v-for="channel in filteredChannels" :key="channel.channel.id" class="guide-row">
           <div class="channel">
-            <img class="channel-logo channel-logo-md channel-logo-plain" :src="channel.channel.image_url" :alt="channel.channel.description"
+            <img v-if="boxLogos[channel.channel.id]" class="channel-logo channel-logo-md" :src="boxLogos[channel.channel.id]"
+                 :alt="channel.channel.description" :title="channel.channel.description"/>
+            <img v-else class="channel-logo channel-logo-md channel-logo-plain" :src="channel.channel.image_url" :alt="channel.channel.description"
                  :title="channel.channel.description"/>
           </div>
           <div class="guide-programs">
