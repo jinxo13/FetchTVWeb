@@ -8,6 +8,7 @@ Connects to the FetchTV ecosystem allowing:
 - Recording free-to-air (FTA) programs
 - Listing and deleting recordings
 - Watching recordings and "live" TV in the browser (no VLC needed), with seeking and casting; VLC links remain available
+- A TV guide that can pick out movies, series, news or sport, or one genre, and watch anything that is on now
 - A password login, separate from the Fetch PIN
 
 ## Running the web client
@@ -99,6 +100,10 @@ the binaries.
   when the recording does (the box records about a minute past the end of the program), it does not
   carry on into the next program. If the box is already recording as many programs as it can
   (five in testing), the player says so straight away.
+- **Watch live from the guide**: a programme that is on now has a Watch live button in the guide
+  (and in search results). It books that programme on the box's best id for its channel and plays
+  the recording as it grows, the same way, without changing the channel on the TV. A booking or
+  recording of it that was already there is used as it is and left alone.
 - **Which video is played**: a recording lists many services, but only the recorded service's
   streams are present. The player picks the first service that has video, with its own first audio.
   A recording that has only just started may not be readable for a few seconds, the player retries.
@@ -121,11 +126,24 @@ data, and the final partial packet is never sent although the size it reports co
 Broadcasts contain no null packets, so `box_reader.py` always asks for a range from a packet
 boundary and drops the null packets, which gives the file's bytes exactly from any point.
 
+## The guide
+
+Above the guide grid, *Find a programme* picks out programmes by name, and two lists by type and genre.
+The others are dimmed, channels with none are hidden, and the arrows step through those that are left.
+The genres are Fetch's own (News, Drama, Comedy, Kids & Family, Special Interest, Sports and a few more).
+Fetch does not say what is a movie or a documentary, so the type is worked out:
+
+- **News** and **Sport**: by genre.
+- **Series**: anything with a season, an episode number or an episode title.
+- **Movies**: anything else of 75 minutes or more, except News, Special Interest and Music.
+- **Other**: the rest. Documentaries are mostly in the Special Interest genre, with lifestyle and reality shows.
+
 ## Channels
 
 The box lists most channels several times: the same station from other transmitters and regions, and in SD and HD.
 Only some of these ids are received where the box is. The guide, the channel list and booking show one id for each
-channel, and the **Channels** tab shows which one and why. Switch on *Every channel id* (on the Channels tab, in the
+channel, and the **Channels** tab shows which one and why. The channel list on the Home tab (*Change channel*) shows
+only those, each with what is on it now; its Radio button lists the radio stations. Switch on *Every channel id* (on the Channels tab, in the
 guide or in the channel list) to see them all.
 
 Without a scan the choice comes from the box's list: ids for your region first, then HD, then the lowest number. The
@@ -225,19 +243,23 @@ from `www/js/ext/`.
 
 ## Screenshots
 
-The screenshots use made-up channels, programmes and recordings.
+The screenshots use made-up channels, programmes and recordings. They show the dark theme, which follows the
+system's setting (the half-circle button at the top right switches it); the last one shows the light theme.
 
 ### Home: the box and what is coming up
 ![Home: the box and what is coming up](screenshots/box.png "Home: the box and what is coming up")
 
+### Changing channel: what is on each
+![Changing channel: what is on each](screenshots/channel_list.png "Changing channel: what is on each")
+
 ### TV guide
 ![TV guide](screenshots/tv_guide.png "TV guide")
 
-### TV guide, dark theme
-![TV guide, dark theme](screenshots/tv_guide_dark.png "TV guide, dark theme")
+### TV guide: only the movies
+![TV guide: only the movies](screenshots/tv_guide_movies.png "TV guide: only the movies")
 
-### Recording a programme or series
-![Recording a programme or series](screenshots/record.png "Recording a programme or series")
+### A programme on now: watch it live, record it or the series
+![A programme on now: watch it live, record it or the series](screenshots/record.png "A programme on now: watch it live, record it or the series")
 
 ### Searching the guide
 ![Searching the guide](screenshots/search_guide.png "Searching the guide")
@@ -253,3 +275,6 @@ The screenshots use made-up channels, programmes and recordings.
 
 ### Channels: the best id of each, after a channel scan
 ![Channels: the best id of each, after a channel scan](screenshots/channels.png "Channels: the best id of each, after a channel scan")
+
+### TV guide, light theme
+![TV guide, light theme](screenshots/tv_guide_light.png "TV guide, light theme")
