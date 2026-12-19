@@ -45,6 +45,12 @@ body { min-height: 100vh; }
 /* Twice that where there is room (a programme's own view, search results, what is on the TV), except on phones */
 .program-poster-lg { width: 10rem; height: 15rem; }
 @media (max-width: 575.98px) { .program-poster-lg { width: 5rem; height: 7.5rem; } }
+/* A channel to record on, with the picture it gives on its corner (1080i, 576i, HD) */
+.channel-option { position: relative; line-height: 1; }
+.channel-quality { position: absolute; right: -.3rem; bottom: -.3rem; font-size: .6rem; padding: .15em .35em;
+  background: var(--bs-body-bg); color: var(--bs-body-color); border: 1px solid var(--bs-border-color); }
+/* A search result's buttons, one under another */
+.program-actions { flex-direction: column; align-items: stretch; }
 .show-header { display: flex; gap: .75rem; align-items: center; width: 100%; text-align: start; }
 .show-header .bi-chevron-right { transition: transform .15s; }
 .show-header[aria-expanded="true"] .bi-chevron-right { transform: rotate(90deg); }

@@ -93,7 +93,7 @@ const aboutElement = defineComponent({
         }
     },
     template: `
-    <div v-if="details" class="programme-about small mb-3">
+    <div v-if="details" class="programme-about small">
       <div class="d-flex flex-wrap align-items-center gap-1 mb-1">
         <a v-if="rating" :href="details.link" target="_blank" rel="noopener" class="badge text-bg-warning text-decoration-none"
            :title="'TMDB user score, from ' + details.votes + ' votes'"><i class="bi bi-star-fill me-1" aria-hidden="true"></i>{{ rating }}</a>

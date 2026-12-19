@@ -6,6 +6,7 @@ setupBrowser();
 const state = (await import('../www/js/store.js')).default().state;
 const aboutElement = (await import('../www/js/components/programme-about.js')).default().aboutElement;
 const programRecordElement = (await import('../www/js/components/program-record-card.js')).default().programRecordElement;
+const recordingsElement = (await import('../www/js/components/recordings-card.js')).default().recordingsElement;
 
 const wait = (msec = 20) => new Promise((resolve) => setTimeout(resolve, msec));
 const text = (root) => root.textContent.replace(/\s+/g, ' ').trim();
@@ -101,4 +102,22 @@ test('a programme\'s own view shows the details of its show', async () => {
         synopsis: 'Bingo gets lost.', start, end: start + 600000 }, program_ids: [7], epg_channels: ['42'] };
     await wait();
     assert.match(text(view.root), /Bingo gets lost\..*8\.6.*A blue heeler puppy\./);
+});
+
+test('an opened show in the recordings shows what TMDB says about it', async () => {
+    const calls = stubFetch(() => SHOW);
+    state.recordingsLoaded = true;
+    state.recordings = [1, 2].map((id) => ({ id, terminal_id: '100|AA:BB', name: 'Bluey', season: '1', episode: String(id),
+        record_start: 1_700_000_000_000 + id, record_end: 1_700_000_600_000 + id, size: 10 }));
+    try {
+        view = mount(recordingsElement);
+        await tick();
+        assert.equal(calls.filter((c) => c.path === 'artwork_details').length, 0, 'only once a show is opened');
+        view.root.querySelector('.show-header').click();
+        await wait();
+        assert.deepEqual(calls.filter((c) => c.path === 'artwork_details').map((c) => c.params), [{ title: 'Bluey' }]);
+        assert.match(text(view.root), /8\.6.*2018– · 3 seasons.*A blue heeler puppy\./);
+    } finally {
+        state.recordings = [];
+    }
 });
