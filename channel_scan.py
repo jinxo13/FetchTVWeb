@@ -150,7 +150,7 @@ class ChannelScan:
                 results.append(result)
                 self.settings.set_results(self._merged(results), complete=False)
                 self.say(f'[{index}/{len(to_test)}] {result.name} (no. {result.number}): {result.status}'
-                         + (f', {result.video or "?"} {result.megabits} Mb/s, {result.detail}'
+                         + (f', {result.video or "?"} {result.picture or "?"} {result.megabits} Mb/s, {result.detail}'
                             if result.working else ''))
             complete = True
             self.say('Finished.')
@@ -371,6 +371,9 @@ def judge(result: Result, check: StreamCheck, received: int, seconds: float) -> 
     result.megabits = round(received * 8 / seconds / 1e6, 2) if seconds else 0.0
     result.errors = check.errors
     result.video, result.audio = check.video, check.audio
+    if check.picture:
+        result.width, result.height = check.picture.width, check.picture.height
+        result.interlaced = check.picture.interlaced
     if received < MIN_BYTES_PER_SECOND * seconds or not check.packets:
         result.status = NO_DATA
     elif check.scrambled > check.packets // 2:

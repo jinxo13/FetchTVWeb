@@ -152,8 +152,8 @@ Without a scan the choice comes from the box's list: ids for your region first, 
 region is worked out from the channels; pick it on the Channels tab if the guess is wrong.
 
 **Scan channels** checks which ids actually work. For each id it records a programme for 20 seconds, reads the
-recording from the box (does the picture arrive, at what bit rate, with how many stream errors), then cancels and
-deletes that test recording. A box with 80 ids takes about an hour. The scan:
+recording from the box (does the picture arrive, at what bit rate, with how many stream errors, and what picture:
+1080i, 720p, 576i and so on, read from the video itself), then cancels and deletes that test recording. A box with 80 ids takes about an hour. The scan:
 
 - waits whenever the box is recording, or is about to start a scheduled recording, so the tuners are free for those;
 - only ever cancels or deletes the test recordings it made itself. If a programme is already being recorded for you,
@@ -163,7 +163,9 @@ deletes that test recording. A box with 80 ids takes about an hour. The scan:
   app stops mid-test, the next scan removes the leftover recording first.
 
 After a scan, ids that failed are left out (the tab says why: the box refused it, nothing arrived, scrambled, no
-guide), working ones are preferred over untested ones, and of those, clean streams, HD, then newer codecs win.
+guide), working ones are preferred over untested ones, and of those, clean streams, HD (720 lines or more as measured; the
+box's own HD flag only when there is no scan), more lines, then newer codecs win. The Channels tab shows each
+channel's measured picture as a badge; the box's HD flag is not shown, as it is often wrong.
 *Forget the scan* goes back to choosing from the list. Programmes are booked on the chosen id too.
 
 ## Downloads

@@ -39,6 +39,7 @@ EXPLANATIONS = {
 FETCH_REGION_NAMES = ('fetch tv', 'fetchtv')
 NAME_ALIASES = {'nine': '9', 'seven': '7', 'ten': '10'}
 TELEVISION = 'Television'
+HD_LINES = 720
 
 
 @dataclass
@@ -58,10 +59,26 @@ class Result:
     errors: int = 0
     video: Optional[str] = None
     audio: list = field(default_factory=list)
+    # the picture a scan measured: its size, and whether it is interlaced (0 / None until measured)
+    width: int = 0
+    height: int = 0
+    interlaced: Optional[bool] = None
 
     @property
     def working(self) -> bool:
         return self.status == WORKING
+
+    @property
+    def picture(self) -> str:
+        """The measured picture format, such as '1080i' or '576i', or '' if not measured"""
+        if not self.height or self.interlaced is None:
+            return ''
+        return f'{self.height}{"i" if self.interlaced else "p"}'
+
+    @property
+    def high_definition(self) -> bool:
+        """HD as measured (720 lines or more), or as the box lists it when not measured"""
+        return self.height >= HD_LINES if self.height else self.hd
 
     @property
     def modern_codec(self) -> bool:
@@ -175,9 +192,9 @@ def _elsewhere(result: Result, region: Optional[str]) -> bool:
 
 
 def preference(result: Result, region: Optional[str]) -> tuple:
-    # The box's HD flag, not the codec: some SD channels are H.264 too
-    return (_elsewhere(result, region), not result.working, result.errors > 0, not result.hd,
-            not result.modern_codec, number_order(result.number), result.channel_id)
+    # HD as measured (or the box's flag), not the codec: some SD channels are H.264 too
+    return (_elsewhere(result, region), not result.working, result.errors > 0, not result.high_definition,
+            -result.height, not result.modern_codec, number_order(result.number), result.channel_id)
 
 
 @dataclass

@@ -1,11 +1,13 @@
 """Checking a transport stream: whole packets from arbitrary chunks, and the quality of a recording (transport
-and continuity errors, scrambling, and the codecs of its service). Used by the channel scan.
+and continuity errors, scrambling, the codecs of its service, and its picture: size and interlacing, read from
+the video's MPEG-2 sequence header or H.264 sequence parameter set). Used by the channel scan.
 
 Taken from FetchTV-PVR's ts.py, so both judge a channel the same way.
 """
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import dataclass
 
 PACKET_SIZE = 188
 SYNC_BYTE = 0x47
@@ -168,6 +170,167 @@ def parse_pmt(packet: bytes | memoryview) -> list[tuple[int, int]] | None:
     return streams
 
 
+# ---- the picture: size and interlacing ----
+
+# How much of the video stream to look through for its sequence header (sent at least every second or so)
+PICTURE_SEARCH_BYTES = 2 * 1024 * 1024
+MPEG2_SEQUENCE_HEADER = b'\x00\x00\x01\xb3'
+MPEG2_EXTENSION = b'\x00\x00\x01\xb5'
+# H.264 profiles whose sequence parameter set carries chroma format, bit depths and scaling lists
+H264_HIGH_PROFILES = {100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135}
+
+
+@dataclass(frozen=True)
+class Picture:
+    width: int
+    height: int
+    interlaced: bool
+
+    @property
+    def label(self) -> str:
+        """'1080i', '720p', '576i'"""
+        return f'{self.height}{"i" if self.interlaced else "p"}'
+
+
+def mpeg2_picture(data: bytes) -> Picture | None:
+    """From an MPEG-1/2 video stream: its sequence header, and its sequence extension (MPEG-2) for interlacing"""
+    start = data.find(MPEG2_SEQUENCE_HEADER)
+    if start < 0 or start + 7 > len(data):
+        return None
+    size = data[start + 4:start + 7]
+    width, height = (size[0] << 4) | (size[1] >> 4), ((size[1] & 0x0F) << 8) | size[2]
+    if not width or not height:
+        return None
+    extension = data.find(MPEG2_EXTENSION, start + 7)
+    while 0 <= extension and extension + 6 <= len(data):
+        if data[extension + 4] >> 4 == 1:  # the sequence extension
+            return Picture(width, height, not (data[extension + 5] >> 3) & 1)
+        extension = data.find(MPEG2_EXTENSION, extension + 4)
+    if extension < 0 and data.find(b'\x00\x00\x01\x00', start) >= 0:
+        return Picture(width, height, False)  # a picture and no extension: MPEG-1, which is progressive
+    return None
+
+
+class _Bits:
+    """Reads an H.264 RBSP bit by bit, with Exp-Golomb codes"""
+
+    def __init__(self, data: bytes):
+        self.data = data
+        self.position = 0
+
+    def bit(self) -> int:
+        byte = self.position >> 3
+        if byte >= len(self.data):
+            raise ValueError('out of data')
+        value = (self.data[byte] >> (7 - (self.position & 7))) & 1
+        self.position += 1
+        return value
+
+    def bits(self, count: int) -> int:
+        value = 0
+        for _ in range(count):
+            value = (value << 1) | self.bit()
+        return value
+
+    def ue(self) -> int:
+        zeros = 0
+        while not self.bit():
+            zeros += 1
+            if zeros > 31:
+                raise ValueError('bad Exp-Golomb code')
+        return (1 << zeros) - 1 + self.bits(zeros)
+
+    def se(self) -> int:
+        value = self.ue()
+        return (value + 1) // 2 if value & 1 else -(value // 2)
+
+
+def _unescape(nal: bytes) -> bytes:
+    """A NAL unit's payload without its emulation prevention bytes (00 00 03 -> 00 00)"""
+    out, zeros = bytearray(), 0
+    for byte in nal:
+        if zeros >= 2 and byte == 3:
+            zeros = 0
+            continue
+        out.append(byte)
+        zeros = zeros + 1 if byte == 0 else 0
+    return bytes(out)
+
+
+def _skip_scaling_list(bits: _Bits, size: int) -> None:
+    last, following = 8, 8
+    for _ in range(size):
+        if following:
+            following = (last + bits.se() + 256) % 256
+        last = following or last
+
+
+def h264_sps_picture(sps: bytes) -> Picture | None:
+    """The picture of an H.264 sequence parameter set (the NAL unit after its header byte, still escaped)"""
+    bits = _Bits(_unescape(sps))
+    try:
+        profile = bits.bits(8)
+        bits.bits(16)  # constraint flags, level
+        bits.ue()  # seq_parameter_set_id
+        chroma_format = 1
+        if profile in H264_HIGH_PROFILES:
+            chroma_format = bits.ue()
+            if chroma_format == 3:
+                bits.bit()  # separate_colour_plane_flag
+            bits.ue()
+            bits.ue()  # bit depths
+            bits.bit()  # qpprime_y_zero_transform_bypass_flag
+            if bits.bit():  # seq_scaling_matrix_present_flag
+                for index in range(12 if chroma_format == 3 else 8):
+                    if bits.bit():
+                        _skip_scaling_list(bits, 16 if index < 6 else 64)
+        bits.ue()  # log2_max_frame_num_minus4
+        order_type = bits.ue()
+        if order_type == 0:
+            bits.ue()
+        elif order_type == 1:
+            bits.bit()
+            bits.se()
+            bits.se()
+            for _ in range(bits.ue()):
+                bits.se()
+        bits.ue()  # max_num_ref_frames
+        bits.bit()  # gaps_in_frame_num_value_allowed_flag
+        width_mbs, height_units = bits.ue() + 1, bits.ue() + 1
+        frames_only = bits.bit()
+        if not frames_only:
+            bits.bit()  # mb_adaptive_frame_field_flag
+        bits.bit()  # direct_8x8_inference_flag
+        crop = [bits.ue() for _ in range(4)] if bits.bit() else [0, 0, 0, 0]
+    except ValueError:
+        return None
+    crop_x = 2 if chroma_format in (1, 2) else 1
+    crop_y = (2 if chroma_format == 1 else 1) * (2 - frames_only)
+    width = width_mbs * 16 - crop_x * (crop[0] + crop[1])
+    height = (2 - frames_only) * height_units * 16 - crop_y * (crop[2] + crop[3])
+    if width <= 0 or height <= 0:
+        return None
+    return Picture(width, height, not frames_only)
+
+
+def h264_picture(data: bytes) -> Picture | None:
+    """From an H.264 elementary stream: its first sequence parameter set that can be read"""
+    position = data.find(b'\x00\x00\x01')
+    while 0 <= position < len(data) - 4:
+        following = data.find(b'\x00\x00\x01', position + 3)
+        if data[position + 3] & 0x1F == 7:  # a sequence parameter set
+            end = following if following >= 0 else len(data)
+            if following >= 0:
+                picture = h264_sps_picture(data[position + 4:end])
+                if picture:
+                    return picture
+        position = following
+    return None
+
+
+PICTURE_READERS = {0x01: mpeg2_picture, 0x02: mpeg2_picture, 0x1B: h264_picture}
+
+
 class StreamCheck:
     """
     Quality figures for a recording, from its packets: transport errors, continuity errors, scrambling, and
@@ -185,6 +348,9 @@ class StreamCheck:
         self._pmt_pid: int | None = None
         self._last_counter: dict[int, int] = {}
         self._repeated: set[int] = set()
+        self.picture: Picture | None = None
+        self._video: bytearray = bytearray()
+        self._video_pid: int | None = None
 
     def feed(self, packets: bytes) -> None:
         for packet in iter_packets(packets):
@@ -200,6 +366,20 @@ class StreamCheck:
                 self._pat(packet)
             elif pid == self._pmt_pid and not self.streams:
                 self.streams = parse_pmt(packet) or []
+                self._video_pid = next((p for t, p in self.streams if t in PICTURE_READERS), None)
+            elif pid == self._video_pid and self.picture is None and not packet[3] & 0xC0:
+                self._picture(packet)
+
+    def _picture(self, packet: memoryview) -> None:
+        """Collects the video stream until its picture can be read (or enough has been looked through)"""
+        if len(self._video) >= PICTURE_SEARCH_BYTES:
+            return
+        self._video += _payload(packet)
+        if packet[1] & 0x40 and len(self._video) > 1024:  # a new PES packet: try what has arrived
+            stream_type = next(t for t, p in self.streams if p == self._video_pid)
+            self.picture = PICTURE_READERS[stream_type](bytes(self._video))
+            if self.picture:
+                self._video = bytearray()
 
     def _pat(self, packet: memoryview) -> None:
         pat = Pat.parse(packet)

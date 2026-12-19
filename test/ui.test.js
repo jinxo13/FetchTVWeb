@@ -681,6 +681,19 @@ test('the channels page shows the choice, sets the region and runs a scan to the
     assert.match(text(view.root), /The box refused to record it/);
 });
 
+test('the channels page badges the picture a scan measured, not the box\'s HD flag', async () => {
+    const measured = { ...BEST.channels[1], status: 'working', video: 'H.264', megabits: 9.1, hd: false, width: 1920, height: 1080,
+        interlaced: true, alternatives: [{ channel_id: '60', number: '60', hd: true, width: 720, height: 576, interlaced: true }] };
+    const listedHd = { ...BEST.channels[0], hd: true };
+    stubFetch((path) => (path === 'channels' ? { ...BEST, channels: [listedHd, measured] } : { running: false, log: [] }));
+    view = mount(channelsModule.channelsElement);
+    await wait();
+    const badges = [...view.root.querySelectorAll('.list-group-item .badge')];
+    assert.deepEqual(badges.map((b) => b.textContent.trim()), ['1080i'], 'no HD badge from the box\'s list');
+    assert.equal(badges[0].getAttribute('title'), '1920 × 1080, interlaced (measured in the scan)');
+    assert.match(view.root.querySelector('[title^="Also listed as"]').getAttribute('title'), /no\. 60 \(576i\)/);
+});
+
 test('a scan can be stopped, and its results forgotten', async () => {
     let scan = { running: true, index: 1, total: 3, log: [] };
     const calls = stubFetch((path) => path === 'channels' ? { ...BEST, scan: { time: '', counts: {} } }
