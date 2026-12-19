@@ -1,6 +1,6 @@
 # FetchTV Web UI
 
-Python 3.15 • Waitress • Flask • pyfetchtv 0.7.0
+Python 3.15 • Waitress • Flask • pyfetchtv 0.7.2+
 
 ## Description
 Connects to the FetchTV ecosystem allowing:
@@ -270,11 +270,11 @@ successful login. This does not verify that a physical box is reachable.
 
 ## Updating dependencies
 
-pyfetchtv 0.7.0 is installed from GitHub, pinned to an exact commit in the first
-line of `requirements.txt`. To upgrade, tag a release in the pyfetchtv repository,
-change that line to the new tag or commit (for example `@v0.7.1`), run the tests
-and rebuild the image. The image build needs network access to GitHub; it installs
-`git` temporarily and removes it again. Review the other pins when you rebuild.
+pyfetchtv comes from [PyPI](https://pypi.org/project/pyfetchtv/): the first line of
+`requirements.txt` accepts any release from 0.7.2 on. Docker reuses its cached
+install while `requirements.txt` is unchanged, so to take a newer pyfetchtv
+release, rebuild without the cache (`docker compose build --no-cache`), then run
+the tests. Review the other pins when you rebuild.
 The web client serves Bootstrap 5.3.9, Bootstrap Icons 1.13.2 and Vue 3.5.47
 from `www/js/ext/`.
 
