@@ -4,7 +4,7 @@ import { setupBrowser, stubFetch, mount, tick } from './helpers.js';
 
 setupBrowser();
 const { streamLinkElement, LINK_FRESH_MSEC } = (await import('../www/js/components/stream-link.js')).default();
-const LINK = 'https://tv.example.lan/ts?terminal_id=t1&recording_id=5&expires=1&token=abc';
+const LINK = 'http://192.0.2.10:49152/web/5.mpg';
 
 let view;
 afterEach(() => { view?.unmount(); view = null; });
@@ -12,7 +12,7 @@ const link = () => view.root.querySelector('a.stream-link');
 const settle = async () => { await new Promise((resolve) => setTimeout(resolve, 0)); await tick(); };
 
 test('the signed link is fetched when the pointer reaches it, so a right-click can copy it', async () => {
-    const calls = stubFetch(() => ({ url: 'stream?x', player_url: LINK }));
+    const calls = stubFetch(() => ({ url: 'stream?x', box_url: LINK }));
     view = mount(streamLinkElement, { terminalId: 't1', recordingId: 5 });
     assert.equal(link().getAttribute('href'), '#');
     link().dispatchEvent(new window.Event('mouseenter'));
@@ -25,7 +25,7 @@ test('the signed link is fetched when the pointer reaches it, so a right-click c
 });
 
 test('an old link is fetched again', async () => {
-    const calls = stubFetch(() => ({ player_url: LINK }));
+    const calls = stubFetch(() => ({ box_url: LINK }));
     view = mount(streamLinkElement, { terminalId: 't1', recordingId: 5 });
     await view.vm.load();
     view.vm.fetchedAt = Date.now() - LINK_FRESH_MSEC - 1;
@@ -34,7 +34,7 @@ test('an old link is fetched again', async () => {
 });
 
 test('clicking copies the link and never follows it', async () => {
-    stubFetch(() => ({ player_url: LINK }));
+    stubFetch(() => ({ box_url: LINK }));
     const copied = [];
     Object.defineProperty(window.navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => copied.push(t) } });
     view = mount(streamLinkElement, { terminalId: 't1', recordingId: 5 });

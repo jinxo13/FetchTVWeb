@@ -472,7 +472,7 @@ async function play(job, recording, started) {
         state.player.external = true;
         state.player.live = true;
         state.player.playlist = openInOwnPlayer(job.terminalId, recording.id, job.deps);
-        state.player.link = info.player_url || '';
+        state.player.link = info.box_url || '';
         state.player.status = started
             ? 'A recording was started to play this. Close this when you have finished watching: that stops and deletes it.'
             : 'This was already being recorded, so it is left as it is.';

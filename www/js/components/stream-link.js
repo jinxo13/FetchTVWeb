@@ -7,15 +7,15 @@ export default function streamLink() {
     return {streamLinkElement, LINK_FRESH_MSEC};
 }
 
-// The server signs a link for 12 hours; one older than this is fetched again before it is used
+// A link is fetched again after this long (in case the box's address changed)
 const LINK_FRESH_MSEC = 11 * 3600 * 1000;
 const COPIED_MSEC = 2500;
 
 /**
- * A link to a recording that a player of its own (VLC, say) can open without logging in: right-click it and copy
- * the link, or click it to copy. The link is signed by the server, so it is fetched when the pointer reaches the
- * button (before a right-click can show it), or given as `url`. Clicking never follows it: that would make the
- * browser download the whole recording.
+ * The recording's link on the box itself, for a player of its own (VLC, say): right-click it and copy the link, or
+ * click it to copy. It needs no login and does not expire, but works only on the home network. It comes from the
+ * server, so it is fetched when the pointer reaches the button (before a right-click can show it), or given as
+ * `url`. Clicking never follows it: that would make the browser download the whole recording.
  */
 const streamLinkElement = defineComponent({
     props: {
@@ -38,8 +38,8 @@ const streamLinkElement = defineComponent({
             if (this.failed) {
                 return 'The link could not be made: the box may not have this recording yet'
             }
-            return 'Link for your own player (works for 12 hours): right-click and copy it, or click to copy, ' +
-                'then paste it in VLC with Media, Open Network Stream (Ctrl+N)'
+            return 'Link to the recording on the box, for your own player (home network only): right-click and ' +
+                'copy it, or click to copy, then paste it in VLC with Media, Open Network Stream (Ctrl+N)'
         }
     },
     methods: {
@@ -50,9 +50,9 @@ const streamLinkElement = defineComponent({
             try {
                 const response = await request('stream_info', {terminal_id: this.terminalId, recording_id: this.recordingId})
                 const info = response.ok ? await response.json() : null
-                this.failed = !info?.player_url
-                if (info?.player_url) {
-                    this.fetched = info.player_url
+                this.failed = !info?.box_url
+                if (info?.box_url) {
+                    this.fetched = info.box_url
                     this.fetchedAt = Date.now()
                 }
             } catch (err) {

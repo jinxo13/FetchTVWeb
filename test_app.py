@@ -1155,13 +1155,14 @@ class StreamInfoTests(BoxFolderTestCase):
         self.assertTrue(info["url"].startswith("stream?terminal_id=" + TID.replace("|", "%7C").replace(":", "%3A")))
         self.assertIn("&token=", info["url"])
 
-    def test_a_link_for_a_player_of_its_own_plays_without_a_login(self):
+    def test_the_box_link_for_a_player_of_its_own(self):
         self.add_recording("7", clocked_stream(30))
-        link = self.get("/stream_info", terminal_id=TID, recording_id="1").json["player_url"]
-        self.assertTrue(link.startswith("http://localhost/ts?"), link)
-        result = app.app.test_client().get(link.removeprefix("http://localhost"))  # no login
-        self.assertEqual(result.status_code, 200)
-        self.assertEqual(result.content_type, "video/mp2t")
+        self.fake.growing.add("7")
+        link = self.get("/stream_info", terminal_id=TID, recording_id="1").json["box_url"]
+        self.assertEqual(link, self.fake.url("7.mpg"))
+        with requests.get(link, timeout=5, stream=True) as answer:  # it never ends: read its start only
+            self.assertEqual(answer.status_code, 200, "plays while it is still being recorded")
+            self.assertEqual(answer.raw.read(188)[0], 0x47)
 
     def test_a_recording_still_being_made_plays_from_the_start(self):
         self.add_recording("7", clocked_stream(30))
