@@ -259,6 +259,13 @@ class ScanTests(unittest.TestCase):
         self.assertFalse(self.scan.running)
         return {r.channel_id: r for r in self.settings.results}
 
+    def test_a_recording_without_an_id_is_skipped(self):
+        # the box has reported one; the scan failed on it before testing anything
+        self.fetch.recordings.items[None] = SimpleNamespace(id=None, program_id="1", pending_delete=False)
+        self.fetch.recordings.future[None] = SimpleNamespace(id=None, program_id="1", pending_delete=False)
+        programme = SimpleNamespace(program_id="1")
+        self.assertIsNone(channel_scan.ChannelScan._existing(self.fetch, programme))
+
     def test_an_empty_entry_in_the_active_list_is_skipped(self):
         # the box has listed one (just after a restart); the scan failed on it
         self.assertEqual(channel_scan.active_ids(SimpleNamespace(active=[None, "12", 7, "x"])), {12, 7})
@@ -354,6 +361,13 @@ class ScanTests(unittest.TestCase):
                                   complete=True)
         results = self.run_scan(only={'b'})
         self.assertEqual({k: r.status for k, r in results.items()}, {'z': WORKING, 'b': WORKING})
+
+    def test_a_scan_runs_while_the_box_lists_a_recording_without_an_id(self):
+        # it failed at once, on the first channel, with int(None)
+        self.fetch.recordings.items[None] = SimpleNamespace(id=None, program_id='x', pending_delete=False, size=0)
+        self.fetch.recordings.active.append(None)
+        results = self.run_scan(only={'b'})
+        self.assertEqual(results['b'].status, WORKING)
 
     def test_a_programme_about_to_end_is_not_used(self):
         ending = programme('old', start_offset_ms=-3_590_000)

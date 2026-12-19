@@ -253,6 +253,8 @@ class ChannelScan:
         program_id = str(programme.program_id)
         active = active_ids(box.recordings)
         for recording in list(box.recordings.future.values()) + list(box.recordings.items.values()):
+            if recording.id is None:
+                continue  # the box has reported a recording without an id: it cannot be this one
             current = recording.id in box.recordings.future or int(recording.id) in active
             if str(recording.program_id) == program_id and not recording.pending_delete and current:
                 return recording.id
@@ -278,9 +280,9 @@ class ChannelScan:
         if reply is not None and reply.command == MessageTypeIn.RECORD_PROGRAM_FAILURE:
             result.status, result.detail = REFUSED, f'The box refused to record {programme.title}'
             return None
-        if reply is not None:
-            recording_id = int(reply.message['id'])
-        else:
+        recording_id = reply.message.get('id') if reply is not None else None
+        if recording_id is None:
+            # no confirmation, or one without an id: look for it in the box's list
             box.refresh_future_recordings(BOOK_TIMEOUT_SEC)
             recording_id = next((r.id for r in box.recordings.future.values() if str(r.program_id) == program_id),
                                 None)
