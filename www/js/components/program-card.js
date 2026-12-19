@@ -89,12 +89,12 @@ const programElement = defineComponent({
     },
     template: `
     <div class="list-group-item list-group-item-action item-row py-2 cursor-pointer" @click="programClicked($event)">
-      <div class="d-flex flex-column gap-1 flex-none">
-        <img v-for="channel in logos.slice(0, 2)" :class="['channel-logo', 'channel-logo-md', {'channel-logo-plain': channel.plain}]" :src="channel.image_url"
-             :alt="channel.description || ''" :title="channel.description || ''">
-      </div>
       <program-poster :title="program.title" :genre="program.genre"/>
       <div class="flex-grow-1 min-w-0">
+        <div v-if="logos.length" class="d-flex gap-1 mb-1">
+          <img v-for="channel in logos.slice(0, 2)" :class="['channel-logo', 'channel-logo-md', {'channel-logo-plain': channel.plain}]" :src="channel.image_url"
+               :alt="channel.description || ''" :title="channel.description || ''">
+        </div>
         <div class="d-flex align-items-center gap-2 min-w-0">
           <span class="fw-semibold text-truncate">{{ program.title }}</span>
           <span v-if="booked.kind === 'S'" class="badge text-bg-danger flex-none"><i class="bi bi-collection me-1" aria-hidden="true"></i>Series</span>

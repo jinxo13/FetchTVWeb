@@ -145,10 +145,10 @@ const recordingElement = defineComponent({
     },
     template: `
     <div :class="['list-group-item', 'item-row', 'py-2', {'is-pending': pending}]">
-      <img v-if="!grouped && channel" class="channel-logo channel-logo-md mt-1" :src="channel.image_url"
-           :alt="channel.description || ''" :title="channel.description || ''">
       <program-poster v-if="!grouped" :title="recording.name"/>
       <div class="flex-grow-1 min-w-0">
+        <img v-if="!grouped && channel" class="channel-logo channel-logo-md d-block mb-1" :src="channel.image_url"
+             :alt="channel.description || ''" :title="channel.description || ''">
         <div class="d-flex align-items-center gap-2 min-w-0">
           <span v-if="type === 'record' && recordingNow" class="badge text-bg-danger d-inline-flex align-items-center gap-1 flex-none">
             <span class="rec-dot bg-white"></span>Recording</span>

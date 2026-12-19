@@ -61,10 +61,10 @@ const seriesItemElement = defineComponent({
     },
     template: `
     <div :class="['list-group-item', 'item-row', 'align-items-center', 'py-2', {'is-pending': pending}]">
-      <img v-if="channel" class="channel-logo channel-logo-md" :src="channel.image_url" :alt="channel.description || ''"
-           :title="channel.description || ''">
       <program-poster :title="series.name"/>
       <div class="flex-grow-1 min-w-0">
+        <img v-if="channel" class="channel-logo channel-logo-md d-block mb-1" :src="channel.image_url"
+             :alt="channel.description || ''" :title="channel.description || ''">
         <div class="fw-semibold text-truncate">{{ series.name }}</div>
         <div class="small text-body-secondary">{{ lastRecorded }}</div>
         <div v-if="pending" class="small text-body-secondary" role="status">

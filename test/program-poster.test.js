@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { setupBrowser, mount, tick } from './helpers.js';
 
 setupBrowser();
-const state = (await import('../www/js/store.js')).default().state;
+const store = (await import('../www/js/store.js')).default();
+const state = store.state;
 const posterElement = (await import('../www/js/components/program-poster.js')).default().posterElement;
 const programElement = (await import('../www/js/components/program-card.js')).default().programElement;
 const recordingElement = (await import('../www/js/components/recording-card.js')).default().recordingElement;
@@ -110,4 +111,20 @@ test('each series recording shows its show\'s poster', () => {
     view = mount(seriesElement, { series: [{ id: 'SL1', name: 'Bluey', terminal_id: TID, channel_id: '10' },
         { id: 'SL2', name: 'Vera', terminal_id: TID, channel_id: '10' }] });
     assert.deepEqual([...view.root.querySelectorAll('img.program-poster')].map(titleOf), ['Bluey', 'Vera']);
+});
+
+test('the channel logo sits right of the poster, above the title', () => {
+    store.setBox(TID, { terminal_id: TID });
+    state.boxes[TID].channels = { 10: { id: '10', image_url: 'abc.png', description: 'ABC' } };
+    const check = (root, title) => {
+        const column = poster(root).nextElementSibling;
+        assert.equal(column.querySelector('img.channel-logo').getAttribute('src'), 'abc.png');
+        const logo = column.querySelector('img.channel-logo');
+        assert.ok(logo.compareDocumentPosition(column.querySelector(title)) & Node.DOCUMENT_POSITION_FOLLOWING);
+    };
+    view = mount(recordingElement, { recording: recording(), type: 'stored' });
+    check(view.root, '.fw-semibold');
+    view.unmount();
+    view = mount(seriesElement, { series: [{ id: 'SL1', name: 'Bluey', terminal_id: TID, channel_id: '10' }] });
+    check(view.root, '.fw-semibold');
 });
