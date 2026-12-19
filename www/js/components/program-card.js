@@ -25,9 +25,9 @@ const NO_DETAILS = ['news', 'sport']
 
 /**
  * A programme from the guide: when and where it is on, the channel it records on (the best picture first, any other
- * can be chosen), whether it is booked, and buttons to watch it live, book or cancel it or its series. What TMDB says
- * about it opens below it. A search result shows one per match; the programme dialog (`dialog`) shows one, with its
- * title in the dialog's header, the details open and the whole synopsis, and is told when watching starts.
+ * can be chosen), whether it is booked, what TMDB says about it, and below those, buttons to watch it live, book or
+ * cancel it or its series. A search result shows one per match; the programme dialog (`dialog`) shows one, with its
+ * title in the dialog's header and the whole synopsis, and is told when watching starts.
  */
 const programElement = defineComponent({
     components: {'program-poster': myProgramPoster().posterElement, 'programme-about': myProgrammeAbout().aboutElement},
@@ -40,8 +40,8 @@ const programElement = defineComponent({
         return {'state': state, ui: actions.ui}
     },
     data() {
-        // choice: the index in onBox the user picked (null: the best); about: the TMDB details are open
-        return {choice: null, about: this.dialog}
+        // choice: the index in onBox the user picked (null: the best)
+        return {choice: null}
     },
     computed: {
         program() { return this.match['program'] },
@@ -178,37 +178,35 @@ const programElement = defineComponent({
           <img v-for="channel in logos.slice(0, 2)" class="channel-logo channel-logo-md channel-logo-plain" :src="channel.image_url"
                :alt="channel.description" :title="channel.description">
         </div>
-        <button v-if="hasDetails && !dialog" type="button" class="btn btn-link btn-sm p-0 mt-1 text-decoration-none" @click="about = !about"
-                :aria-expanded="about"><i :class="['bi', about ? 'bi-chevron-down' : 'bi-chevron-right', 'me-1']" aria-hidden="true"></i>About</button>
-        <programme-about v-if="about" class="mt-1" :title="program.title" :genre="program.genre" :synopsis="program.synopsis"/>
+        <programme-about v-if="hasDetails" class="mt-2" :title="program.title" :genre="program.genre" :synopsis="program.synopsis"/>
         <div v-if="pending" class="small text-body-secondary mt-1" role="status">
           <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{ pending }}</div>
-      </div>
-      <div v-if="finished && dialog" class="small text-body-secondary">This programme has finished.</div>
-      <div v-else-if="!finished" class="item-actions program-actions">
-        <button v-if="onNow && chosen" type="button" class="btn btn-sm btn-primary text-nowrap" @click="watchLive()"
-                title="Record this programme on the box and watch it here, without changing the TV's channel" aria-label="watch live">
-          <i class="bi bi-broadcast" aria-hidden="true"></i> Watch live</button>
-        <button v-if="!booked.kind" type="button" class="btn btn-sm btn-outline-danger text-nowrap"
-                @click="record()" :disabled="busy || !!pending || !chosen"
-                :title="chosen ? 'Record this programme' : 'None of its channels are on the box'" aria-label="record">
-          <span v-if="ui.busy[key]" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
-          <i v-else class="bi bi-record-circle" aria-hidden="true"></i> Record</button>
-        <button v-if="booked.kind === 'P'" type="button" class="btn btn-sm btn-outline-danger text-nowrap"
-                @click="cancelRecording()" :disabled="busy || !!pending" aria-label="cancel recording">
-          <span v-if="ui.busy[key]" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
-          <i v-else class="bi bi-x-lg" aria-hidden="true"></i> Cancel recording</button>
-        <button v-if="booked.kind !== 'S' && program.series_link" type="button"
-                class="btn btn-sm btn-outline-danger text-nowrap" @click="recordSeries()"
-                :disabled="busy || !!pending || !chosen"
-                :title="chosen ? 'Record every episode of this series' : 'None of its channels are on the box'"
-                aria-label="record series">
-          <span v-if="ui.busy[seriesKey]" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
-          <i v-else class="bi bi-collection" aria-hidden="true"></i> Record series</button>
-        <button v-if="booked.kind === 'S'" type="button" class="btn btn-sm btn-outline-danger text-nowrap"
-                @click="cancelSeries()" :disabled="busy || !!pending" aria-label="cancel series">
-          <span v-if="ui.busy[seriesKey]" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
-          <i v-else class="bi bi-x-lg" aria-hidden="true"></i> Cancel series</button>
+        <div v-if="finished && dialog" class="small text-body-secondary mt-2">This programme has finished.</div>
+        <div v-else-if="!finished" class="item-actions program-actions">
+          <button v-if="onNow && chosen" type="button" class="btn btn-sm btn-primary text-nowrap" @click="watchLive()"
+                  title="Record this programme on the box and watch it here, without changing the TV's channel" aria-label="watch live">
+            <i class="bi bi-broadcast" aria-hidden="true"></i> Watch live</button>
+          <button v-if="!booked.kind" type="button" class="btn btn-sm btn-outline-danger text-nowrap"
+                  @click="record()" :disabled="busy || !!pending || !chosen"
+                  :title="chosen ? 'Record this programme' : 'None of its channels are on the box'" aria-label="record">
+            <span v-if="ui.busy[key]" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+            <i v-else class="bi bi-record-circle" aria-hidden="true"></i> Record</button>
+          <button v-if="booked.kind === 'P'" type="button" class="btn btn-sm btn-outline-danger text-nowrap"
+                  @click="cancelRecording()" :disabled="busy || !!pending" aria-label="cancel recording">
+            <span v-if="ui.busy[key]" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+            <i v-else class="bi bi-x-lg" aria-hidden="true"></i> Cancel recording</button>
+          <button v-if="booked.kind !== 'S' && program.series_link" type="button"
+                  class="btn btn-sm btn-outline-danger text-nowrap" @click="recordSeries()"
+                  :disabled="busy || !!pending || !chosen"
+                  :title="chosen ? 'Record every episode of this series' : 'None of its channels are on the box'"
+                  aria-label="record series">
+            <span v-if="ui.busy[seriesKey]" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+            <i v-else class="bi bi-collection" aria-hidden="true"></i> Record series</button>
+          <button v-if="booked.kind === 'S'" type="button" class="btn btn-sm btn-outline-danger text-nowrap"
+                  @click="cancelSeries()" :disabled="busy || !!pending" aria-label="cancel series">
+            <span v-if="ui.busy[seriesKey]" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+            <i v-else class="bi bi-x-lg" aria-hidden="true"></i> Cancel series</button>
+        </div>
       </div>
     </div>
     `

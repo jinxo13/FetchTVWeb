@@ -82,21 +82,27 @@ test('remote buttons follow the play state sent by the server (upper case)', asy
     assert.deepEqual(disabled('IDLE'), [true, true, true, true]);
 });
 
-test('now on the TV shows the programme\'s poster, with the channel logo below its details', async () => {
+test('now on the TV shows the programme\'s poster, with its details, the channel logo and Watch live beside it', async () => {
     stubFetch(() => ({}));
     state.artworkEnabled = true;
     try {
         const box = addBox({ channels: { 10: { id: 10, image_url: 'abc.png', name: 'ABC' } } });
         // it arrives after the box does, from /current_program
-        box.current_program = { title: 'Bluey', genre: 'Children', start: 1_700_000_000_000, end: 1_700_000_600_000 };
+        box.current_program = { title: 'Bluey', genre: 'Children', start: 1_700_000_000_000, end: 1_700_000_600_000,
+            series_no: 2, episode_no: 5, synopsis: 'Bingo gets lost.' };
         view = mount(boxElement, { box });
         await tick();
         const img = view.root.querySelector('img.program-poster');
         assert.equal(img.getAttribute('src'), 'artwork?kind=poster&title=Bluey');
         assert.ok(img.classList.contains('program-poster-lg'), 'twice the list size');
         const column = img.nextElementSibling;
-        assert.match(column.textContent, /Now on the TV\s*Bluey/);
-        assert.equal(column.lastElementChild.getAttribute('src'), 'abc.png');
+        assert.match(column.textContent, /Now on the TV/);
+        assert.equal(column.querySelector('.h5').textContent, 'Bluey');
+        assert.match(column.textContent, /S2 E5/);
+        assert.match(column.textContent, /Bingo gets lost\./);
+        const bottom = column.lastElementChild;
+        assert.equal(bottom.querySelector('img').getAttribute('src'), 'abc.png');
+        assert.ok(bottom.querySelector('button[aria-label="watch live"]'), 'watch live beside the channel logo');
     } finally {
         state.artworkEnabled = false;
     }

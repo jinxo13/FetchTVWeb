@@ -104,17 +104,16 @@ test('a programme\'s own view shows the details of its show', async () => {
     assert.match(text(view.root), /Bingo gets lost\..*8\.6.*A blue heeler puppy\./);
 });
 
-test('an opened show in the recordings shows what TMDB says about it', async () => {
+test('a show in the recordings shows what TMDB says about it without being opened', async () => {
     const calls = stubFetch(() => SHOW);
     state.recordingsLoaded = true;
     state.recordings = [1, 2].map((id) => ({ id, terminal_id: '100|AA:BB', name: 'Bluey', season: '1', episode: String(id),
         record_start: 1_700_000_000_000 + id, record_end: 1_700_000_600_000 + id, size: 10 }));
     try {
         view = mount(recordingsElement);
-        await tick();
-        assert.equal(calls.filter((c) => c.path === 'artwork_details').length, 0, 'only once a show is opened');
-        view.root.querySelector('.show-header').click();
         await wait();
+        assert.equal(view.root.querySelector('.show-header').getAttribute('aria-expanded'), 'false');
+        assert.ok(view.root.querySelector('.show-row .programme-about'), 'in the show\'s row');
         assert.deepEqual(calls.filter((c) => c.path === 'artwork_details').map((c) => c.params), [{ title: 'Bluey' }]);
         assert.match(text(view.root), /8\.6.*2018– · 3 seasons.*A blue heeler puppy\./);
     } finally {

@@ -506,7 +506,7 @@ test('a search result on now can be watched live; one that has finished has no b
     assert.equal(view.root.querySelector('.program-actions'), null);
 });
 
-test('a search result opens what TMDB says about it, and opens no dialog', async () => {
+test('a search result shows what TMDB says about it, with its buttons below, and opens no dialog', async () => {
     addBox();
     state.artworkEnabled = true;
     try {
@@ -516,16 +516,17 @@ test('a search result opens what TMDB says about it, and opens no dialog', async
         view.root.querySelector('.list-group-item').click();
         await wait();
         assert.equal(modal.shown, shown, 'clicking the row opens no dialog');
-        assert.equal(calls.filter((c) => c.path === 'artwork_details').length, 0, 'asked for only when opened');
-        const about = view.root.querySelector('button[aria-expanded]');
-        about.click();
-        await wait();
-        assert.equal(about.getAttribute('aria-expanded'), 'true');
+        assert.equal(view.root.querySelector('button[aria-expanded]'), null, 'no About toggle');
         assert.deepEqual(calls.filter((c) => c.path === 'artwork_details').map((c) => c.params), [{ title: 'Vera' }]);
         assert.match(text(view.root), /About the show\./);
+        const actions = view.root.querySelector('.program-actions');
+        assert.ok(view.root.querySelector('.programme-about').compareDocumentPosition(actions) & 4, 'buttons after the details');
+        assert.equal(actions.parentElement, view.root.querySelector('.programme-about').parentElement, 'in the same column');
         view.unmount();
+        calls.length = 0;
         view = mount(programElement, { match: match(7002, Date.now() + HOUR, { genre: 'News' }) });
-        assert.equal(view.root.querySelector('button[aria-expanded]'), null, 'news has no details');
+        await wait();
+        assert.equal(calls.filter((c) => c.path === 'artwork_details').length, 0, 'news has no details');
     } finally {
         state.artworkEnabled = false;
     }
