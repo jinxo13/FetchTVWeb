@@ -1,0 +1,86 @@
+import { test, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { setupBrowser, mount, tick } from './helpers.js';
+
+setupBrowser();
+const state = (await import('../www/js/store.js')).default().state;
+const posterElement = (await import('../www/js/components/program-poster.js')).default().posterElement;
+const programElement = (await import('../www/js/components/program-card.js')).default().programElement;
+const recordingElement = (await import('../www/js/components/recording-card.js')).default().recordingElement;
+const recordingsElement = (await import('../www/js/components/recordings-card.js')).default().recordingsElement;
+
+const TID = '100|AA:BB';
+const HOUR = 60 * 60 * 1000;
+const recording = (over = {}) => ({
+    id: 1, terminal_id: TID, name: 'Bluey', season: '2', episode: '3', episode_title: 'Pilot', channel_id: '10',
+    program_start: 1_700_000_000_000, record_start: 1_700_000_000_000, record_end: 1_700_000_600_000,
+    size: 2048, ...over,
+});
+const poster = (root) => root.querySelector('img.program-poster');
+const titleOf = (img) => new URLSearchParams(img.getAttribute('src').split('?')[1]).get('title');
+const posterTitle = (root) => titleOf(poster(root));
+
+let view;
+beforeEach(() => {
+    state.artworkEnabled = true;
+    state.boxes = {};
+    state.recordings = [];
+    state.recordingsLoaded = true;
+});
+afterEach(() => { view?.unmount(); view = null; });
+
+test('a poster is asked for by title, and loads only when it scrolls into view', () => {
+    view = mount(posterElement, { title: ' Danger Man ' });
+    const img = poster(view.root);
+    assert.equal(img.getAttribute('src'), 'artwork?kind=poster&title=Danger+Man');
+    assert.equal(img.getAttribute('loading'), 'lazy');
+    assert.equal(img.getAttribute('alt'), '');
+});
+
+test('there are no posters while the server has no FETCHTV_PVR_URL', () => {
+    state.artworkEnabled = false;
+    view = mount(posterElement, { title: 'Bluey' });
+    assert.equal(poster(view.root), null);
+});
+
+test('news, sport and untitled programmes get no poster', () => {
+    for (const props of [{ title: 'ABC News', genre: 'News' }, { title: 'Footy', genre: 'Sport - Football' },
+        { title: '  ' }, {}]) {
+        view = mount(posterElement, props);
+        assert.equal(poster(view.root), null, JSON.stringify(props));
+        view.unmount();
+    }
+    view = mount(posterElement, { title: 'Bluey', genre: 'Children' });
+    assert.ok(poster(view.root));
+});
+
+test('a title without a picture disappears, and is not asked for again', async () => {
+    view = mount(posterElement, { title: 'Nothing Here' });
+    poster(view.root).dispatchEvent(new window.Event('error'));
+    await tick();
+    assert.equal(poster(view.root), null);
+    view.unmount();
+    view = mount(posterElement, { title: 'Nothing Here' });
+    assert.equal(poster(view.root), null, 'remembered while the page is open');
+});
+
+test('a guide search result shows its programme\'s poster', () => {
+    const start = Date.now() + HOUR;
+    view = mount(programElement, { match: { match: 1, program_ids: [7], epg_channels: ['42'],
+        program: { program_id: 7, title: 'Casablanca', genre: 'Drama', start, end: start + 2 * HOUR } } });
+    assert.equal(posterTitle(view.root), 'Casablanca');
+});
+
+test('a recording shows its poster, except in a list grouped by show, where the show heading has it', async () => {
+    view = mount(recordingElement, { recording: recording(), type: 'stored' });
+    assert.equal(posterTitle(view.root), 'Bluey');
+    view.unmount();
+    view = mount(recordingElement, { recording: recording(), type: 'stored', grouped: true });
+    assert.equal(poster(view.root), null);
+    view.unmount();
+
+    state.recordings = [recording(), recording({ id: 2, episode: '4' })];
+    view = mount(recordingsElement);
+    await tick();
+    assert.deepEqual([...view.root.querySelectorAll('.show-header img.program-poster')].map(titleOf), ['Bluey']);
+});

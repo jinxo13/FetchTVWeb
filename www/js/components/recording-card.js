@@ -4,6 +4,7 @@ import myModalPrompt from "./modal-prompt.js";
 import myWatch from "../watch.js";
 import myActions from "../actions.js";
 import myStreamLink from "./stream-link.js";
+import myProgramPoster from "./program-poster.js";
 
 const { defineComponent } = Vue;
 const prompt = myModalPrompt();
@@ -22,7 +23,7 @@ export default function recordingCard() {
  * ("grouped"), the show's name is in the group's heading, so the row leads with the episode.
  */
 const recordingElement = defineComponent({
-    components: {'stream-link': myStreamLink().streamLinkElement},
+    components: {'stream-link': myStreamLink().streamLinkElement, 'program-poster': myProgramPoster().posterElement},
     props: {
         recording: Object,
         type: String,
@@ -146,6 +147,7 @@ const recordingElement = defineComponent({
     <div :class="['list-group-item', 'item-row', 'py-2', {'is-pending': pending}]">
       <img v-if="!grouped && channel" class="channel-logo channel-logo-md mt-1" :src="channel.image_url"
            :alt="channel.description || ''" :title="channel.description || ''">
+      <program-poster v-if="!grouped" :title="recording.name"/>
       <div class="flex-grow-1 min-w-0">
         <div class="d-flex align-items-center gap-2 min-w-0">
           <span v-if="type === 'record' && recordingNow" class="badge text-bg-danger d-inline-flex align-items-center gap-1 flex-none">

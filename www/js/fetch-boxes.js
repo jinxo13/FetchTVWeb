@@ -142,6 +142,8 @@ const { createApp } = Vue;
                 state.bestChannels = response || null; break;
               case 'epg_regions':
                 state.epgRegions = response; break;
+              case 'artwork_status':
+                state.artworkEnabled = !!response?.enabled; break;
             }
         }
         )
@@ -188,6 +190,7 @@ const { createApp } = Vue;
         set_data('boxes');
         set_data('epg');
         set_data('channels');
+        set_data('artwork_status');
         rememberTab();
     },
     template: `

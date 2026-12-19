@@ -9,7 +9,7 @@ RUN apt-get update \
     && python -m pip install --no-cache-dir -r requirements.txt \
     && python -m pip check \
     && rm -rf /var/lib/apt/lists/*
-COPY app.py box_reader.py channels.py channel_scan.py stream_check.py ./
+COPY app.py box_reader.py channels.py channel_scan.py pvr_artwork.py stream_check.py ./
 COPY www/ ./www/
 # The channel scan's results and chosen region are kept here (a volume, see docker-compose.yaml)
 RUN mkdir /data && chown 1000:1000 /data

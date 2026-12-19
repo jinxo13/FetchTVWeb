@@ -1,0 +1,131 @@
+import logging
+import unittest
+
+import requests
+
+import pvr_artwork
+from pvr_artwork import PvrArtwork, Picture
+
+PVR = 'http://192.0.2.20:5004'
+
+
+def setUpModule():
+    logging.disable(logging.CRITICAL)  # a PVR that does not answer is logged
+
+
+def tearDownModule():
+    logging.disable(logging.NOTSET)
+
+
+class FakeAnswer:
+    def __init__(self, status=200, body=b'jpeg bytes', content_type='image/jpeg'):
+        self.status_code = status
+        self.body = body
+        self.headers = {'Content-Type': content_type} if content_type else {}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def iter_content(self, size):
+        for start in range(0, len(self.body), size):
+            yield self.body[start:start + size]
+
+
+class FakePvr:
+    """Stands in for requests.get: records each request and gives the next answer (or raises it)"""
+
+    def __init__(self, *answers):
+        self.answers = list(answers)
+        self.requests = []
+
+    def __call__(self, url, params=None, timeout=None, stream=False):
+        self.requests.append((url, params, stream))
+        answer = self.answers.pop(0) if self.answers else FakeAnswer()
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+class SettingTests(unittest.TestCase):
+    def test_unset_means_no_pictures(self):
+        self.assertIsNone(PvrArtwork.from_setting(None))
+        self.assertIsNone(PvrArtwork.from_setting('  '))
+
+    def test_an_address_that_is_not_http_is_refused(self):
+        for value in ('192.0.2.20:5004', 'ftp://192.0.2.20/', 'http://'):
+            self.assertIsNone(PvrArtwork.from_setting(value), value)
+
+    def test_the_trailing_slash_is_dropped(self):
+        self.assertEqual(PvrArtwork.from_setting(f' {PVR}/ ').base_url, PVR)
+
+
+class PictureTests(unittest.TestCase):
+    def setUp(self):
+        self.clock = Clock()
+
+    def artwork(self, *answers):
+        self.pvr = FakePvr(*answers)
+        return PvrArtwork(PVR + '/', get=self.pvr, clock=self.clock)
+
+    def test_a_poster_is_passed_on(self):
+        picture = self.artwork(FakeAnswer(content_type='image/jpeg; charset=binary')).picture('poster', ' Danger Man ')
+        self.assertEqual(picture, Picture(b'jpeg bytes', 'image/jpeg'))
+        self.assertEqual(self.pvr.requests, [(PVR + '/artwork/poster', {'title': 'Danger Man'}, True)])
+
+    def test_a_landscape_picture(self):
+        artwork = self.artwork(FakeAnswer(body=b'png', content_type='image/png'))
+        self.assertEqual(artwork.picture('landscape', 'Show'), Picture(b'png', 'image/png'))
+        self.assertEqual(self.pvr.requests[0][0], PVR + '/artwork/landscape')
+
+    def test_nothing_is_asked_for_a_bad_kind_or_no_title(self):
+        artwork = self.artwork()
+        self.assertIsNone(artwork.picture('banner', 'Show'))
+        self.assertIsNone(artwork.picture('poster', '  '))
+        self.assertIsNone(artwork.picture('poster', None))
+        self.assertEqual(self.pvr.requests, [])
+
+    def test_no_picture_is_not_a_failure(self):
+        artwork = self.artwork(FakeAnswer(status=404), FakeAnswer())
+        self.assertIsNone(artwork.picture('poster', 'News'))
+        self.assertIsNotNone(artwork.picture('poster', 'Show'))  # asked straight away
+
+    def test_an_empty_picture_is_none(self):
+        self.assertIsNone(self.artwork(FakeAnswer(body=b'')).picture('poster', 'Show'))
+
+    def test_a_pvr_that_does_not_answer_is_left_alone_for_a_while(self):
+        artwork = self.artwork(requests.ConnectTimeout('no answer'), FakeAnswer())
+        self.assertIsNone(artwork.picture('poster', 'Show'))
+        self.clock.now += pvr_artwork.RETRY_SEC - 1
+        self.assertIsNone(artwork.picture('poster', 'Show'))
+        self.assertEqual(len(self.pvr.requests), 1)
+        self.clock.now += 1
+        self.assertIsNotNone(artwork.picture('poster', 'Show'))
+        self.assertEqual(len(self.pvr.requests), 2)
+
+    def test_errors_and_wrong_answers_count_as_failures(self):
+        for answer in (FakeAnswer(status=500), FakeAnswer(content_type='text/html'), FakeAnswer(content_type=''),
+                       requests.ConnectionError('refused'), OSError('reset')):
+            with self.subTest(answer=answer):
+                artwork = self.artwork(answer, FakeAnswer())
+                self.assertIsNone(artwork.picture('poster', 'Show'))
+                self.assertIsNone(artwork.picture('poster', 'Show'))
+                self.assertEqual(len(self.pvr.requests), 1)
+
+    def test_a_picture_that_is_too_big_is_dropped(self):
+        body = b'x' * (pvr_artwork.MAX_BYTES + 1)
+        self.assertIsNone(self.artwork(FakeAnswer(body=body)).picture('poster', 'Show'))
+
+
+if __name__ == '__main__':
+    unittest.main()
