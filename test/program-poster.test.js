@@ -88,14 +88,13 @@ test('a recording shows its poster, except in a list grouped by show, where the 
     assert.deepEqual([...view.root.querySelectorAll('.show-header img.program-poster')].map(titleOf), ['Bluey']);
 });
 
-test('a programme\'s own view shows its poster at twice the size', async () => {
+test('a programme\'s own view shows its poster', async () => {
     view = mount(programRecordElement);
     const start = Date.now() + HOUR;
     state.selectedProgram = { program: { program_id: 7, epg_channel_id: '42', title: 'Casablanca', genre: 'Drama',
         start, end: start + 2 * HOUR }, program_ids: [7], epg_channels: ['42'] };
     await tick();
     assert.equal(posterTitle(view.root), 'Casablanca');
-    assert.ok(poster(view.root).classList.contains('program-poster-lg'));
 });
 
 test('a programme\'s own view has no poster for the news', async () => {
@@ -107,10 +106,8 @@ test('a programme\'s own view has no poster for the news', async () => {
     assert.equal(poster(view.root), null);
 });
 
-test('each series recording shows its show\'s poster, at the list size', () => {
+test('each series recording shows its show\'s poster', () => {
     view = mount(seriesElement, { series: [{ id: 'SL1', name: 'Bluey', terminal_id: TID, channel_id: '10' },
         { id: 'SL2', name: 'Vera', terminal_id: TID, channel_id: '10' }] });
-    const posters = [...view.root.querySelectorAll('img.program-poster')];
-    assert.deepEqual(posters.map(titleOf), ['Bluey', 'Vera']);
-    assert.ok(posters.every((img) => !img.classList.contains('program-poster-lg')));
+    assert.deepEqual([...view.root.querySelectorAll('img.program-poster')].map(titleOf), ['Bluey', 'Vera']);
 });

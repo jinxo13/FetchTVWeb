@@ -149,7 +149,7 @@ const programRecordElement = defineComponent({
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
           </div>
           <div class="modal-body d-flex gap-3">
-            <program-poster :title="selectedProgram.title" :genre="selectedProgram.genre" large/>
+            <program-poster :title="selectedProgram.title" :genre="selectedProgram.genre"/>
             <div class="flex-grow-1 min-w-0">
               <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
                 <span class="text-body-secondary"><i class="bi bi-clock me-1" aria-hidden="true"></i>{{ timeDetails }}</span>
