@@ -558,10 +558,10 @@ class StreamCommandTests(unittest.TestCase):
         self.assertEqual(app.pick_streams(info), {"codec": "h264", "video": 0, "audio": 1, "services": 1,
                                                   "progressive": False, "height": None})
         info = {"streams": [stream(0, "video", "h264", field_order="progressive", height=720), stream(1, "audio")]}
-        self.assertEqual(app.pick_streams(info)["progressive"], True)
+        self.assertTrue(app.pick_streams(info)["progressive"])
         self.assertEqual(app.pick_streams(info)["height"], 720)
         info = {"streams": [stream(0, "video", "h264", field_order="tt", height=1080)]}
-        self.assertEqual(app.pick_streams(info)["progressive"], False)
+        self.assertFalse(app.pick_streams(info)["progressive"])
 
     def test_the_first_service_with_video_is_played_with_its_own_audio(self):
         info = {"streams": [], "programs": [
