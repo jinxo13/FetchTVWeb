@@ -46,6 +46,10 @@ LOGIN_LOCKOUT_SEC = 300
 SESSION_DAYS = 30
 # Stream links carry a signed token, because a cast device fetches the video without the browser's login
 STREAM_TOKEN_SEC = 12 * 3600
+# A recording that has only just started is not on the box's DLNA server for a few seconds (it answers 404). A player
+# of its own asks once, so /ts waits for it this long.
+READY_WAIT_SEC = 20
+READY_POLL_SEC = 1.0
 PLAYLIST_TYPE = 'audio/x-mpegurl'
 TS_TYPE = 'video/mp2t'
 # Routes that change something on the box (or are expensive). A browser tells us when a request
@@ -842,6 +846,19 @@ def __limited(body, length: int):
         getattr(body, 'close', lambda: None)()
 
 
+def __wait_until_readable(url: str) -> None:
+    """Waits while the box says it does not have the recording (yet): see READY_WAIT_SEC. Raises if it never does."""
+    deadline = time.monotonic() + READY_WAIT_SEC
+    while True:
+        try:
+            box_reader.recording_size(url)
+            return
+        except BoxReadError as err:
+            if err.status != 404 or time.monotonic() >= deadline:
+                raise
+        time.sleep(READY_POLL_SEC)
+
+
 @app.get("/ts")
 def transport_stream():
     """The recording's transport stream as the box holds it, for a player of its own (see /play.m3u). A finished
@@ -853,6 +870,7 @@ def transport_stream():
     url = recording.dlna_url
     wanted = request.range.ranges[0] if request.range and len(request.range.ranges) == 1 else None
     try:
+        __wait_until_readable(url)
         size = box_reader.recording_size(url) if wanted else None
         start, stop = 0, None
         if wanted and size is not None:

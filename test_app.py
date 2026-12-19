@@ -1119,6 +1119,27 @@ class OwnPlayerTests(BoxFolderTestCase):
         self.fake.status = 500
         self.assertEqual(self.get("/ts", terminal_id=TID, recording_id="1").status_code, 502)
 
+    def test_a_recording_just_started_is_waited_for(self):
+        # the box answers 404 for a few seconds after a recording starts; the player asks only once
+        answers = iter([box_reader.BoxReadError("404", 404), box_reader.BoxReadError("404", 404)])
+        real = box_reader.recording_size
+
+        def size(url):
+            failure = next(answers, None)
+            if failure:
+                raise failure
+            return real(url)
+        with patch.object(app.box_reader, "recording_size", side_effect=size), \
+                patch.object(app, "READY_POLL_SEC", 0.01):
+            result = self.get("/ts", terminal_id=TID, recording_id="1")
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.get_data(), self.data)
+
+    def test_a_recording_that_never_appears_is_reported(self):
+        self.fake.status = 404
+        with patch.object(app, "READY_WAIT_SEC", 0.05), patch.object(app, "READY_POLL_SEC", 0.01):
+            self.assertEqual(self.get("/ts", terminal_id=TID, recording_id="1").status_code, 502)
+
     def test_the_signed_link_is_only_for_playing(self):
         query = app.signed_stream_url(TID, "1", "ts").split("?", 1)[1]
         self.assertEqual(app.app.test_client().get("/play.m3u?" + query).status_code, 401)
