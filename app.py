@@ -36,6 +36,7 @@ NO_SUCH_BOX = 'No such Box matching the provided terminal_id'
 NO_BOX = 'No Box is available'
 COULD_NOT_READ = 'Could not read %s: %s'
 CANNOT_READ_BOX = 'The recording cannot be read from the box'
+VERSION = '1.1.0'  # raise it with each release
 BASE_DIR = 'www'
 LOGIN_PAGE = 'login.html'
 # Logging in: WEB_PASSWORD from .env (not the Fetch PIN). Wrong passwords from one address, or from
@@ -95,8 +96,8 @@ startup_error = "NOT_STARTED"
 @app.get("/health")
 def health():
     if fetchtv and fetchtv.is_connected:
-        return {"status": "authenticated"}
-    return {"status": "unavailable", "error": startup_error}, 503
+        return {"status": "authenticated", "version": VERSION}
+    return {"status": "unavailable", "error": startup_error, "version": VERSION}, 503
 
 
 @app.before_request
@@ -1150,6 +1151,7 @@ if __name__ == "__main__":
     load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
     signal.signal(signal.SIGTERM, shutdown)
     check_web_password()
+    logger.info('FetchTV Web %s starting', VERSION)
     pictures = pvr_artwork.PvrArtwork.from_setting(os.getenv('FETCHTV_PVR_URL'))
     app.wsgi_app = ForwardedFor(app.wsgi_app, trusted_networks(os.getenv('TRUSTED_PROXIES', '')))
     with FetchTV(ping_sec=30) as client:

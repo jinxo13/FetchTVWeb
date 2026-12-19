@@ -218,7 +218,8 @@ class CrossSiteTests(AppTestCase):
 
 class ReadEndpointTests(AppTestCase):
     def test_health(self):
-        self.assertEqual(self.get("/health").json, {"status": "authenticated"})
+        self.assertEqual(self.get("/health").json, {"status": "authenticated", "version": app.VERSION})
+        self.assertRegex(app.VERSION, r"^\d+\.\d+\.\d+$")
 
     def test_boxes(self):
         result = self.get("/boxes").json
