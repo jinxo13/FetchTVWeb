@@ -49,7 +49,8 @@ const channelElement = defineComponent({
                 // the best id of each channel only; radio, which the choice leaves out, with the Radio button
                 .filter((c) => !choice || choice.chosen(c.id) || (this.kind === 'radio' && !choice.hidesChannel(c.id)))
                 .filter((c) => kinds[this.kind](c))
-                .filter((c) => !query || [c.name, c.description, String(c.number ?? '')].some((t) => (t || '').toLowerCase().includes(query)))
+                .filter((c) => !query || [c.name, c.description, String(c.number ?? ''), this.programOn(c)?.title]
+                    .some((t) => (t || '').toLowerCase().includes(query)))
                 .sort((a, b) => (number(a) - number(b)) || a.name.localeCompare(b.name))
         },
         bestKnown() {
@@ -69,8 +70,11 @@ const channelElement = defineComponent({
             const program = this.onNow[String(channel.epg_id)]
             return program && program.start <= this.now && this.now < program.end ? program : null
         },
+        channelName(channel) {
+            return channel.description || channel.name
+        },
         programDetail(program) {
-            return 'until ' + utils.getTime(program.end)
+            return 'Until ' + utils.getTime(program.end)
         },
         programProgress(program) {
             return Math.round((this.now - program.start) / (program.end - program.start) * 100)
@@ -129,7 +133,7 @@ const channelElement = defineComponent({
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
           </div>
           <div class="px-3 pt-3">
-            <input v-model="query" type="search" class="form-control mb-2" placeholder="Channel name or number" aria-label="Find a channel">
+            <input v-model="query" type="search" class="form-control mb-2" placeholder="Channel, number or programme" aria-label="Find a channel">
             <div class="d-flex flex-wrap gap-2 mb-2" role="group" aria-label="Kind of channel">
               <button v-for="k in [['all', 'All'], ['tv', 'TV'], ['hd', 'HD'], ['radio', 'Radio']]" type="button"
                       @click="filterChannel(k[0])" :aria-pressed="kind === k[0]"
@@ -146,15 +150,15 @@ const channelElement = defineComponent({
               <button v-for="item in filteredChannels" :key="item.id" type="button" @click="changeChannel(item)"
                       class="list-group-item list-group-item-action d-flex align-items-center gap-3" :disabled="busy(item.id)">
                 <span class="text-body-secondary small" style="width: 2.5rem;">{{ item.number ?? '' }}</span>
-                <img class="channel-logo channel-logo-md" :src="item.image_url" alt="">
+                <img class="channel-logo channel-logo-md" :src="item.image_url" :alt="channelName(item)" :title="channelName(item)">
                 <span class="flex-grow-1 min-w-0">
-                  <span class="d-block text-truncate">{{ item.description || item.name }}</span>
                   <template v-if="programOn(item)">
-                    <span class="d-block small text-body-secondary text-truncate" :title="programOn(item).title">
-                      <span class="text-body">{{ programOn(item).title }}</span> · {{ programDetail(programOn(item)) }}</span>
+                    <span class="d-block fw-semibold text-truncate programme-title" :title="programOn(item).title">{{ programOn(item).title }}</span>
+                    <span class="d-block small text-body-secondary">{{ programDetail(programOn(item)) }}</span>
                     <span class="progress mt-1" style="height: 3px;" role="presentation">
                       <span class="progress-bar" :style="{width: programProgress(programOn(item)) + '%'}"></span></span>
                   </template>
+                  <span v-else class="d-block text-body-secondary text-truncate programme-title">{{ channelName(item) }}</span>
                 </span>
                 <span v-if="busy(item.id)" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
               </button>

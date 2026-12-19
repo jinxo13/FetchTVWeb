@@ -57,7 +57,7 @@ beforeEach(() => {
 afterEach(() => { view?.unmount(); view = null; });
 
 // a channel in the channel list: "number name"
-const channelLabel = (item) => item.querySelector('span').textContent.trim() + ' ' + item.querySelector('.text-truncate').textContent.trim();
+const channelLabel = (item) => item.querySelector('span').textContent.trim() + ' ' + item.querySelector('img').getAttribute('title');
 const buttons = (label) => view.root.querySelector(`button[aria-label="${label}"]`);
 
 test('the record button is red and the other remote buttons are not', async () => {
@@ -256,9 +256,17 @@ test('the channel list shows what is on each channel, fetched when it opens', as
     await wait();
     assert.deepEqual(calls.map((c) => c.path), ['on_now']);
     const items = [...view.root.querySelectorAll('.modal .list-group-item')];
-    assert.match(text(items[0]), /The News · until /);
+    const titles = () => [...view.root.querySelectorAll('.modal .list-group-item .programme-title')].map((e) => e.textContent.trim());
+    assert.deepEqual(titles(), ['The News', 'SBS'], 'the programme leads; with nothing on, the channel name');
+    assert.equal(items[0].querySelector('img').getAttribute('title'), 'ABC', 'the channel name is on its logo');
+    assert.match(text(items[0]), /Until /);
     assert.equal(items[0].querySelector('.progress-bar').style.width, '50%');
     assert.doesNotMatch(text(items[1]), /Over/, 'a programme that has ended is not shown');
+    const input = view.root.querySelector('input[aria-label="Find a channel"]');
+    input.value = 'news';
+    input.dispatchEvent(new window.Event('input'));
+    await tick();
+    assert.deepEqual(titles(), ['The News'], 'found by what is on');
     view.root.querySelector('.modal').dispatchEvent(new window.Event('hidden.bs.modal'));
 });
 
