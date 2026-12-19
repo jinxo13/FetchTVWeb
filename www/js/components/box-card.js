@@ -127,6 +127,10 @@ const { defineComponent } = Vue;
             return (this.box.current_program.title) ? this.getTime(this.box.current_program.start) + ' - '
              + this.getTime(this.box.current_program.end) : ''
         },
+        currentEpisode() {
+            const program = this.box.current_program || {}
+            return program.title ? utils.episodeLabel(program.series_no, program.episode_no, program.episode_title) : ''
+        },
         channelsId() {
             return 'channels' + this.box.ip_address.replace(/\./g ,'_')
         },
@@ -251,16 +255,25 @@ const { defineComponent } = Vue;
 
         <modal-channels v-if="this.box.channels" :boxId="this.box.terminal_id"/>
 
-        <div class="d-flex align-items-center gap-3 p-2 mt-3 rounded-3 bg-body-tertiary">
+        <div class="now-playing d-flex align-items-start gap-3 p-2 mt-3 rounded-3 bg-body-tertiary">
           <program-poster :title="box.current_program?.title" :genre="box.current_program?.genre" large/>
-          <div class="flex-grow-1 min-w-0">
-            <div class="small text-body-secondary">Now on the TV</div>
-            <div class="fw-semibold text-truncate">{{ currentProgramTitle }}</div>
+          <div class="flex-grow-1 min-w-0 align-self-stretch d-flex flex-column">
+            <div class="d-flex align-items-center gap-2">
+              <span class="small text-body-secondary text-uppercase now-playing-label">Now on the TV</span>
+              <span :class="['badge', 'rounded-pill', 'ms-auto', statusClass]">{{ boxStateLabel }}</span>
+            </div>
+            <div class="h5 fw-semibold mb-0 mt-1 line-clamp-2">{{ currentProgramTitle }}</div>
+            <div v-if="currentEpisode" class="small text-truncate">{{ currentEpisode }}</div>
             <div class="small text-body-secondary">{{ currentProgramDetail }}</div>
-            <img v-if="this.current_channel" class="channel-logo channel-logo-md d-block mt-1" :src="this.current_channel.image_url"
-                 :alt="this.current_channel.name">
+            <p v-if="box.current_program?.synopsis" class="small text-body-secondary mb-0 mt-2 line-clamp-3">{{ box.current_program.synopsis }}</p>
+            <div class="d-flex flex-wrap align-items-center gap-2 mt-auto pt-2">
+              <img v-if="this.current_channel" class="channel-logo channel-logo-md" :src="this.current_channel.image_url"
+                   :alt="this.current_channel.name">
+              <button @click="watchClicked()" type="button" class="btn btn-sm btn-primary text-nowrap" aria-label="watch live"
+                      :disabled="checkDisabled('watch')" title="Record what is on and watch it here">
+                <i class="bi bi-broadcast me-1" aria-hidden="true"></i>Watch live</button>
+            </div>
           </div>
-          <span :class="['badge', 'rounded-pill', statusClass]">{{ boxStateLabel }}</span>
         </div>
 
         <div class="remote d-flex flex-wrap align-items-center gap-2 mt-3">
@@ -279,9 +292,6 @@ const { defineComponent } = Vue;
               </button>
             </template>
           </div>
-          <button @click="watchClicked()" type="button" class="btn btn-primary ms-auto" aria-label="watch live"
-                  :disabled="checkDisabled('watch')" title="Record what is on and watch it here">
-            <i class="bi bi-broadcast me-1" aria-hidden="true"></i>Watch live</button>
         </div>
       </div>
     </div>
