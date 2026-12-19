@@ -1,3 +1,4 @@
+import json
 import logging
 import unittest
 
@@ -125,6 +126,43 @@ class PictureTests(unittest.TestCase):
     def test_a_picture_that_is_too_big_is_dropped(self):
         body = b'x' * (pvr_artwork.MAX_BYTES + 1)
         self.assertIsNone(self.artwork(FakeAnswer(body=body)).picture('poster', 'Show'))
+
+
+class DetailsTests(unittest.TestCase):
+    def setUp(self):
+        self.clock = Clock()
+
+    def artwork(self, *answers):
+        self.pvr = FakePvr(*answers)
+        return PvrArtwork(PVR, get=self.pvr, clock=self.clock)
+
+    def test_details_are_passed_on(self):
+        body = json.dumps({'name': 'Bluey', 'genres': ['Animation']}).encode()
+        details = self.artwork(FakeAnswer(body=body, content_type='application/json')).details(' Bluey ')
+        self.assertEqual(details, {'name': 'Bluey', 'genres': ['Animation']})
+        self.assertEqual(self.pvr.requests, [(PVR + '/artwork/details', {'title': 'Bluey'}, True)])
+
+    def test_nothing_known_or_no_title(self):
+        artwork = self.artwork(FakeAnswer(status=404), FakeAnswer(body=b'{}'))
+        self.assertIsNone(artwork.details('Nothing'))
+        self.assertIsNone(artwork.details('  '))
+        self.assertEqual(len(self.pvr.requests), 1)
+        self.assertEqual(artwork.details('Next'), {}, 'a 404 is not a failure')
+
+    def test_bad_answers_give_nothing(self):
+        for body in (b'not json', b'[1, 2]', b'', b'x' * (pvr_artwork.MAX_DETAILS_BYTES + 1)):
+            with self.subTest(body=body[:10]):
+                self.assertIsNone(self.artwork(FakeAnswer(body=body)).details('Show'))
+
+    def test_a_pvr_that_does_not_answer_is_left_alone_for_a_while(self):
+        artwork = self.artwork(requests.ConnectTimeout('no answer'), FakeAnswer(status=500))
+        self.assertIsNone(artwork.details('Show'))
+        self.assertIsNone(artwork.picture('poster', 'Show'), 'pictures rest too')
+        self.assertEqual(len(self.pvr.requests), 1)
+        self.clock.now += pvr_artwork.RETRY_SEC
+        self.assertIsNone(artwork.details('Show'))
+        self.assertIsNone(artwork.details('Show'), 'a server error rests it again')
+        self.assertEqual(len(self.pvr.requests), 2)
 
 
 if __name__ == '__main__':

@@ -191,6 +191,12 @@ not answer, FetchTVWeb stops asking it for a minute and the pages show no pictur
 get no picture. A title's first lookup waits for TMDB, so a long list fills in gradually the first time. Correct a
 wrong match on the PVR's `/artwork` page.
 
+A programme's own view also shows what TMDB says about its show or movie, from the PVR's `/artwork/details` (a
+FetchTV-PVR new enough to have it): the TMDB user score, linking to the TMDB page, the genres, the years, seasons,
+episodes and network of a show or the year and length of a movie, and TMDB's overview when it is not the guide's
+synopsis (click it to read all of it). News and sport get none. This product uses the TMDB API but is not
+endorsed or certified by TMDB.
+
 ## Channels
 
 The box lists most channels several times: the same station from other transmitters and regions, and in SD and HD.

@@ -5,6 +5,7 @@ import myBooking from "../booking.js";
 import myActions from "../actions.js";
 import myWatch from "../watch.js";
 import myProgramPoster from "./program-poster.js";
+import myProgrammeAbout from "./programme-about.js";
 
 const { defineComponent } = Vue;
 const prompt = myModalPrompt();
@@ -28,7 +29,7 @@ function showModal(match) {
 }
 
 const programRecordElement = defineComponent({
-    components: {'program-poster': myProgramPoster().posterElement},
+    components: {'program-poster': myProgramPoster().posterElement, 'programme-about': myProgrammeAbout().aboutElement},
     setup() {
         return {'state': state, ui: actions.ui}
     },
@@ -157,6 +158,7 @@ const programRecordElement = defineComponent({
                 <span v-else-if="booked.kind === 'P'" class="badge text-bg-danger"><i class="bi bi-record-circle me-1" aria-hidden="true"></i>Booked</span>
               </div>
               <p v-if="selectedProgram.synopsis" class="mb-3">{{ selectedProgram.synopsis }}</p>
+              <programme-about :title="selectedProgram.title" :genre="selectedProgram.genre" :synopsis="selectedProgram.synopsis"/>
 
               <div v-if="onBox.length > 1 && !booked.kind" class="mb-2">
                 <div class="small text-body-secondary mb-1">Record on</div>

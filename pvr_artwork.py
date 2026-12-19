@@ -7,6 +7,7 @@ quick while it is off.
 """
 from __future__ import annotations
 
+import json
 import logging
 import threading
 import time
@@ -21,6 +22,7 @@ KINDS = ('poster', 'landscape')
 TIMEOUT_SEC = (2, 15)  # connecting, then each read: a first lookup waits for TMDB
 RETRY_SEC = 60  # after the PVR failed to answer, do not ask it again for this long
 MAX_BYTES = 5 * 1024 * 1024
+MAX_DETAILS_BYTES = 64 * 1024
 IMAGE_TYPES = ('image/jpeg', 'image/png', 'image/webp')
 CACHE_CONTROL = 'max-age=86400'
 
@@ -73,13 +75,36 @@ class PvrArtwork:
             return None
         return Picture(body, content_type) if body else None
 
+    def details(self, title: str) -> dict | None:
+        """What TMDB says about a title's show or movie (FetchTV-PVR's /artwork/details), or None when there is
+        nothing or the PVR is unavailable"""
+        title = (title or '').strip()
+        if not title or self._resting():
+            return None
+        try:
+            with self._get(f'{self.base_url}/artwork/details', params={'title': title}, timeout=TIMEOUT_SEC,
+                           stream=True) as answer:
+                if answer.status_code == 404:
+                    return None  # no match, or a PVR without TMDB or too old to have details
+                if answer.status_code != 200:
+                    raise requests.HTTPError(f'answered {answer.status_code}')
+                body = self._read(answer, MAX_DETAILS_BYTES)
+            details = json.loads(body) if body else None
+        except (requests.RequestException, OSError) as err:
+            self._rest(err)
+            return None
+        except ValueError:
+            logger.warning('FetchTV-PVR sent details of %s that are not JSON', title)
+            return None
+        return details if isinstance(details, dict) else None
+
     @staticmethod
-    def _read(answer) -> bytes | None:
+    def _read(answer, limit: int = MAX_BYTES) -> bytes | None:
         body = bytearray()
         for chunk in answer.iter_content(64 * 1024):
             body += chunk
-            if len(body) > MAX_BYTES:
-                logger.warning('A picture from FetchTV-PVR is over %d bytes: not shown', MAX_BYTES)
+            if len(body) > limit:
+                logger.warning('An answer from FetchTV-PVR is over %d bytes: not used', limit)
                 return None
         return bytes(body)
 
