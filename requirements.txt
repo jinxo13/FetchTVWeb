@@ -1,5 +1,5 @@
-# pyfetchtv from PyPI: any release from 0.7.2 on (rebuild with --no-cache to take a newer one)
-pyfetchtv>=0.7.2
+# pyfetchtv from PyPI: any release from 0.8.0 on (rebuild with --no-cache to take a newer one)
+pyfetchtv>=0.8.0
 blinker==1.9.0
 certifi==2026.11.20
 charset-normalizer==3.5.3

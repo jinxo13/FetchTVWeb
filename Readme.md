@@ -1,6 +1,6 @@
 # FetchTV Web UI
 
-Python 3.15 • Waitress • Flask • pyfetchtv 0.7.2+
+Python 3.15 • Waitress • Flask • pyfetchtv 0.8.0+
 
 ## Description
 Connects to the FetchTV ecosystem allowing:
@@ -306,7 +306,7 @@ successful login. This does not verify that a physical box is reachable.
 ## Updating dependencies
 
 pyfetchtv comes from [PyPI](https://pypi.org/project/pyfetchtv/): the first line of
-`requirements.txt` accepts any release from 0.7.2 on. Docker reuses its cached
+`requirements.txt` accepts any release from 0.8.0 on. Docker reuses its cached
 install while `requirements.txt` is unchanged, so to take a newer pyfetchtv
 release, rebuild without the cache (`docker compose build --no-cache`), then run
 the tests. Review the other pins when you rebuild.

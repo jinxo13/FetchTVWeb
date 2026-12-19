@@ -12,8 +12,8 @@ import myPlayer from "./components/player-window.js";
 import myToastHost from "./components/toast-host.js";
 import myChannels from "./components/channels-card.js";
 import myOwnPlayerToggle from "./own-player-toggle.js";
-import myRecordingMessages from "./recording-messages.js";
-const recordingMessages = myRecordingMessages();
+import myMessageFeed from "./message-feed.js";
+const messageFeed = myMessageFeed();
 
 let utils = myUtils()
 const boxElement = myFetchBox().boxElement
@@ -33,69 +33,28 @@ const { createApp } = Vue;
     const state = store.state;
     const prompt = myModalPrompt();
 
-    let lastMessageTime = 0;
+    const feed = messageFeed.createFeed({
+        request: utils.request,
+        processMessage: (msg) => messageFeed.handleMessage(msg, {store, setData: set_data, reloadAll}),
+        reload: reloadAll,
+    });
     function startListener() {
-      setInterval(function() {
-        let params = {
-            'time': lastMessageTime
+      feed.poll();
+      setInterval(feed.poll, 1000);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          feed.refresh();
+          feed.poll();
         }
-        utils.request('messages', params)
-        .then(response => {
-            if(response.ok){
-                return response.json()
-            }
-        })
-        .then(response => {
-          //if just starting up skip the cached messages
-          /*
-          if (lastMessageTime === 0 && response.length > 0) {
-            lastMessageTime = Math.round(response[response.length-1].time)
-            return
-          }
-          */
-          for (let key in response) {
-            processMessage(response[key])
-          }
-        })
-        .catch(err => {
-            // The server is unreachable for the moment, try again on the next tick
-            console.log(err);
-        })
-      }, 1000);
+      });
     }
 
-    function processMessage(msg) {
-        lastMessageTime = Math.round(msg.time);
-        let message = msg.message;
-        if (msg.group == 'BOX') {
-          set_data('boxes');
-          set_data('channels');
-          // the day the guide is showing, not always today
-          set_data('epg', {'for_date': state.epgForDate});
-          return;
-        }
-        let box =  store.getBox(msg.terminal_id)
-        if (!box) {
-            return;
-        }
-        box.lastReceived = new Date();
-        switch(msg.group) {
-            case 'STATE':
-                box.state = message;
-                set_data('current_program', {'box_id': box.terminal_id});
-                break;
-            case 'FUTURE_RECORDINGS':
-                state.activeRecordings = message;
-                break;
-            case 'SERIES':
-                set_data('series_recordings')
-                break;
-            case 'RECORDINGS':
-            case 'RECORDING':
-                recordingMessages.applyRecordingMessage(state.recordings, msg);
-                set_data('active_recordings')
-                break;
-        }
+    // Everything the page shows, as when it opened
+    function reloadAll() {
+        set_data('boxes');
+        set_data('channels');
+        // the day the guide is showing, not always today
+        set_data('epg', {'for_date': state.epgForDate});
     }
 
     function set_data(path, params={}) {
@@ -271,7 +230,6 @@ const { createApp } = Vue;
     globalThis.addEventListener('popstate', () => show(location.hash || '#boxes'))
   }
 
+  startListener();  // first, so it knows where the messages are before the page loads its data
   fetchTvApp.mount('#fetch-boxes')
   myOwnPlayerToggle().bind(document.getElementById('ownPlayerToggle'))
-
-  startListener();
