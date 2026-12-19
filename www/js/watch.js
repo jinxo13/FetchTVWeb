@@ -19,7 +19,10 @@ export default ()=>({
     latestMessageTime,
     recordingFailed,
     LIVE_POLL_COUNT,
-    LIVE_POLL_MSEC
+    LIVE_POLL_MSEC,
+    READY_POLL_COUNT,
+    READY_POLL_MSEC,
+    NOT_RECORDING
 })
 
 const store = myStore();
@@ -29,6 +32,12 @@ const utils = myUtils();
 // How long to wait for the box to start recording the current program
 const LIVE_POLL_COUNT = 15;
 const LIVE_POLL_MSEC = 2000;
+// How long to wait, once the box lists the recording, for it to have data. The box usually takes 3-7 s; one that
+// takes a booking but never records it (its tuners stuck after earlier recordings) never does.
+const READY_POLL_COUNT = 20;
+const READY_POLL_MSEC = 1000;
+const NOT_RECORDING = 'The box took the booking but is not recording it. Its tuners may be stuck: restarting the ' +
+    'box fixes that (it takes about 10 minutes to come back).';
 
 /** A playlist that opens the recording in the computer's own player, which plays it as the box holds it */
 function playlistUrl(terminalId, recordingId) {
@@ -417,14 +426,45 @@ async function waitForRecording(job, since) {
     return null;
 }
 
+/**
+ * Waits until the box has data for the recording: its stream details, or null if it never does in time (the error
+ * is shown, and a recording started for this is removed) or the player was closed (which removes it already).
+ */
+async function waitUntilReadable(job, recording, started) {
+    state.player.status = 'Waiting for the box to start writing the recording...';
+    for (let i = 0; i < READY_POLL_COUNT; i++) {
+        const info = await streamInfo(job.request, job.terminalId, recording.id);
+        if (!stillOpen(job)) {
+            return null;
+        }
+        if (info) {
+            return info;
+        }
+        await job.sleep(READY_POLL_MSEC);
+        if (!stillOpen(job)) {
+            return null;
+        }
+    }
+    if (started) {
+        // stop and delete it: it is of no use, kept or not
+        const cleanup = state.player.cleanup;
+        state.player.cleanup = null;
+        removeRecording(job.request, cleanup.terminal_id, cleanup.program_id, cleanup.recording_id);
+    }
+    showError(NOT_RECORDING);
+    return null;
+}
+
 async function play(job, recording, started) {
     if (started) {
         // Remove the recording again when the player closes, unless the user wants to keep it
         state.player.cleanup = {terminal_id: job.terminalId, program_id: recording.program_id, recording_id: recording.id};
-        state.player.status = 'A recording was started to play this. It is deleted when you close the player.';
-    } else {
-        state.player.status = '';
     }
+    const info = await waitUntilReadable(job, recording, started);
+    if (!info) {
+        return false;
+    }
+    state.player.status = started ? 'A recording was started to play this. It is deleted when you close the player.' : '';
     if (state.ownPlayer) {
         // Played as it is recorded, in the computer's own player. This window stays to stop that recording.
         state.player.external = true;
@@ -435,11 +475,7 @@ async function play(job, recording, started) {
             : 'This was already being recorded, so it is left as it is.';
         return true;
     }
-    const info = await streamInfo(job.request, job.terminalId, recording.id);
-    if (!stillOpen(job)) {
-        return false;  // closing the player already removed a recording made for it (state.player.cleanup)
-    }
     state.player.live = true;
-    state.player.src = info?.url || streamUrl(job.terminalId, recording.id);
+    state.player.src = info.url || streamUrl(job.terminalId, recording.id);
     return true;
 }

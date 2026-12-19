@@ -310,7 +310,7 @@ test('live: a recording the user chose to keep is left alone', async () => {
 });
 
 test('live: an existing recording is never cancelled', async () => {
-    stubFetch((path) => (path === 'active_recordings' ? [recording()] : assert.fail(path)));
+    stubFetch((path) => (path === 'active_recordings' ? [recording()] : (path === 'stream_info' ? { url: 'stream?signed=5', duration: null, seekable: false } : assert.fail(path))));
     assert.equal(await watch.watchLive(box(), instantly), true);
     assert.equal(state.player.cleanup, null);
     watch.closePlayer(async () => assert.fail('must not cancel'));
@@ -431,7 +431,7 @@ test('own player: live TV opens the growing recording there, and closing the pan
         assert.deepEqual(opened, ['play.m3u?terminal_id=t1&recording_id=5']);
         assert.equal(state.player.playlist, opened[0]);
         assert.equal(state.player.src, '', 'nothing plays in the page');
-        assert.equal(calls.some((c) => c.path === 'stream_info'), false);
+        assert.equal(calls.some((c) => c.path === 'stream_info'), true, 'it waits until the box has data for it');
         assert.match(state.player.status, /Close this when you have finished watching/);
         const cancel = [];
         watch.closePlayer(async (path, params) => { cancel.push(path); return {}; });
@@ -446,7 +446,7 @@ test('own player: live TV opens the growing recording there, and closing the pan
 test('own player: a programme already being recorded is opened and left alone', async () => {
     state.ownPlayer = true;
     try {
-        stubFetch((path) => (path === 'active_recordings' ? [recording()] : assert.fail(path)));
+        stubFetch((path) => (path === 'active_recordings' ? [recording()] : (path === 'stream_info' ? { url: 'stream?signed=5', duration: null, seekable: false } : assert.fail(path))));
         assert.equal(await watch.watchLive(box(), { ...instantly, open: () => {} }), true);
         assert.equal(state.player.cleanup, null);
         assert.match(state.player.status, /already being recorded/);
@@ -466,4 +466,67 @@ test('the playlist is opened through a link, so the browser hands it to the play
     } finally {
         window.HTMLAnchorElement.prototype.click = click;
     }
+});
+
+// ---- the box takes a booking but never records it ----
+
+function neverRecorded(existing) {
+    let listed = existing;
+    return stubFetch((path) => {
+        if (path === 'active_recordings') {
+            const answer = listed ? [recording()] : [];
+            listed = true;
+            return answer;
+        }
+        if (path === 'stream_info') return { ok: false, status: 502, json: { error: 'cannot be read' } };
+        return {};
+    });
+}
+
+test('live: a recording the box never writes is given up on, stopped and deleted, even if kept', async () => {
+    const calls = neverRecorded(false);
+    state.player.keep = true;
+    try {
+        assert.equal(await watch.watchLive(box(), instantly), false);
+        await watch.idle();
+        assert.equal(calls.filter((c) => c.path === 'stream_info').length, watch.READY_POLL_COUNT);
+        assert.equal(state.player.error, watch.NOT_RECORDING);
+        assert.equal(state.player.src, '', 'nothing is played');
+        assert.equal(state.player.cleanup, null);
+        assert.deepEqual(calls.map((c) => c.path).filter((p) => ['cancel_recording', 'delete_recording'].includes(p)),
+            ['cancel_recording', 'delete_recording']);
+    } finally {
+        state.player.keep = false;
+    }
+});
+
+test('live: one that was already being recorded is only reported, never removed', async () => {
+    const calls = neverRecorded(true);
+    assert.equal(await watch.watchLive(box(), instantly), false);
+    await watch.idle();
+    assert.equal(state.player.error, watch.NOT_RECORDING);
+    assert.equal(calls.some((c) => c.path === 'cancel_recording' || c.path === 'delete_recording'), false);
+});
+
+test('own player: nothing is opened when the box never writes the recording', async () => {
+    const opened = [];
+    state.ownPlayer = true;
+    try {
+        neverRecorded(false);
+        assert.equal(await watch.watchLive(box(), { ...instantly, open: (url) => opened.push(url) }), false);
+        assert.deepEqual(opened, []);
+        assert.equal(state.player.error, watch.NOT_RECORDING);
+    } finally {
+        state.ownPlayer = false;
+    }
+});
+
+test('live: closing the player while waiting for data stops the wait', async () => {
+    const calls = neverRecorded(false);
+    let polls = 0;
+    const deps = { ...instantly, sleep: async () => { if (++polls === 20) watch.closePlayer(async () => ({})); } };
+    assert.equal(await watch.watchLive(box(), deps), false);
+    await watch.idle();
+    assert.ok(calls.filter((c) => c.path === 'stream_info').length < watch.READY_POLL_COUNT);
+    assert.equal(state.player.error, '');
 });
