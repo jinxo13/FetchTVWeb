@@ -26,6 +26,8 @@ const state = reactive({
     recordings: [],
     // false until the list of recordings has first arrived from the server
     recordingsLoaded: false,
+    // the server passes on programme pictures from FetchTV-PVR (from /artwork_status)
+    artworkEnabled: false,
     // the day the guide shows ('' for today), as sent to the server
     epgForDate: '',
     // the best id for each channel, from /channels (null until it arrives)

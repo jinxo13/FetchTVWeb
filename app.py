@@ -28,6 +28,7 @@ from pyfetchtv.api.fetchtv_box_interface import RecordProgramParameters, RecordS
 import box_reader
 import channel_scan
 import channels
+import pvr_artwork
 from box_reader import BoxReadError
 
 MAX_FILENAME = 255
@@ -78,6 +79,8 @@ ACTION_ENDPOINTS = frozenset({
 DATA_DIR = Path(os.getenv('DATA_DIR', 'data'))
 channel_settings: channels.ChannelSettings | None = None
 scanner: channel_scan.ChannelScan | None = None
+# Programme pictures from FetchTV-PVR (FETCHTV_PVR_URL in .env), or None for none
+pictures: pvr_artwork.PvrArtwork | None = None
 
 app = Flask(__name__)
 # Logins last until the server restarts, unless SECRET_KEY is set
@@ -1045,6 +1048,25 @@ def recordings():
     return __valid_response(result)
 
 
+@app.get("/artwork_status")
+def artwork_status():
+    """Whether programme pictures can be asked for: FETCHTV_PVR_URL is set"""
+    return __valid_response({'enabled': pictures is not None})
+
+
+@app.get("/artwork")
+def artwork():
+    """A programme's picture from FetchTV-PVR: kind 'poster' (portrait) or 'landscape', by title"""
+    kind = request.args.get('kind', 'poster')
+    if kind not in pvr_artwork.KINDS:
+        return __error_response('kind must be poster or landscape', 400)
+    picture = pictures.picture(kind, request.args.get('title', '')) if pictures else None
+    if picture is None:
+        return Response(status=404, headers={'Cache-Control': 'no-store'})
+    return Response(picture.body, mimetype=picture.content_type,
+                    headers={'Cache-Control': 'private, ' + pvr_artwork.CACHE_CONTROL})
+
+
 def check_web_password():
     password = os.getenv('WEB_PASSWORD') or ''
     if not password:
@@ -1117,6 +1139,7 @@ if __name__ == "__main__":
     load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
     signal.signal(signal.SIGTERM, shutdown)
     check_web_password()
+    pictures = pvr_artwork.PvrArtwork.from_setting(os.getenv('FETCHTV_PVR_URL'))
     app.wsgi_app = ForwardedFor(app.wsgi_app, trusted_networks(os.getenv('TRUSTED_PROXIES', '')))
     with FetchTV(ping_sec=30) as client:
         start_client(client)

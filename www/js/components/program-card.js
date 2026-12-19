@@ -3,6 +3,7 @@ import myStore from "../store.js";
 import myProgramRecord from "./program-record-card.js";
 import myBooking from "../booking.js";
 import myActions from "../actions.js";
+import myProgramPoster from "./program-poster.js";
 
 const { defineComponent } = Vue;
 const utils = myUtils();
@@ -18,6 +19,7 @@ export default function programCard() {
 
 /** A programme found in the guide: when and where it is on, whether it is booked, and a button to book it */
 const programElement = defineComponent({
+    components: {'program-poster': myProgramPoster().posterElement},
     props: {
         match: Object
     },
@@ -87,10 +89,7 @@ const programElement = defineComponent({
     },
     template: `
     <div class="list-group-item list-group-item-action item-row py-2 cursor-pointer" @click="programClicked($event)">
-      <div class="d-flex flex-column gap-1 flex-none">
-        <img v-for="channel in logos.slice(0, 2)" :class="['channel-logo', 'channel-logo-md', {'channel-logo-plain': channel.plain}]" :src="channel.image_url"
-             :alt="channel.description || ''" :title="channel.description || ''">
-      </div>
+      <program-poster :title="program.title" :genre="program.genre" large/>
       <div class="flex-grow-1 min-w-0">
         <div class="d-flex align-items-center gap-2 min-w-0">
           <span class="fw-semibold text-truncate">{{ program.title }}</span>
@@ -100,6 +99,10 @@ const programElement = defineComponent({
         <div v-if="episodeTitle" class="small text-truncate">{{ episodeTitle }}</div>
         <div class="small text-body-secondary">{{ when }}</div>
         <p v-if="program.synopsis" class="small text-body-secondary mb-0 mt-1 line-clamp-2">{{ program.synopsis }}</p>
+        <div v-if="logos.length" class="d-flex gap-1 mt-1">
+          <img v-for="channel in logos.slice(0, 2)" :class="['channel-logo', 'channel-logo-md', {'channel-logo-plain': channel.plain}]" :src="channel.image_url"
+               :alt="channel.description || ''" :title="channel.description || ''">
+        </div>
         <div v-if="pending" class="small text-body-secondary mt-1" role="status">
           <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{ pending }}</div>
       </div>

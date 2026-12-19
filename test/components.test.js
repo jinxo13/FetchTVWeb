@@ -82,6 +82,26 @@ test('remote buttons follow the play state sent by the server (upper case)', asy
     assert.deepEqual(disabled('IDLE'), [true, true, true, true]);
 });
 
+test('now on the TV shows the programme\'s poster, with the channel logo below its details', async () => {
+    stubFetch(() => ({}));
+    state.artworkEnabled = true;
+    try {
+        const box = addBox({ channels: { 10: { id: 10, image_url: 'abc.png', name: 'ABC' } } });
+        // it arrives after the box does, from /current_program
+        box.current_program = { title: 'Bluey', genre: 'Children', start: 1_700_000_000_000, end: 1_700_000_600_000 };
+        view = mount(boxElement, { box });
+        await tick();
+        const img = view.root.querySelector('img.program-poster');
+        assert.equal(img.getAttribute('src'), 'artwork?kind=poster&title=Bluey');
+        assert.ok(img.classList.contains('program-poster-lg'), 'twice the list size');
+        const column = img.nextElementSibling;
+        assert.match(column.textContent, /Now on the TV\s*Bluey/);
+        assert.equal(column.lastElementChild.getAttribute('src'), 'abc.png');
+    } finally {
+        state.artworkEnabled = false;
+    }
+});
+
 test('pressing record sends the Record key to the box', async () => {
     const calls = stubFetch(() => ({ result: 'key sent' }));
     view = mount(boxElement, { box: addBox() });
@@ -310,7 +330,8 @@ test('in a list grouped by show, a recording leads with its episode', async () =
     addBox({ channels: { 10: { image_url: 'abc.png', description: 'ABC' } } });
     view = mount(recordingElement, { recording: recordingData(), type: 'stored', grouped: true });
     assert.equal(view.root.querySelector('.fw-semibold').textContent, 'S2 E3 · Pilot');
-    assert.equal(view.root.querySelector('img.channel-logo'), null, 'the show heading has the logo');
+    assert.equal(view.root.querySelector('img.channel-logo').getAttribute('src'), 'abc.png',
+        'each episode shows the channel it was recorded on');
 });
 
 test('a scheduled recording can be cancelled but not downloaded', async () => {

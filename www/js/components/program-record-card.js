@@ -4,6 +4,7 @@ import myModalPrompt from "./modal-prompt.js";
 import myBooking from "../booking.js";
 import myActions from "../actions.js";
 import myWatch from "../watch.js";
+import myProgramPoster from "./program-poster.js";
 
 const { defineComponent } = Vue;
 const prompt = myModalPrompt();
@@ -27,6 +28,7 @@ function showModal(match) {
 }
 
 const programRecordElement = defineComponent({
+    components: {'program-poster': myProgramPoster().posterElement},
     setup() {
         return {'state': state, ui: actions.ui}
     },
@@ -146,31 +148,34 @@ const programRecordElement = defineComponent({
             </div>
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
           </div>
-          <div class="modal-body">
-            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-              <span class="text-body-secondary"><i class="bi bi-clock me-1" aria-hidden="true"></i>{{ timeDetails }}</span>
-              <span v-if="booked.kind === 'S'" class="badge text-bg-danger"><i class="bi bi-collection me-1" aria-hidden="true"></i>Series recording</span>
-              <span v-else-if="booked.kind === 'P'" class="badge text-bg-danger"><i class="bi bi-record-circle me-1" aria-hidden="true"></i>Booked</span>
-            </div>
-            <p v-if="selectedProgram.synopsis" class="mb-3">{{ selectedProgram.synopsis }}</p>
-
-            <div v-if="onBox.length > 1 && !booked.kind" class="mb-2">
-              <div class="small text-body-secondary mb-1">Record on</div>
-              <div class="d-flex flex-wrap gap-2" role="radiogroup" aria-label="Channel">
-                <button v-for="(option, i) in onBox" type="button" role="radio" :aria-checked="i === programIndex"
-                        :class="['btn', 'btn-sm', 'p-1', i === programIndex ? 'btn-primary' : 'btn-outline-secondary']"
-                        @click="programIndex = i" :title="option.channel.description || option.channel.name">
-                  <img class="channel-logo channel-logo-md" :src="option.channel.image_url" :alt="option.channel.name">
-                </button>
+          <div class="modal-body d-flex gap-3">
+            <program-poster :title="selectedProgram.title" :genre="selectedProgram.genre" large/>
+            <div class="flex-grow-1 min-w-0">
+              <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                <span class="text-body-secondary"><i class="bi bi-clock me-1" aria-hidden="true"></i>{{ timeDetails }}</span>
+                <span v-if="booked.kind === 'S'" class="badge text-bg-danger"><i class="bi bi-collection me-1" aria-hidden="true"></i>Series recording</span>
+                <span v-else-if="booked.kind === 'P'" class="badge text-bg-danger"><i class="bi bi-record-circle me-1" aria-hidden="true"></i>Booked</span>
               </div>
+              <p v-if="selectedProgram.synopsis" class="mb-3">{{ selectedProgram.synopsis }}</p>
+
+              <div v-if="onBox.length > 1 && !booked.kind" class="mb-2">
+                <div class="small text-body-secondary mb-1">Record on</div>
+                <div class="d-flex flex-wrap gap-2" role="radiogroup" aria-label="Channel">
+                  <button v-for="(option, i) in onBox" type="button" role="radio" :aria-checked="i === programIndex"
+                          :class="['btn', 'btn-sm', 'p-1', i === programIndex ? 'btn-primary' : 'btn-outline-secondary']"
+                          @click="programIndex = i" :title="option.channel.description || option.channel.name">
+                    <img class="channel-logo channel-logo-md" :src="option.channel.image_url" :alt="option.channel.name">
+                  </button>
+                </div>
+              </div>
+              <div v-else-if="chosen" class="small text-body-secondary d-flex align-items-center gap-2">
+                <img class="channel-logo channel-logo-sm" :src="chosen.channel.image_url" alt="">{{ chosen.channel.description || chosen.channel.name }}
+              </div>
+              <div v-if="onBox.length === 0" class="alert alert-secondary small mb-0 mt-2">
+                None of this programme's channels are on the box, so it cannot be recorded.</div>
+              <div v-if="pending" class="small text-body-secondary mt-2" role="status">
+                <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{ pending }}</div>
             </div>
-            <div v-else-if="chosen" class="small text-body-secondary d-flex align-items-center gap-2">
-              <img class="channel-logo channel-logo-sm" :src="chosen.channel.image_url" alt="">{{ chosen.channel.description || chosen.channel.name }}
-            </div>
-            <div v-if="onBox.length === 0" class="alert alert-secondary small mb-0 mt-2">
-              None of this programme's channels are on the box, so it cannot be recorded.</div>
-            <div v-if="pending" class="small text-body-secondary mt-2" role="status">
-              <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{ pending }}</div>
           </div>
           <div class="modal-footer">
             <button v-if="onNow && chosen" @click="watchLive()" type="button" class="btn btn-primary me-auto"

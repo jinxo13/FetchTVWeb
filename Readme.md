@@ -173,6 +173,24 @@ Fetch does not say what is a movie or a documentary, so the type is worked out:
 - **Movies**: anything else of 75 minutes or more, except News, Special Interest and Music.
 - **Other**: the rest. Documentaries are mostly in the Special Interest genre, with lifestyle and reality shows.
 
+## Programme pictures
+
+Optionally, the recordings (on each show's heading when grouped by show), and the scheduled and series recordings
+show a poster of the show or movie, and what is on the TV (on Home), the guide's search results and a programme's
+own view (opened to record it) a larger one. The pictures come from
+[FetchTV-PVR](https://github.com/jinxo13/FetchTV-PVR), which looks titles up on TMDB: set `TMDB_API_KEY` there (see
+its "Show and movie pictures (TMDB)" section). Then set its address in `.env`:
+
+```dotenv
+FETCHTV_PVR_URL=http://192.168.1.10:5004
+```
+
+Only FetchTV-PVR serves these pictures; other PVRs do not. FetchTVWeb fetches each picture from the PVR and passes
+it on, so the browser never needs to reach the PVR, and a page served over HTTPS still shows them. When the PVR does
+not answer, FetchTVWeb stops asking it for a minute and the pages show no pictures until it is back. News and sport
+get no picture. A title's first lookup waits for TMDB, so a long list fills in gradually the first time. Correct a
+wrong match on the PVR's `/artwork` page.
+
 ## Channels
 
 The box lists most channels several times: the same station from other transmitters and regions, and in SD and HD.

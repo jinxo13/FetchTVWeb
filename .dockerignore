@@ -4,6 +4,7 @@
 !box_reader.py
 !channels.py
 !channel_scan.py
+!pvr_artwork.py
 !stream_check.py
 !www/
 **/.env*

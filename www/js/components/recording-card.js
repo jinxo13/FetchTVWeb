@@ -4,6 +4,7 @@ import myModalPrompt from "./modal-prompt.js";
 import myWatch from "../watch.js";
 import myActions from "../actions.js";
 import myStreamLink from "./stream-link.js";
+import myProgramPoster from "./program-poster.js";
 
 const { defineComponent } = Vue;
 const prompt = myModalPrompt();
@@ -22,7 +23,7 @@ export default function recordingCard() {
  * ("grouped"), the show's name is in the group's heading, so the row leads with the episode.
  */
 const recordingElement = defineComponent({
-    components: {'stream-link': myStreamLink().streamLinkElement},
+    components: {'stream-link': myStreamLink().streamLinkElement, 'program-poster': myProgramPoster().posterElement},
     props: {
         recording: Object,
         type: String,
@@ -144,8 +145,7 @@ const recordingElement = defineComponent({
     },
     template: `
     <div :class="['list-group-item', 'item-row', 'py-2', {'is-pending': pending}]">
-      <img v-if="!grouped && channel" class="channel-logo channel-logo-md mt-1" :src="channel.image_url"
-           :alt="channel.description || ''" :title="channel.description || ''">
+      <program-poster v-if="!grouped" :title="recording.name"/>
       <div class="flex-grow-1 min-w-0">
         <div class="d-flex align-items-center gap-2 min-w-0">
           <span v-if="type === 'record' && recordingNow" class="badge text-bg-danger d-inline-flex align-items-center gap-1 flex-none">
@@ -157,6 +157,8 @@ const recordingElement = defineComponent({
         <div class="small text-body-secondary">{{ details }}</div>
         <p v-if="recording.description" :class="['small', 'text-body-secondary', 'mb-0', 'mt-1', 'cursor-pointer', {'line-clamp-2': !expanded}]"
            @click="expanded = !expanded" :title="expanded ? '' : 'Show more'">{{ recording.description }}</p>
+        <img v-if="channel" class="channel-logo channel-logo-md d-block mt-1" :src="channel.image_url"
+             :alt="channel.description || ''" :title="channel.description || ''">
         <div v-if="pending" class="small text-body-secondary mt-1" role="status">
           <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{ pending }}</div>
       </div>

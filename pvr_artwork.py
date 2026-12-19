@@ -1,0 +1,93 @@
+"""Programme pictures from FetchTV-PVR (https://github.com/jinxo13/FetchTV-PVR).
+
+FetchTV-PVR looks titles up on TMDB and serves their pictures at /artwork/poster and /artwork/landscape. This
+server passes them on, so the browser needs neither the PVR's address nor a way to reach it, and an HTTPS page does
+not load pictures over plain HTTP. When the PVR does not answer, it is not asked again for a while, so pages stay
+quick while it is off.
+"""
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from dataclasses import dataclass
+from urllib.parse import urlsplit
+
+import requests
+
+logger = logging.getLogger(__name__)
+
+KINDS = ('poster', 'landscape')
+TIMEOUT_SEC = (2, 15)  # connecting, then each read: a first lookup waits for TMDB
+RETRY_SEC = 60  # after the PVR failed to answer, do not ask it again for this long
+MAX_BYTES = 5 * 1024 * 1024
+IMAGE_TYPES = ('image/jpeg', 'image/png', 'image/webp')
+CACHE_CONTROL = 'max-age=86400'
+
+
+@dataclass(frozen=True)
+class Picture:
+    body: bytes
+    content_type: str
+
+
+class PvrArtwork:
+    """Asks a FetchTV-PVR at base_url for programme pictures"""
+
+    def __init__(self, base_url: str, get=requests.get, clock=time.monotonic):
+        self.base_url = base_url.rstrip('/')
+        self._get = get
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._down_until = 0.0
+
+    @staticmethod
+    def from_setting(value: str | None) -> PvrArtwork | None:
+        """The PVR named by FETCHTV_PVR_URL, or None when it is not set (or is not an http(s) address)"""
+        value = (value or '').strip()
+        if not value:
+            return None
+        if urlsplit(value).scheme not in ('http', 'https') or not urlsplit(value).netloc:
+            logger.error('FETCHTV_PVR_URL is not an http(s) address, so there are no programme pictures')
+            return None
+        return PvrArtwork(value)
+
+    def picture(self, kind: str, title: str) -> Picture | None:
+        """The picture of a title ('poster' or 'landscape'), or None when there is none or the PVR is unavailable"""
+        title = (title or '').strip()
+        if kind not in KINDS or not title or self._resting():
+            return None
+        try:
+            with self._get(f'{self.base_url}/artwork/{kind}', params={'title': title}, timeout=TIMEOUT_SEC,
+                           stream=True) as answer:
+                if answer.status_code == 404:
+                    return None  # no picture for this title, or the PVR has no TMDB key
+                if answer.status_code != 200:
+                    raise requests.HTTPError(f'answered {answer.status_code}')
+                content_type = answer.headers.get('Content-Type', '').split(';')[0].strip().lower()
+                if content_type not in IMAGE_TYPES:
+                    raise requests.HTTPError(f'sent {content_type or "no type"}, not a picture')
+                body = self._read(answer)
+        except (requests.RequestException, OSError) as err:
+            self._rest(err)
+            return None
+        return Picture(body, content_type) if body else None
+
+    @staticmethod
+    def _read(answer) -> bytes | None:
+        body = bytearray()
+        for chunk in answer.iter_content(64 * 1024):
+            body += chunk
+            if len(body) > MAX_BYTES:
+                logger.warning('A picture from FetchTV-PVR is over %d bytes: not shown', MAX_BYTES)
+                return None
+        return bytes(body)
+
+    def _resting(self) -> bool:
+        with self._lock:
+            return self._clock() < self._down_until
+
+    def _rest(self, err: Exception) -> None:
+        with self._lock:
+            self._down_until = self._clock() + RETRY_SEC
+        logger.warning('FetchTV-PVR did not give a picture (%s): not asking again for %d seconds', err, RETRY_SEC)

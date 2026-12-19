@@ -19,6 +19,7 @@ import app
 import box_reader
 import channel_scan
 import channels
+import pvr_artwork
 from box_fakes import FakeBox, clocked_stream
 from pyfetchtv.api.const.message_types import MessageType, MessageTypeIn
 from pyfetchtv.api.const.remote_keys import RemoteKey
@@ -126,6 +127,45 @@ class StartupTests(unittest.TestCase):
     def test_shutdown_signal_handler_exits(self):
         with self.assertRaises(SystemExit):
             app.shutdown(15, None)
+
+
+class ArtworkTests(AppTestCase):
+    def use_pictures(self, picture):
+        pictures = Mock(spec=pvr_artwork.PvrArtwork)
+        pictures.picture.return_value = picture
+        self.enterContext(patch.object(app, "pictures", pictures))
+        return pictures
+
+    def test_off_without_fetchtv_pvr_url(self):
+        self.enterContext(patch.object(app, "pictures", None))
+        self.assertEqual(self.get("/artwork_status").json, {"enabled": False})
+        self.assertEqual(self.get("/artwork", title="Show").status_code, 404)
+
+    def test_a_poster_is_passed_on(self):
+        pictures = self.use_pictures(pvr_artwork.Picture(b"jpeg", "image/jpeg"))
+        self.assertEqual(self.get("/artwork_status").json, {"enabled": True})
+        response = self.get("/artwork", title="Show")
+        self.assertEqual((response.status_code, response.data, response.mimetype), (200, b"jpeg", "image/jpeg"))
+        self.assertEqual(response.headers["Cache-Control"], "private, max-age=86400")
+        pictures.picture.assert_called_once_with("poster", "Show")
+
+    def test_a_landscape_picture_and_no_picture(self):
+        pictures = self.use_pictures(None)
+        response = self.get("/artwork", kind="landscape", title="News")
+        self.assertEqual((response.status_code, response.headers["Cache-Control"]), (404, "no-store"))
+        pictures.picture.assert_called_once_with("landscape", "News")
+
+    def test_a_bad_kind_is_refused(self):
+        pictures = self.use_pictures(None)
+        self.assertEqual(self.get("/artwork", kind="banner", title="Show").status_code, 400)
+        pictures.picture.assert_not_called()
+
+    def test_needs_a_login(self):
+        self.use_pictures(pvr_artwork.Picture(b"jpeg", "image/jpeg"))
+        with self.http.session_transaction() as session:
+            session.clear()
+        self.assertEqual(self.get("/artwork", title="Show").status_code, 401)
+        self.assertEqual(self.get("/artwork_status").status_code, 401)
 
 
 class StaticFileTests(AppTestCase):

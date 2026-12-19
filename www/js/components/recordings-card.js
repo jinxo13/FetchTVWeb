@@ -3,6 +3,7 @@ import myRecordingElement from "./recording-card.js";
 import myUtils from "../utils.js";
 import myActions from "../actions.js";
 import myModalPrompt from "./modal-prompt.js";
+import myProgramPoster from "./program-poster.js";
 
 export default function recordingsCard() {
     return {recordingsElement, classify, findDuplicates};
@@ -86,7 +87,8 @@ const recordingsElement = defineComponent({
         }
     },
     components: {
-        'recording-item': recordingElement
+        'recording-item': recordingElement,
+        'program-poster': myProgramPoster().posterElement
     },
     watch: {
         filter() { this.saveSettings() },
@@ -208,9 +210,6 @@ const recordingsElement = defineComponent({
                 actions.toast('Deleted ' + (count === 1 ? '1 recording' : count + ' recordings') + ' of ' + show.name)
             }
         },
-        channelOf(recording) {
-            return myStore.getBox(recording.terminal_id)?.channels?.[recording.channel_id] || null
-        },
         saveSettings() {
             try {
                 globalThis.localStorage?.setItem(SETTINGS_KEY,
@@ -263,7 +262,7 @@ const recordingsElement = defineComponent({
           <button type="button" class="list-group-item list-group-item-action show-header py-2" @click="toggle(show)"
                   :aria-expanded="isExpanded(show)" :aria-controls="show.id">
             <i class="bi bi-chevron-right text-body-secondary" aria-hidden="true"></i>
-            <img v-if="channelOf(show.first)" class="channel-logo channel-logo-md" :src="channelOf(show.first).image_url" alt="">
+            <program-poster :title="show.name"/>
             <span class="flex-grow-1 min-w-0">
               <span class="d-block fw-semibold text-truncate">{{ show.name }}</span>
               <span class="d-block small text-body-secondary">{{ showSummary(show) }}</span>

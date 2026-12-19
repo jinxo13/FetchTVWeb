@@ -5,6 +5,7 @@ import myUtils from "../utils.js";
 import myActions from "../actions.js";
 import myChannelElement from "./modal-channels.js";
 import myWatch from "../watch.js";
+import myProgramPoster from "./program-poster.js";
 
 export default()=>({
     boxElement
@@ -38,7 +39,8 @@ const { defineComponent } = Vue;
     },
     components: {
         'modal-channels': channelElement,
-        'active-recordings-card': activeRecordingsElement
+        'active-recordings-card': activeRecordingsElement,
+        'program-poster': myProgramPoster().posterElement
     },
     methods: {
         getTime: utils.getTime,
@@ -250,12 +252,13 @@ const { defineComponent } = Vue;
         <modal-channels v-if="this.box.channels" :boxId="this.box.terminal_id"/>
 
         <div class="d-flex align-items-center gap-3 p-2 mt-3 rounded-3 bg-body-tertiary">
-          <img v-if="this.current_channel" class="channel-logo channel-logo-md" :src="this.current_channel.image_url"
-               :alt="this.current_channel.name">
+          <program-poster :title="box.current_program?.title" :genre="box.current_program?.genre" large/>
           <div class="flex-grow-1 min-w-0">
             <div class="small text-body-secondary">Now on the TV</div>
             <div class="fw-semibold text-truncate">{{ currentProgramTitle }}</div>
             <div class="small text-body-secondary">{{ currentProgramDetail }}</div>
+            <img v-if="this.current_channel" class="channel-logo channel-logo-md d-block mt-1" :src="this.current_channel.image_url"
+                 :alt="this.current_channel.name">
           </div>
           <span :class="['badge', 'rounded-pill', statusClass]">{{ boxStateLabel }}</span>
         </div>
