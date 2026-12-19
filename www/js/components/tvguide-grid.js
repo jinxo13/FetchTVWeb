@@ -35,7 +35,7 @@ const guideElement = defineComponent({
         channels: Object
     },
     setup() {
-        return {'state': state, SLOTS}
+        return {'state': state, SLOTS, PROGRAM_KINDS: utils.PROGRAM_KINDS}
     },
     data() {
         return {
@@ -44,6 +44,9 @@ const guideElement = defineComponent({
             channelFilter: 'All',
             channelQuery: '',
             programQuery: '',
+            // only programmes of this type (utils.programKind) or genre, '' for any
+            kindFilter: '',
+            genreFilter: '',
             matchIndex: -1,
             loadingEpg: false,
             now: Date.now()
@@ -102,13 +105,32 @@ const guideElement = defineComponent({
                 result = result.filter(({channel}) =>
                     [channel.name, channel.description].some((t) => (t || '').toLowerCase().includes(query)))
             }
-            if (this.findText) {
+            if (this.filtering) {
                 result = result.filter((channel) => this.sortPrograms(channel.programs).some((p) => this.isMatch(p)))
             }
             return result
         },
         findText() {
             return this.programQuery.trim().toLowerCase()
+        },
+        /** Programmes are being picked out: by name, type or genre */
+        filtering() {
+            return !!(this.findText || this.kindFilter || this.genreFilter)
+        },
+        /** The genres in the day's guide, for the genre filter */
+        genres() {
+            const genres = new Set()
+            for (const channel of state.epg || []) {
+                for (const program of channel.programs || []) {
+                    if (program.genre) {
+                        genres.add(String(program.genre).trim())
+                    }
+                }
+            }
+            if (this.genreFilter) {
+                genres.add(this.genreFilter)
+            }
+            return [...genres].sort((a, b) => a.localeCompare(b))
         },
         /** The box's logos (as on the Channels page), by guide channel id; the guide's own logos are used for the rest */
         boxLogos() {
@@ -122,7 +144,7 @@ const guideElement = defineComponent({
         },
         /** The programmes found, in time order (then channel order) */
         found() {
-            if (!this.findText) {
+            if (!this.filtering) {
                 return []
             }
             const found = []
@@ -172,9 +194,24 @@ const guideElement = defineComponent({
         isRecording(program) {
             return booking.status(program).kind
         },
+        /** Whether a programme passes the filters (name, type and genre): false when nothing is being filtered */
         isMatch(program) {
-            return !!this.findText &&
-                [program.title, program.episode_title].some((t) => (t || '').toLowerCase().includes(this.findText))
+            if (!this.filtering) {
+                return false
+            }
+            if (this.findText &&
+                ![program.title, program.episode_title].some((t) => (t || '').toLowerCase().includes(this.findText))) {
+                return false
+            }
+            if (this.kindFilter && utils.programKind(program) !== this.kindFilter) {
+                return false
+            }
+            return !this.genreFilter || String(program.genre || '').trim() === this.genreFilter
+        },
+        clearFilters() {
+            this.programQuery = ''
+            this.kindFilter = ''
+            this.genreFilter = ''
         },
         /** Scrolls to the next programme found (or the previous, with -1), starting from the first not yet over */
         nextMatch(step = 1) {
@@ -243,7 +280,7 @@ const guideElement = defineComponent({
                 .finally(() => {
                     if (request === this.requests) {
                         this.loadingEpg = false
-                        this.$nextTick(() => (this.findText ? this.nextMatch(1) : this.scrollToNow()))
+                        this.$nextTick(() => (this.filtering ? this.nextMatch(1) : this.scrollToNow()))
                     }
                 })
         },
@@ -260,6 +297,12 @@ const guideElement = defineComponent({
                 Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 0
             guide.scrollLeft = Math.max(0, ((this.now - this.start) / HALF_HOUR - 1) * slot)
         },
+        /** The filters changed: go to the first programme that passes them, once the grid has caught up */
+        findAgain(delay) {
+            this.matchIndex = -1
+            clearTimeout(this.findTimer)
+            this.findTimer = setTimeout(() => (this.filtering ? this.nextMatch(1) : this.scrollToNow()), delay)
+        },
         tabShown(event) {
             if (event.detail === '#guide') {
                 this.now = Date.now()
@@ -269,9 +312,13 @@ const guideElement = defineComponent({
     },
     watch: {
         programQuery() {
-            this.matchIndex = -1
-            clearTimeout(this.findTimer)
-            this.findTimer = setTimeout(() => this.nextMatch(1), 400)
+            this.findAgain(400)
+        },
+        kindFilter() {
+            this.findAgain(0)
+        },
+        genreFilter() {
+            this.findAgain(0)
         },
         dayOffset() {
             this.matchIndex = -1
@@ -308,7 +355,7 @@ const guideElement = defineComponent({
         <span class="input-group-text"><i class="bi bi-search" aria-hidden="true"></i></span>
         <input v-model="programQuery" type="search" class="form-control" placeholder="Find a programme"
                aria-label="Find a programme in the guide" id="guideFind">
-        <template v-if="findText">
+        <template v-if="filtering">
           <span class="input-group-text small" role="status">{{ found.length ? (matchIndex + 1 || '–') + ' of ' + found.length : 'None' }}</span>
           <button type="button" class="btn btn-outline-secondary" @click="nextMatch(-1)" :disabled="!found.length"
                   aria-label="Previous match" title="Previous"><i class="bi bi-chevron-left" aria-hidden="true"></i></button>
@@ -316,6 +363,16 @@ const guideElement = defineComponent({
                   aria-label="Next match" title="Next (Enter)"><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
         </template>
       </form>
+      <select v-model="kindFilter" :class="['form-select', 'form-select-sm', 'w-auto', {'border-primary': kindFilter}]"
+              aria-label="Type of programme" title="The guide does not mark movies: a long programme with no episode details counts as one">
+        <option value="">Any type</option>
+        <option v-for="kind in PROGRAM_KINDS" :value="kind[0]">{{ kind[1] }}</option>
+      </select>
+      <select v-model="genreFilter" :class="['form-select', 'form-select-sm', 'w-auto', {'border-primary': genreFilter}]" aria-label="Genre">
+        <option value="">Any genre</option>
+        <option v-for="genre in genres" :value="genre">{{ genre }}</option>
+      </select>
+      <button v-if="kindFilter || genreFilter" type="button" class="btn btn-sm btn-link px-1" @click="clearFilters()">Clear</button>
       <select v-if="!choice" v-model="regionFilter" class="form-select form-select-sm w-auto" aria-label="Region">
         <option v-for="region in regions" :value="region.id">{{ region.location }}</option>
       </select>
@@ -337,7 +394,8 @@ const guideElement = defineComponent({
       <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Loading the guide…
     </div>
     <div v-else-if="filteredChannels.length === 0" class="text-center text-body-secondary py-5">
-      <template v-if="findText">Nothing in this day's guide matches “{{ programQuery.trim() }}”. Try another day, or the Search tab for the whole week.</template>
+      <template v-if="findText">Nothing in this day's guide matches “{{ programQuery.trim() }}”<template v-if="kindFilter || genreFilter"> with these filters</template>. Try another day, or the Search tab for the whole week.</template>
+      <template v-else-if="filtering">Nothing in this day's guide passes these filters. <button type="button" class="btn btn-link p-0 align-baseline" @click="clearFilters()">Clear them</button></template>
       <template v-else>No channels match.</template>
     </div>
     <div v-else ref="guide" id="tvGuide" class="guide">
@@ -356,7 +414,7 @@ const guideElement = defineComponent({
           <div class="guide-programs">
             <button v-for="program in sortPrograms(channel.programs)" :key="program.program_id" type="button"
                     :class="['guide-program', 'program', {'on-now': isOnNow(program), 'recording': isRecording(program),
-                             'match': isMatch(program), 'dimmed': findText && !isMatch(program), 'current': program === currentMatch}]"
+                             'match': isMatch(program), 'dimmed': filtering && !isMatch(program), 'current': program === currentMatch}]"
                     :style="programStyle(program)" :title="getHoverDetails(program)" :name="program.id"
                     :seriesLink="program.series_link" @click="programClicked(program, $event)">
               <div class="title"><i v-if="isRecording(program)" class="bi bi-record-circle-fill text-danger me-1"

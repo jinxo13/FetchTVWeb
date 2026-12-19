@@ -58,8 +58,8 @@ def box_json():
     }
 
 
-def program_row(program_id="p1", title="News"):
-    return [program_id, title, 1000, 2000, 1, "PG", "", 0, "News", "SL", "Ep", "1", "2", "SID", "EP1"]
+def program_row(program_id="p1", title="News", start=1000, end=2000):
+    return [program_id, title, start, end, 1, "PG", "", 0, "News", "SL", "Ep", "1", "2", "SID", "EP1"]
 
 
 class AppTestCase(unittest.TestCase):
@@ -225,6 +225,20 @@ class ReadEndpointTests(AppTestCase):
         self.assertEqual([r["location"] for r in result[0]["regions"]], ["Adelaide"])
         self.assertEqual(result[0]["programs"][0]["epg_channel_id"], "500")
         self.assertEqual(self.get("/epg").status_code, 200)  # defaults to now
+
+    def test_on_now(self):
+        now = int(time.time() * 1000)
+        hour = 3600 * 1000
+        self.client.get_epg.return_value = {
+            "500": [Program(program_row("p1", "Earlier", now - 2 * hour, now - hour), {}),
+                    Program(program_row("p2", "On now", now - hour, now + hour), {}),
+                    Program(program_row("p3", "Later", now + hour, now + 2 * hour), {})],
+            "501": [Program(program_row("p4", "Tomorrow", now + 20 * hour, now + 21 * hour), {})],
+            "502": []}
+        result = self.get("/on_now").json
+        self.assertEqual(list(result), ["500"])
+        self.assertEqual(result["500"]["title"], "On now")
+        self.assertEqual(result["500"]["epg_channel_id"], "500")
 
     def test_epg_rejects_a_bad_date(self):
         self.assertEqual(self.get("/epg", for_date="yesterday").status_code, 400)

@@ -306,6 +306,18 @@ def epg():
     return __valid_response(results)
 
 
+@app.get("/on_now")
+def on_now():
+    """What is on each guide channel now: {guide channel id: programme}. Channels with nothing on are left out."""
+    now_msec = int(time.time() * 1000)
+    result = {}
+    for epg_id, programs in fetchtv.get_epg(datetime.now()).items():
+        current = next((p for p in programs if p.start <= now_msec < p.end), None)
+        if current:
+            result[str(epg_id)] = {**current.to_dict(), 'epg_channel_id': str(epg_id)}
+    return __valid_response(result)
+
+
 @app.get("/epg_regions")
 def epg_regions():
     result = [region.to_dict() for region in fetchtv.epg_regions.values()]

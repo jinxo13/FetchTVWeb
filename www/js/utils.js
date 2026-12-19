@@ -11,7 +11,9 @@ export default ()=>({
     episodeLabel,
     durationLabel,
     dayLabel,
-    timeRange
+    timeRange,
+    programKind,
+    PROGRAM_KINDS
 })
 
 const weekday = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
@@ -99,6 +101,30 @@ function dayLabel(msec, now = Date.now()) {
         options.year = 'numeric'
     }
     return day.toLocaleDateString([], options)
+}
+
+// The guide has no type of programme, and no movie genre (movies come as Comedy, Drama, Action & Adventure...).
+// A long programme without a season, episode or episode title, outside the factual genres, is probably a movie.
+const MOVIE_MINUTES = 75
+const NOT_MOVIES = new Set(['news', 'special interest', 'music'])
+const PROGRAM_KINDS = [['movie', 'Movies'], ['series', 'Series'], ['news', 'News'], ['sport', 'Sport'], ['other', 'Other']]
+
+/** A guide programme's type, worked out from its details: movie, series, news, sport or other */
+function programKind(program) {
+    const genre = String(program?.genre || '').trim().toLowerCase()
+    if (genre === 'news') {
+        return 'news'
+    }
+    if (genre.startsWith('sport')) {
+        return 'sport'
+    }
+    if (program.series_no || program.episode_no || program.episode_title) {
+        return 'series'
+    }
+    if (!NOT_MOVIES.has(genre) && program.end - program.start >= MOVIE_MINUTES * 60000) {
+        return 'movie'
+    }
+    return 'other'
 }
 
 /** "8:30 pm – 9:30 pm" */

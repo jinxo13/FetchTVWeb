@@ -11,6 +11,8 @@ export default ()=>({
     closePlayer,
     watchRecording,
     watchLive,
+    watchProgram,
+    findProgramRecording,
     idle,
     latestMessageTime,
     recordingFailed,
@@ -175,24 +177,25 @@ function removeRecording(request, terminalId, programId, recordingId) {
 /**
  * The player was closed after the box was told to record, but before the recording showed up.
  * Look for it for a while and cancel it, so closing the player does not leave a recording behind.
+ * `find(recordings, now)` picks the recording that was asked for from the box's list.
  */
-function cancelLater(request, box, channelId, deps) {
-    return track(cancelLaterNow(request, box, channelId, deps));
+function cancelLater(request, terminalId, find, deps) {
+    return track(cancelLaterNow(request, terminalId, find, deps));
 }
 
-async function cancelLaterNow(request, box, channelId, deps) {
+async function cancelLaterNow(request, terminalId, find, deps) {
     const sleep = deps.sleep || utils.sleep;
     const now = deps.now || (() => Date.now());
     for (let i = 0; i < LIVE_POLL_COUNT; i++) {
         await sleep(LIVE_POLL_MSEC);
         let recording = null;
         try {
-            recording = findLiveRecording(await fetchActiveRecordings(request, box.terminal_id), box.terminal_id, channelId, now());
+            recording = find(await fetchActiveRecordings(request, terminalId), now());
         } catch (err) {
             return;
         }
         if (recording) {
-            await removeRecording(request, box.terminal_id, recording.program_id, recording.id);
+            await removeRecording(request, terminalId, recording.program_id, recording.id);
             return;
         }
     }
@@ -232,18 +235,68 @@ async function fetchActiveRecordings(request, terminalId) {
  * recording while it is being made. An existing recording of the program is used if there is one.
  */
 async function watchLive(box, deps = {}) {
-    const request = deps.request || utils.request;
-    const sleep = deps.sleep || utils.sleep;
-    const now = deps.now || (() => Date.now());
     const channelId = box.state.channel_id;
     const title = box.current_program.title || 'Live TV';
     if (!channelId) {
         showPlayer(title, '', {error: 'The box is not showing a channel.'});
         return false;
     }
+    return recordAndPlay({
+        terminalId: box.terminal_id,
+        title,
+        find: (recordings, now) => findLiveRecording(recordings, box.terminal_id, channelId, now),
+        // the Record key records what the TV shows, without changing the channel
+        record: (request) => request('send_remote_key', {terminal_id: box.terminal_id, remote_key: 'Record'})
+    }, deps);
+}
+
+/**
+ * The recording of a guide programme that is on now: the booking of that programme once it has started, or
+ * failing that whatever is being recorded on its channel now (the same broadcast).
+ */
+function findProgramRecording(recordings, terminalId, programId, channelId, now) {
+    const booked = (recordings || []).find(function (rec) {
+        return rec.terminal_id === terminalId && Number(rec.program_id) === Number(programId) &&
+            rec.record_start <= now && now <= rec.record_end
+    });
+    return booked || findLiveRecording(recordings, terminalId, channelId, now);
+}
+
+/**
+ * Watch a programme from the guide that is on now, on any channel: book it (on the box's best id for the
+ * channel, as Record does) and play the recording as it grows. The TV's channel is not changed. A recording
+ * that was already being made is used as it is, and left alone afterwards.
+ * `option` is a channel the programme can be recorded on: {epgChannelId, programId, channel} (see booking.js).
+ */
+async function watchProgram(program, option, deps = {}) {
+    const box = deps.box || Object.values(state.boxes)[0];
+    const title = program.title + (program.episode_title ? ' - ' + program.episode_title : '');
+    if (!box) {
+        showPlayer(title, '', {error: 'No Fetch box was found.'});
+        return false;
+    }
+    const channelId = option.channel?.id;
+    return recordAndPlay({
+        terminalId: box.terminal_id,
+        title,
+        find: (recordings, now) => findProgramRecording(recordings, box.terminal_id, option.programId, channelId, now),
+        record: (request) => request('record_program', {epg_program_id: program.epg_program_id,
+            program_id: option.programId, epg_channel_id: option.epgChannelId})
+    }, deps);
+}
+
+/**
+ * Play a recording in progress, starting one first if there is none: `find(recordings, now)` looks for it in the
+ * box's list, `record(request)` asks the box to record. A recording started here is removed when the player
+ * closes (unless the user keeps it); one that was already there is never touched.
+ */
+async function recordAndPlay({terminalId, title, find, record}, deps) {
+    const request = deps.request || utils.request;
+    const sleep = deps.sleep || utils.sleep;
+    const now = deps.now || (() => Date.now());
     showPlayer(title, '', {status: 'Looking for a recording of this program...'});
     const session = playerSession;
-    let recording = findLiveRecording(await fetchActiveRecordings(request, box.terminal_id), box.terminal_id, channelId, now());
+    let recording = find(await fetchActiveRecordings(request, terminalId), now());
     if (session !== playerSession) {
         return false;
     }
@@ -254,13 +307,13 @@ async function watchLive(box, deps = {}) {
         if (session !== playerSession) {
             return false;
         }
-        const response = await request('send_remote_key', {terminal_id: box.terminal_id, remote_key: 'Record'});
+        const response = await record(request);
         if (response.ok) {
             started = true;
         }
         if (session !== playerSession) {
             if (started) {
-                cancelLater(request, box, channelId, deps);
+                cancelLater(request, terminalId, find, deps);
             }
             return false;
         }
@@ -272,11 +325,11 @@ async function watchLive(box, deps = {}) {
         for (let i = 0; i < LIVE_POLL_COUNT && !recording; i++) {
             await sleep(LIVE_POLL_MSEC);
             if (session !== playerSession) {
-                cancelLater(request, box, channelId, deps);
+                cancelLater(request, terminalId, find, deps);
                 return false;
             }
-            recording = findLiveRecording(await fetchActiveRecordings(request, box.terminal_id), box.terminal_id, channelId, now());
-            if (!recording && await recordingFailed(request, box.terminal_id, since)) {
+            recording = find(await fetchActiveRecordings(request, terminalId), now());
+            if (!recording && await recordingFailed(request, terminalId, since)) {
                 if (session === playerSession) {
                     state.player.status = '';
                     state.player.error = 'The box could not start a recording. It may already be recording as many programs as it can.';
@@ -286,9 +339,9 @@ async function watchLive(box, deps = {}) {
         }
         if (session !== playerSession) {
             if (recording) {
-                removeRecording(request, box.terminal_id, recording.program_id, recording.id);
+                removeRecording(request, terminalId, recording.program_id, recording.id);
             } else {
-                cancelLater(request, box, channelId, deps);
+                cancelLater(request, terminalId, find, deps);
             }
             return false;
         }
@@ -300,16 +353,16 @@ async function watchLive(box, deps = {}) {
     }
     if (started) {
         // Remove the recording again when the player closes, unless the user wants to keep it
-        state.player.cleanup = {terminal_id: box.terminal_id, program_id: recording.program_id, recording_id: recording.id};
+        state.player.cleanup = {terminal_id: terminalId, program_id: recording.program_id, recording_id: recording.id};
         state.player.status = 'A recording was started to play this. It is deleted when you close the player.';
     } else {
         state.player.status = '';
     }
-    const info = await streamInfo(request, box.terminal_id, recording.id);
+    const info = await streamInfo(request, terminalId, recording.id);
     if (session !== playerSession) {
         return false;  // closing the player already removed a recording made for it (state.player.cleanup)
     }
     state.player.live = true;
-    state.player.src = info?.url || streamUrl(box.terminal_id, recording.id);
+    state.player.src = info?.url || streamUrl(terminalId, recording.id);
     return true;
 }

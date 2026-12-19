@@ -1,5 +1,6 @@
 import myStore from "../store.js";
 import myActions from "../actions.js";
+import myUtils from "../utils.js";
 
 const { defineComponent } = Vue;
 
@@ -9,6 +10,9 @@ export default()=>({
 
 const actions = myActions();
 const store = myStore();
+const utils = myUtils();
+// While the list is open, what is on is fetched again this often
+const ON_NOW_MSEC = 60 * 1000;
 
 const channelElement = defineComponent({
     props: {
@@ -18,7 +22,10 @@ const channelElement = defineComponent({
         return {
             box: store.getBox(this.boxId),
             kind: 'all',
-            query: ''
+            query: '',
+            // what is on now, by guide channel id (from /on_now, fetched when the list opens)
+            onNow: {},
+            now: Date.now()
         }
     },
     setup() {
@@ -39,7 +46,8 @@ const channelElement = defineComponent({
             const choice = this.choice
             const number = (c) => Number(c.number ?? Infinity)
             return Object.values(this.box.channels || {})
-                .filter((c) => !choice?.hidesChannel(c.id))
+                // the best id of each channel only; radio, which the choice leaves out, with the Radio button
+                .filter((c) => !choice || choice.chosen(c.id) || (this.kind === 'radio' && !choice.hidesChannel(c.id)))
                 .filter((c) => kinds[this.kind](c))
                 .filter((c) => !query || [c.name, c.description, String(c.number ?? '')].some((t) => (t || '').toLowerCase().includes(query)))
                 .sort((a, b) => (number(a) - number(b)) || a.name.localeCompare(b.name))
@@ -56,6 +64,36 @@ const channelElement = defineComponent({
     },
     methods: {
         setShowAll: store.setShowAllChannels,
+        /** The programme on a channel now, if the guide has it and it has not ended */
+        programOn(channel) {
+            const program = this.onNow[String(channel.epg_id)]
+            return program && program.start <= this.now && this.now < program.end ? program : null
+        },
+        programDetail(program) {
+            return 'until ' + utils.getTime(program.end)
+        },
+        programProgress(program) {
+            return Math.round((this.now - program.start) / (program.end - program.start) * 100)
+        },
+        async loadOnNow() {
+            this.now = Date.now()
+            try {
+                const response = await utils.request('on_now', {})
+                if (response.ok) {
+                    this.onNow = (await response.json()) || {}
+                }
+            } catch (err) {
+                console.log('Could not get what is on now: ' + err)
+            }
+        },
+        opened() {
+            this.loadOnNow()
+            clearInterval(this.timer)
+            this.timer = setInterval(() => this.loadOnNow(), ON_NOW_MSEC)
+        },
+        closed() {
+            clearInterval(this.timer)
+        },
         filterChannel(filter) {
             this.kind = filter
         },
@@ -70,6 +108,17 @@ const channelElement = defineComponent({
                 bootstrap.Modal.getInstance(document.getElementById(this.elementId))?.hide()
             }
         }
+    },
+    mounted() {
+        this.onShow = () => this.opened()
+        this.onHidden = () => this.closed()
+        this.$el.addEventListener?.('show.bs.modal', this.onShow)
+        this.$el.addEventListener?.('hidden.bs.modal', this.onHidden)
+    },
+    beforeUnmount() {
+        clearInterval(this.timer)
+        this.$el.removeEventListener?.('show.bs.modal', this.onShow)
+        this.$el.removeEventListener?.('hidden.bs.modal', this.onHidden)
     },
     template: `
     <div class="modal fade" :id="this.elementId" tabindex="-1" :aria-labelledby="elementId + 'Label'" aria-hidden="true">
@@ -98,7 +147,15 @@ const channelElement = defineComponent({
                       class="list-group-item list-group-item-action d-flex align-items-center gap-3" :disabled="busy(item.id)">
                 <span class="text-body-secondary small" style="width: 2.5rem;">{{ item.number ?? '' }}</span>
                 <img class="channel-logo channel-logo-md" :src="item.image_url" alt="">
-                <span class="flex-grow-1">{{ item.description || item.name }}</span>
+                <span class="flex-grow-1 min-w-0">
+                  <span class="d-block text-truncate">{{ item.description || item.name }}</span>
+                  <template v-if="programOn(item)">
+                    <span class="d-block small text-body-secondary text-truncate" :title="programOn(item).title">
+                      <span class="text-body">{{ programOn(item).title }}</span> · {{ programDetail(programOn(item)) }}</span>
+                    <span class="progress mt-1" style="height: 3px;" role="presentation">
+                      <span class="progress-bar" :style="{width: programProgress(programOn(item)) + '%'}"></span></span>
+                  </template>
+                </span>
                 <span v-if="busy(item.id)" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
               </button>
               <div v-if="filteredChannels.length === 0" class="text-body-secondary py-3">No channels match.</div>

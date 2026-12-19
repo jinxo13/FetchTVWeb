@@ -344,3 +344,57 @@ test('a failed clean-up is only logged, and a failed stop does not prevent the d
     assert.match(logged.join('\n'), /Could not stop the live recording: Error: offline/);
     assert.match(logged.join('\n'), /Could not delete the live recording: Error: offline/);
 });
+
+// ---- watching a programme from the guide ----
+
+const guideProgram = { title: 'Film', episode_title: '', epg_program_id: 'E7', program_id: 7001 };
+const option = { epgChannelId: '42', programId: 7001, channel: { id: 4201 } };
+
+test('findProgramRecording finds the booking of the programme, or a recording on its channel now', () => {
+    const find = (recs) => watch.findProgramRecording(recs, 't1', 7001, 4201, NOW);
+    assert.equal(find([recording({ id: 1, program_id: '7001', channel_id: '1' })]).id, 1, 'by programme');
+    assert.equal(find([recording({ id: 2, program_id: 1, channel_id: 4201 })]).id, 2, 'by channel');
+    assert.equal(find([recording({ program_id: 7001, record_start: NOW + 1 })]), null, 'booked but not started');
+    assert.equal(find([recording({ program_id: 7001, terminal_id: 'other' })]), null);
+});
+
+test('guide: books the programme on its channel, without changing the TV, and plays it', async () => {
+    let booked = false;
+    const calls = stubFetch((path) => {
+        if (path === 'record_program') { booked = true; return { result: 'program recording' }; }
+        if (path === 'active_recordings') return booked ? [recording({ id: 9, program_id: 7001, channel_id: 4201 })] : [];
+        return [];
+    });
+    assert.equal(await watch.watchProgram(guideProgram, option, { ...dependencies(calls), box: box() }), true);
+    assert.equal(state.player.title, 'Film');
+    assert.deepEqual(calls.find((c) => c.path === 'record_program').params, { epg_program_id: 'E7', program_id: '7001', epg_channel_id: '42' });
+    assert.equal(calls.some((c) => c.path === 'send_remote_key'), false);
+    assert.equal(state.player.src, 'stream?terminal_id=t1&recording_id=9');
+    assert.deepEqual(state.player.cleanup, { terminal_id: 't1', program_id: 7001, recording_id: 9 });
+});
+
+test('guide: a recording already being made of it is played and left alone', async () => {
+    const calls = stubFetch((path) => (path === 'active_recordings' ? [recording({ program_id: 7001 })] : {}));
+    assert.equal(await watch.watchProgram(guideProgram, option, { ...dependencies(calls), box: box() }), true);
+    assert.equal(calls.some((c) => c.path === 'record_program'), false);
+    assert.equal(state.player.cleanup, null);
+});
+
+test('guide: closing the player before the booking shows up cancels it when it does', async () => {
+    let lookups = 0;
+    const calls = stubFetch((path) => {
+        if (path === 'active_recordings') return ++lookups < 3 ? [] : [recording({ id: 4, program_id: 7001, channel_id: 4201 })];
+        return {};
+    });
+    const deps = { ...dependencies(calls), box: box(), sleep: async () => watch.closePlayer() };
+    assert.equal(await watch.watchProgram(guideProgram, option, deps), false);
+    await watch.idle();
+    assert.deepEqual(calls.find((c) => c.path === 'delete_recording').params, { terminal_id: 't1', recording_id: '4' });
+});
+
+test('guide: without a box there is nothing to record on', async () => {
+    stubFetch(() => assert.fail('no request expected'));
+    state.boxes = {};
+    assert.equal(await watch.watchProgram(guideProgram, option, instantly), false);
+    assert.match(state.player.error, /No Fetch box/);
+});

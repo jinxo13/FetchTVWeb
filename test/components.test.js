@@ -21,6 +21,7 @@ const text = (root) => root.textContent.replace(/\s+/g, ' ');
 const wait = (msec = 20) => new Promise((resolve) => setTimeout(resolve, msec));
 
 const TID = '100|AA:BB';
+const HOUR_MSEC = 60 * 60 * 1000;
 const boxData = (over = {}) => ({
     terminal_id: TID, label: 'Lounge', ip_address: '192.0.2.10',
     hardware: { name: 'Gen4', type: 'PVR' }, storage: { free_space: 100, recordings_space: 400 },
@@ -55,6 +56,8 @@ beforeEach(() => {
 });
 afterEach(() => { view?.unmount(); view = null; });
 
+// a channel in the channel list: "number name"
+const channelLabel = (item) => item.querySelector('span').textContent.trim() + ' ' + item.querySelector('.text-truncate').textContent.trim();
 const buttons = (label) => view.root.querySelector(`button[aria-label="${label}"]`);
 
 test('the record button is red and the other remote buttons are not', async () => {
@@ -197,7 +200,7 @@ test('changing channel says it worked and closes the list', async () => {
             1030: { id: 1030, number: 30, name: 'SBS', description: 'SBS', image_url: 'sbs.png', channel_type: 'Television' } } }) });
         await tick();
         const list = () => [...view.root.querySelectorAll('.modal .list-group-item')];
-        assert.deepEqual(list().map((b) => [...b.querySelectorAll('span')].map((e) => e.textContent.trim())), [['2', 'ABC TV'], ['30', 'SBS']]);
+        assert.deepEqual(list().map(channelLabel), ['2 ABC TV', '30 SBS']);
         const input = view.root.querySelector('input[aria-label="Find a channel"]');
         input.value = 'sbs';
         input.dispatchEvent(new window.Event('input'));
@@ -211,6 +214,52 @@ test('changing channel says it worked and closes the list', async () => {
     } finally {
         bootstrap.Modal.getInstance = getInstance;
     }
+});
+
+test('the channel list shows only the best id of each channel, with radio under its own button', async () => {
+    state.bestChannels = { considered: { channel_ids: ['2', '20', '30'], epg_ids: [200, 300] },
+        channels: [{ channel_id: '2', epg_id: 200, number: '2' }, { channel_id: '30', epg_id: 300, number: '30' }] };
+    try {
+        view = mount(boxElement, { box: addBox({ channels: {
+            2: { id: 2, number: 2, name: 'ABC', epg_id: 200, channel_type: 'Television' },
+            20: { id: 20, number: 20, name: 'ABC HD', epg_id: 200, channel_type: 'Television' },
+            30: { id: 30, number: 30, name: 'SBS', epg_id: 300, channel_type: 'Television' },
+            31: { id: 31, number: 31, name: 'No guide', epg_id: 0, channel_type: 'Television' },
+            200: { id: 200, number: 200, name: 'Radio One', epg_id: 0, channel_type: 'Radio' } } }) });
+        await tick();
+        const names = () => [...view.root.querySelectorAll('.modal .list-group-item')].map(channelLabel);
+        assert.deepEqual(names(), ['2 ABC', '30 SBS'], 'not the other ids, nor those the choice left out');
+        [...view.root.querySelectorAll('.modal button')].find((b) => b.textContent.trim() === 'Radio').click();
+        await tick();
+        assert.deepEqual(names(), ['200 Radio One']);
+        store.setShowAllChannels(true);
+        [...view.root.querySelectorAll('.modal button')].find((b) => b.textContent.trim() === 'All').click();
+        await tick();
+        assert.equal(names().length, 5, 'every id when asked for');
+    } finally {
+        store.setShowAllChannels(false);
+        state.bestChannels = null;
+    }
+});
+
+test('the channel list shows what is on each channel, fetched when it opens', async () => {
+    const now = Date.now();
+    const calls = stubFetch((path) => (path === 'on_now' ? {
+        200: { title: 'The News', start: now - 30 * 60000, end: now + 30 * 60000 },
+        300: { title: 'Over', start: now - 60 * 60000, end: now - 1000 } } : {}));
+    view = mount(boxElement, { box: addBox({ channels: {
+        2: { id: 2, number: 2, name: 'ABC', epg_id: 200, channel_type: 'Television' },
+        30: { id: 30, number: 30, name: 'SBS', epg_id: 300, channel_type: 'Television' } } }) });
+    await tick();
+    assert.equal(calls.length, 0, 'nothing is fetched until the list opens');
+    view.root.querySelector('.modal').dispatchEvent(new window.Event('show.bs.modal'));
+    await wait();
+    assert.deepEqual(calls.map((c) => c.path), ['on_now']);
+    const items = [...view.root.querySelectorAll('.modal .list-group-item')];
+    assert.match(text(items[0]), /The News · until /);
+    assert.equal(items[0].querySelector('.progress-bar').style.width, '50%');
+    assert.doesNotMatch(text(items[1]), /Over/, 'a programme that has ended is not shown');
+    view.root.querySelector('.modal').dispatchEvent(new window.Event('hidden.bs.modal'));
 });
 
 test('the watch button starts live TV', async () => {
@@ -850,6 +899,41 @@ test('a program given no channel list still records on its own channel', async (
     await tick();
     assert.equal(calls[0].params.epg_channel_id, '42');
     assert.equal(calls[0].params.program_id, '7001');
+});
+
+test('a programme on now can be watched live: it is booked and its recording played', async () => {
+    const now = Date.now();
+    addBox({ channels: { 4201: { id: 4201, epg_id: 42, name: 'ABC' } } });
+    let booked = false;
+    const calls = stubFetch((path) => {
+        if (path === 'record_program') { booked = true; return { result: 'program recording' }; }
+        if (path === 'active_recordings') {
+            return booked ? [{ id: 9, program_id: 7001, terminal_id: TID, channel_id: '4201', record_start: now - 1000, record_end: now + HOUR_MSEC }] : [];
+        }
+        if (path === 'messages') return [];
+        return {};
+    });
+    view = mount(programRecordElement);
+    state.selectedProgram = { program: { ...guideProgram(), start: now - 60000, end: now + HOUR_MSEC }, program_ids: [7001], epg_channels: ['42'] };
+    await tick();
+    const button = [...view.root.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Watch live');
+    assert.ok(button, 'offered while it is on');
+    const watching = view.vm.watchLive();
+    await watching;
+    const record = calls.find((c) => c.path === 'record_program');
+    assert.deepEqual(record.params, { epg_program_id: 'E1', program_id: '7001', epg_channel_id: '42' });
+    assert.equal(state.player.src, `stream?terminal_id=${encodeURIComponent(TID)}&recording_id=9`);
+    assert.deepEqual(state.player.cleanup, { terminal_id: TID, program_id: 7001, recording_id: 9 });
+    assert.equal(calls.some((c) => c.path === 'change_channel' || c.path === 'send_remote_key'), false, 'the TV is left alone');
+    state.player.cleanup = null;
+});
+
+test('a programme that is not on now has no Watch live', async () => {
+    view = mount(programRecordElement);
+    state.selectedProgram = { program: { ...guideProgram(), start: Date.now() + HOUR_MSEC, end: Date.now() + 2 * HOUR_MSEC },
+        program_ids: [7001], epg_channels: ['42'] };
+    await tick();
+    assert.equal([...view.root.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Watch live'), false);
 });
 
 test('searching gives the channel each match is on', async () => {
