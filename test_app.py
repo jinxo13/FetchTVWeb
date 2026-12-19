@@ -400,6 +400,14 @@ class StandbyTests(AppTestCase):
         time.sleep(0.2)
         self.assertEqual(self.handler.send_is_alive.call_count, 2, "asked once before, and again after")
 
+    def test_what_the_box_said_is_logged(self):
+        logging.disable(logging.NOTSET)
+        self.addCleanup(logging.disable, logging.CRITICAL)
+        with self.assertLogs(app.logger, "INFO") as logs:
+            self.get("/set_standby", terminal_id=TID, standby="true")
+        self.assertIn("Standby asked; the box says standby=False idle=False play_state=PLAYING",
+                      [r.getMessage() for r in logs.records])
+
     def test_nothing_is_pressed_when_the_box_is_already_as_asked(self):
         self.standby = True
         self.assertEqual(self.get("/set_standby", terminal_id=TID, standby="true").json["result"], "unchanged")
@@ -422,6 +430,47 @@ class StandbyTests(AppTestCase):
     def test_the_page_is_told_whether_the_box_is_in_standby(self):
         self.client.get_boxes.return_value = {TID: FetchTvBox(self.handler, {**box_json(), "standby": True})}
         self.assertIs(self.get("/boxes").json[TID]["is_in_standby"], True)
+
+
+class BoxStateLogTests(unittest.TestCase):
+    """Each box's standby flag, idle flag and play state are logged when any of them changes"""
+
+    def setUp(self):
+        logging.disable(logging.NOTSET)  # the module turns logging off; these tests read it
+        self.addCleanup(logging.disable, logging.CRITICAL)
+
+    def box(self, **over):
+        return FetchTvBox(MagicMock(), {**box_json(), **over})
+
+    def test_power_state(self):
+        self.assertEqual(app.power_state(self.box()), "standby=False idle=False play_state=PLAYING")
+        self.assertEqual(app.power_state(self.box(standby=True, idle=True)), "standby=True idle=True play_state=PLAYING")
+
+    def test_only_changes_are_logged(self):
+        log = app.BoxStateLog()
+        with self.assertLogs(app.logger, "INFO") as logs:
+            log.check([self.box()])
+            log.check([self.box()])
+            log.check([self.box(idle=True)])
+        self.assertEqual([r.getMessage() for r in logs.records],
+                         ["Box Lounge: standby=False idle=False play_state=PLAYING",
+                          "Box Lounge: standby=False idle=True play_state=PLAYING"])
+
+    def test_the_watcher_checks_until_the_boxes_can_be_read(self):
+        boxes = Mock(side_effect=[RuntimeError("replaced while read")] + [{TID: self.box()}] * 1000)
+        stop = threading.Event()
+        with self.assertLogs(app.logger, "INFO") as logs:
+            thread = app.BoxStateLog().watch(boxes, interval=0.01, stop=stop)
+            for _ in range(100):
+                if boxes.call_count >= 3:
+                    break
+                time.sleep(0.01)
+            stop.set()
+            thread.join(1)
+        self.assertFalse(thread.is_alive())
+        messages = [r.getMessage() for r in logs.records]
+        self.assertIn("Could not read the boxes' state", messages)
+        self.assertIn("Box Lounge: standby=False idle=False play_state=PLAYING", messages)
 
 
 class BoxFolderTestCase(AppTestCase):
