@@ -415,6 +415,43 @@ test('buttons of an Ok-only prompt can be clicked', async () => {
 
 const video = () => view.root.querySelector('video');
 
+test('playing in the own player shows a small panel instead of the video, with Keep and Open it again', async () => {
+    view = mount(playerElement);
+    Object.assign(state.player, { open: true, external: true, title: 'News', playlist: 'play.m3u?x=1', status: 'Recording',
+        cleanup: { terminal_id: TID, program_id: 1, recording_id: 2 } });
+    await tick();
+    const panel = view.root.querySelector('.own-player-panel');
+    assert.ok(panel);
+    assert.equal(view.root.querySelector('.player-window').style.display, 'none', 'no video window');
+    assert.equal(panel.querySelector('a').getAttribute('href'), 'play.m3u?x=1');
+    assert.match(text(panel), /Playing in your own player/);
+    assert.ok(panel.querySelector('#keepOwnRecording'));
+    state.player.keep = true;
+    panel.querySelector('button[aria-label="Close"]').click();
+    await tick();
+    assert.equal(state.player.open, false);
+    assert.equal(view.root.querySelector('.own-player-panel'), null);
+    state.player.keep = false;
+});
+
+test('the top bar button switches the own player on and off, and is remembered', async () => {
+    const toggle = (await import('../www/js/own-player-toggle.js')).default();
+    const button = document.createElement('button');
+    toggle.bind(button);
+    toggle.bind(null);
+    assert.equal(button.getAttribute('aria-pressed'), 'false');
+    button.click();
+    await tick();
+    assert.equal(state.ownPlayer, true);
+    assert.equal(localStorage.getItem('fetchtvweb.ownPlayer'), 'true');
+    assert.equal(button.getAttribute('aria-pressed'), 'true');
+    assert.match(button.title, /open in your own player/);
+    button.click();
+    await tick();
+    assert.equal(state.ownPlayer, false);
+    assert.match(button.title, /play on this page/);
+});
+
 test('the player plays the stream and stops when closed', async () => {
     view = mount(playerElement);
     state.player.title = 'Show';

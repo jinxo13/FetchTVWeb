@@ -6,12 +6,15 @@ export default ()=>({
     getRecordingIds,
     getSeriesLinks,
     channelChoice,
-    setShowAllChannels
+    setShowAllChannels,
+    setOwnPlayer
 })
 
 const { reactive } = Vue
 // whether every channel id is shown (see channelChoice)
 const SHOW_ALL_KEY = 'fetchtvweb.allChannels'
+// whether videos open in the computer's own player (VLC, Media Player...) instead of the page's player
+const OWN_PLAYER_KEY = 'fetchtvweb.ownPlayer'
 const state = reactive({
     boxes: {},
     channels: null,
@@ -28,31 +31,43 @@ const state = reactive({
     // the best id for each channel, from /channels (null until it arrives)
     bestChannels: null,
     // show every channel id the box lists, not just the best one per channel
-    showAllChannels: loadShowAll(),
+    showAllChannels: loadFlag(SHOW_ALL_KEY),
+    // play in the computer's own player (see watch.js)
+    ownPlayer: loadFlag(OWN_PLAYER_KEY),
     // seek: {url, duration, offset} when the recording can be played from any point (offset is where src starts)
     // open: the player window is showing
-    player: { 'open': false, 'title': '', 'src': '', 'status': '', 'error': '', 'live': false, 'cleanup': null, 'keep': false, 'seek': null},
+    // external: it is playing in the computer's own player, from `playlist`; the window only manages its recording
+    player: { 'external': false, 'playlist': '', 'open': false, 'title': '', 'src': '', 'status': '', 'error': '', 'live': false, 'cleanup': null, 'keep': false, 'seek': null},
     prompt: { 'title': 'Prompt', 'text': 'Do something....', 'buttons': [], 'action': false}
 })
 
 const channelIcons = {}
 
-function loadShowAll() {
+function loadFlag(key) {
     try {
-        return globalThis.localStorage?.getItem(SHOW_ALL_KEY) === 'true'
+        return globalThis.localStorage?.getItem(key) === 'true'
     } catch (err) {
-        console.log('Cannot read the channels setting: ' + err)
+        console.log('Cannot read the setting ' + key + ': ' + err)
         return false
+    }
+}
+
+function saveFlag(key, value) {
+    try {
+        globalThis.localStorage?.setItem(key, String(value))
+    } catch (err) {
+        console.log('Cannot save the setting ' + key + ': ' + err)
     }
 }
 
 function setShowAllChannels(value) {
     state.showAllChannels = !!value
-    try {
-        globalThis.localStorage?.setItem(SHOW_ALL_KEY, String(state.showAllChannels))
-    } catch (err) {
-        console.log('Cannot save the channels setting: ' + err)
-    }
+    saveFlag(SHOW_ALL_KEY, state.showAllChannels)
+}
+
+function setOwnPlayer(value) {
+    state.ownPlayer = !!value
+    saveFlag(OWN_PLAYER_KEY, state.ownPlayer)
 }
 
 /**

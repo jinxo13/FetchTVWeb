@@ -11,6 +11,7 @@ import myProgramRecord from "./components/program-record-card.js";
 import myPlayer from "./components/player-window.js";
 import myToastHost from "./components/toast-host.js";
 import myChannels from "./components/channels-card.js";
+import myOwnPlayerToggle from "./own-player-toggle.js";
 
 let utils = myUtils()
 const boxElement = myFetchBox().boxElement
@@ -286,5 +287,6 @@ const { createApp } = Vue;
   }
 
   fetchTvApp.mount('#fetch-boxes')
+  myOwnPlayerToggle().bind(document.getElementById('ownPlayerToggle'))
 
   startListener();

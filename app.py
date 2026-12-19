@@ -34,6 +34,7 @@ MAX_FILENAME = 255
 NO_SUCH_BOX = 'No such Box matching the provided terminal_id'
 NO_BOX = 'No Box is available'
 COULD_NOT_READ = 'Could not read %s: %s'
+CANNOT_READ_BOX = 'The recording cannot be read from the box'
 BASE_DIR = 'www'
 LOGIN_PAGE = 'login.html'
 # Logging in: WEB_PASSWORD from .env (not the Fetch PIN). Wrong passwords from one address, or from
@@ -45,6 +46,8 @@ LOGIN_LOCKOUT_SEC = 300
 SESSION_DAYS = 30
 # Stream links carry a signed token, because a cast device fetches the video without the browser's login
 STREAM_TOKEN_SEC = 12 * 3600
+PLAYLIST_TYPE = 'audio/x-mpegurl'
+TS_TYPE = 'video/mp2t'
 # Routes that change something on the box (or are expensive). A browser tells us when a request
 # was made by a page on another site, which must never trigger these.
 # Watching in the browser: ffmpeg turns the box's MPEG transport stream into fragmented MP4
@@ -134,9 +137,11 @@ def stream_token(terminal_id: str, recording_id: str, expires: int) -> str:
     return hmac.new(key, message, hashlib.sha256).hexdigest()
 
 
-def signed_stream_url(terminal_id: str, recording_id: str) -> str:
+def signed_stream_url(terminal_id: str, recording_id: str, path: str = 'stream') -> str:
+    """A link to watch a recording that needs no login (a cast device or another player has none), for 12 hours.
+    `path` is stream (converted for a browser) or ts (the recording itself, for a player such as VLC)."""
     expires = int(time.time()) + STREAM_TOKEN_SEC
-    return 'stream?' + urlencode({'terminal_id': terminal_id, 'recording_id': recording_id, 'expires': expires,
+    return path + '?' + urlencode({'terminal_id': terminal_id, 'recording_id': recording_id, 'expires': expires,
                                   'token': stream_token(terminal_id, recording_id, expires)})
 
 
@@ -163,7 +168,7 @@ def public_request() -> bool:
 def require_user():
     if public_request() or session.get('user'):
         return None
-    if request.endpoint == 'stream' and valid_stream_token(request.args):
+    if request.endpoint in ('stream', 'transport_stream') and valid_stream_token(request.args):
         return None
     if request.endpoint in ('serve_static', 'home'):
         return flask.redirect('login')
@@ -735,7 +740,7 @@ def stream_info():
         timeline = box_reader.timeline(recording.dlna_url)
     except (requests.RequestException, BoxReadError) as err:
         logger.warning(COULD_NOT_READ, recording.dlna_url, err)
-        return __error_response('The recording cannot be read from the box', 502)
+        return __error_response(CANNOT_READ_BOX, 502)
     return __valid_response({
         'url': signed_stream_url(request.args['terminal_id'], request.args['recording_id']),
         'duration': round(timeline.duration, 1) if timeline else None,
@@ -784,13 +789,95 @@ def stream():
     except (requests.RequestException, BoxReadError) as err:
         release()
         logger.warning(COULD_NOT_READ, recording.dlna_url, err)
-        return __error_response('The recording cannot be read from the box', 502)
+        return __error_response(CANNOT_READ_BOX, 502)
     except BaseException:
         release()
         raise
     # A generator that was never started cannot release the slot itself
     response.call_on_close(release)
     response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+def __recording_title(recording) -> str:
+    title = str(recording.name)
+    if recording.episode:
+        title += f" - S{recording.season}E{recording.episode}"
+    elif recording.season:
+        title += f" ({recording.season})"
+    if recording.episode_title:
+        title += f" - {recording.episode_title}"
+    return title
+
+
+@app.get("/play.m3u")
+def playlist():
+    """A playlist that opens the recording in the computer's own player (VLC, Media Player...). Its link needs no
+    login, and is the recording itself, not converted: such players play the broadcast's MPEG-2 and interlaced
+    H.264, and seek in a finished recording through /ts."""
+    recording, error = __recording_arg()
+    if error:
+        return error
+    title = __recording_title(recording)
+    url = request.host_url + signed_stream_url(request.args['terminal_id'], request.args['recording_id'], 'ts')
+    body = f'#EXTM3U\n#EXTINF:-1,{title.replace(chr(10), " ")}\n{url}\n'
+    response = Response(body, mimetype=PLAYLIST_TYPE)
+    filename = create_valid_filename(title) + '.m3u'
+    response.headers.set('Content-Disposition', 'inline', filename=filename.encode('ascii', 'replace').decode())
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+def __limited(body, length: int):
+    """The first `length` bytes of a stream of chunks, closing it after"""
+    try:
+        for chunk in body:
+            chunk = chunk[:length]
+            length -= len(chunk)
+            if chunk:
+                yield chunk
+            if length <= 0:
+                return
+    finally:
+        getattr(body, 'close', lambda: None)()
+
+
+@app.get("/ts")
+def transport_stream():
+    """The recording's transport stream as the box holds it, for a player of its own (see /play.m3u). A finished
+    recording answers byte ranges, which is how such a player seeks; one still being recorded plays from its start
+    and follows it as it grows."""
+    recording, error = __recording_arg()
+    if error:
+        return error
+    url = recording.dlna_url
+    wanted = request.range.ranges[0] if request.range and len(request.range.ranges) == 1 else None
+    try:
+        size = box_reader.recording_size(url) if wanted else None
+        start, stop = 0, None
+        if wanted and size is not None:
+            bounds = request.range.range_for_length(size)
+            if bounds is None:
+                response = Response(status=416)
+                response.headers['Content-Range'] = f'bytes */{size}'
+                return response
+            start, stop = bounds
+        size, body = box_reader.open_recording(url, start)
+    except (requests.RequestException, BoxReadError) as err:
+        logger.warning(COULD_NOT_READ, url, err)
+        return __error_response(CANNOT_READ_BOX, 502)
+    if size is not None and stop is not None:
+        body = __limited(body, stop - start)
+        response = Response(stream_with_context(body), status=206, content_type=TS_TYPE)
+        response.content_length = stop - start
+        response.headers['Content-Range'] = f'bytes {start}-{stop - 1}/{size}'
+    else:
+        response = Response(stream_with_context(body), content_type=TS_TYPE)
+        if size is not None:
+            response.content_length = size
+    response.headers['Accept-Ranges'] = 'bytes' if size is not None else 'none'
+    response.headers['Cache-Control'] = 'no-store'
+    response.call_on_close(getattr(body, 'close', lambda: None))
     return response
 
 
@@ -802,14 +889,7 @@ def download():
     if error:
         return error
     url = recording.dlna_url
-    filename = str(recording.name)
-    if recording.episode:
-        filename += f" - S{recording.season}E{recording.episode}"
-    elif recording.season:
-        filename += f" ({recording.season})"
-    if recording.episode_title:
-        filename += f" - {recording.episode_title}"
-    filename = create_valid_filename(filename) + '.mpeg'
+    filename = create_valid_filename(__recording_title(recording)) + '.mpeg'
 
     try:
         size, body = box_reader.open_recording(url)

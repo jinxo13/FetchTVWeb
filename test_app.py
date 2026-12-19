@@ -1062,6 +1062,69 @@ class StreamTokenTests(AppTestCase):
         self.assertEqual(self.logged_out().get("/download?" + query).status_code, 401)
 
 
+class OwnPlayerTests(BoxFolderTestCase):
+    """Playing in the computer's own player: a playlist, and the recording itself with byte ranges for seeking"""
+
+    def setUp(self):
+        super().setUp()
+        self.data = clocked_stream(10)
+        self.add_recording("7", self.data, seriesNumber="2", episodeNumber="3", episodeTitle="Pilot")
+
+    def test_the_playlist_links_to_the_recording_with_a_signed_link(self):
+        result = self.get("/play.m3u", terminal_id=TID, recording_id="1")
+        self.assertEqual(result.mimetype, "audio/x-mpegurl")
+        self.assertEqual(result.headers["Content-Disposition"], "inline; filename=Show_One_-_S2E3_-_Pilot.m3u")
+        lines = result.get_data(as_text=True).splitlines()
+        self.assertEqual(lines[:2], ["#EXTM3U", "#EXTINF:-1,Show: One - S2E3 - Pilot"])
+        self.assertTrue(lines[2].startswith("http://localhost/ts?terminal_id="), "a full link, for the player")
+        query = dict(urllib.parse.parse_qsl(lines[2].split("?", 1)[1]))
+        self.assertTrue(app.valid_stream_token(query))
+        self.assertEqual(self.get("/play.m3u", terminal_id=TID, recording_id="9").status_code, 422)
+
+    def test_the_whole_recording_exactly_without_a_login(self):
+        url = app.signed_stream_url(TID, "1", "ts")
+        result = app.app.test_client().get("/" + url)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.get_data(), self.data)
+        self.assertEqual(result.content_length, len(self.data))
+        self.assertEqual(result.mimetype, "video/mp2t")
+        self.assertEqual(result.headers["Accept-Ranges"], "bytes")
+
+    def test_a_range_is_exact_from_any_byte(self):
+        start = len(self.data) // 2 // 188 * 188 + 77  # not on a packet boundary: the box itself would garble this
+        result = self.http.get("/ts", query_string={"terminal_id": TID, "recording_id": "1"},
+                               headers={"Range": f"bytes={start}-{start + 999}"})
+        self.assertEqual(result.status_code, 206)
+        self.assertEqual(result.get_data(), self.data[start:start + 1000])
+        self.assertEqual(result.headers["Content-Range"], f"bytes {start}-{start + 999}/{len(self.data)}")
+        open_ended = self.http.get("/ts", query_string={"terminal_id": TID, "recording_id": "1"},
+                                   headers={"Range": f"bytes={start}-"})
+        self.assertEqual(open_ended.get_data(), self.data[start:])
+
+    def test_a_range_past_the_end_is_refused(self):
+        result = self.http.get("/ts", query_string={"terminal_id": TID, "recording_id": "1"},
+                               headers={"Range": f"bytes={len(self.data) + 10}-"})
+        self.assertEqual(result.status_code, 416)
+        self.assertEqual(result.headers["Content-Range"], f"bytes */{len(self.data)}")
+
+    def test_a_recording_in_progress_plays_from_its_start_without_ranges(self):
+        self.fake.growing.add("7")
+        result = self.http.get("/ts", query_string={"terminal_id": TID, "recording_id": "1"},
+                               headers={"Range": "bytes=5000-"})
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.headers["Accept-Ranges"], "none")
+        self.assertEqual(result.get_data(), self.data)
+
+    def test_the_box_failing_is_reported(self):
+        self.fake.status = 500
+        self.assertEqual(self.get("/ts", terminal_id=TID, recording_id="1").status_code, 502)
+
+    def test_the_signed_link_is_only_for_playing(self):
+        query = app.signed_stream_url(TID, "1", "ts").split("?", 1)[1]
+        self.assertEqual(app.app.test_client().get("/play.m3u?" + query).status_code, 401)
+        self.assertEqual(app.app.test_client().get("/download?" + query).status_code, 401)
+
+
 class StreamInfoTests(BoxFolderTestCase):
     def test_a_finished_recording_can_be_played_from_any_point(self):
         self.add_recording("7", clocked_stream(30))

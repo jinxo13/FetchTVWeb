@@ -398,3 +398,72 @@ test('guide: without a box there is nothing to record on', async () => {
     assert.equal(await watch.watchProgram(guideProgram, option, instantly), false);
     assert.match(state.player.error, /No Fetch box/);
 });
+
+// ---- the computer's own player ----
+
+test('own player: a recording opens as a playlist, and the page\'s player stays closed', async () => {
+    const opened = [];
+    state.ownPlayer = true;
+    try {
+        stubFetch(() => assert.fail('no request expected'));
+        await watch.watchRecording({ id: 3, terminal_id: 't1', name: 'Show' }, { open: (url) => opened.push(url) });
+        assert.deepEqual(opened, ['play.m3u?terminal_id=t1&recording_id=3']);
+        assert.equal(state.player.open, false);
+        assert.equal(state.player.src, '');
+    } finally {
+        state.ownPlayer = false;
+    }
+});
+
+test('own player: live TV opens the growing recording there, and closing the panel removes it', async () => {
+    const opened = [];
+    state.ownPlayer = true;
+    try {
+        const calls = stubFetch((path) => (path === 'send_remote_key' ? {} : (path === 'active_recordings' ? [recording()] : [])));
+        let first = true;
+        const deps = { ...dependencies(calls), open: (url) => opened.push(url), request: (path, params) => {
+            if (path === 'active_recordings' && first) { first = false; return Promise.resolve({ ok: true, json: async () => [] }); }
+            return fetch(path + '?' + new URLSearchParams(params));
+        } };
+        const watching = watch.watchLive(box(), deps);
+        assert.equal(state.player.external, true, 'the small panel shows from the start');
+        assert.equal(await watching, true);
+        assert.deepEqual(opened, ['play.m3u?terminal_id=t1&recording_id=5']);
+        assert.equal(state.player.playlist, opened[0]);
+        assert.equal(state.player.src, '', 'nothing plays in the page');
+        assert.equal(calls.some((c) => c.path === 'stream_info'), false);
+        assert.match(state.player.status, /Close this when you have finished watching/);
+        const cancel = [];
+        watch.closePlayer(async (path, params) => { cancel.push(path); return {}; });
+        await watch.idle();
+        assert.deepEqual(cancel, ['cancel_recording', 'delete_recording']);
+        assert.equal(state.player.external, false);
+    } finally {
+        state.ownPlayer = false;
+    }
+});
+
+test('own player: a programme already being recorded is opened and left alone', async () => {
+    state.ownPlayer = true;
+    try {
+        stubFetch((path) => (path === 'active_recordings' ? [recording()] : assert.fail(path)));
+        assert.equal(await watch.watchLive(box(), { ...instantly, open: () => {} }), true);
+        assert.equal(state.player.cleanup, null);
+        assert.match(state.player.status, /already being recorded/);
+    } finally {
+        state.ownPlayer = false;
+    }
+});
+
+test('the playlist is opened through a link, so the browser hands it to the player', () => {
+    let clicked = '';
+    const click = window.HTMLAnchorElement.prototype.click;
+    window.HTMLAnchorElement.prototype.click = function () { clicked = this.getAttribute('href'); };
+    try {
+        assert.equal(watch.openInOwnPlayer('t1', 9), 'play.m3u?terminal_id=t1&recording_id=9');
+        assert.equal(clicked, 'play.m3u?terminal_id=t1&recording_id=9');
+        assert.equal(document.querySelectorAll('a').length, 0, 'the link is removed again');
+    } finally {
+        window.HTMLAnchorElement.prototype.click = click;
+    }
+});

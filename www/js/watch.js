@@ -3,6 +3,8 @@ import myUtils from "./utils.js";
 
 export default ()=>({
     streamUrl,
+    playlistUrl,
+    openInOwnPlayer,
     seekUrl,
     seekTo,
     streamInfo,
@@ -27,6 +29,30 @@ const utils = myUtils();
 // How long to wait for the box to start recording the current program
 const LIVE_POLL_COUNT = 15;
 const LIVE_POLL_MSEC = 2000;
+
+/** A playlist that opens the recording in the computer's own player, which plays it as the box holds it */
+function playlistUrl(terminalId, recordingId) {
+    return 'play.m3u?' + new URLSearchParams({terminal_id: terminalId, recording_id: recordingId});
+}
+
+/**
+ * Hands the recording to the computer's own player: the browser opens the playlist with the program that plays
+ * playlists (or offers to, or saves it, as it is set up to).
+ */
+function openInOwnPlayer(terminalId, recordingId, deps = {}) {
+    const url = playlistUrl(terminalId, recordingId);
+    if (deps.open) {
+        deps.open(url);
+    } else {
+        const link = document.createElement('a');
+        link.href = url;
+        link.rel = 'noopener';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+    }
+    return url;
+}
 
 function streamUrl(terminalId, recordingId) {
     return 'stream?' + new URLSearchParams({terminal_id: terminalId, recording_id: recordingId});
@@ -86,6 +112,8 @@ function showPlayer(title, src, options = {}) {
     playerSession++;
     state.player.title = title;
     state.player.src = src;
+    state.player.external = !!options.external;
+    state.player.playlist = '';
     state.player.live = !!options.live;
     state.player.cleanup = null;
     state.player.keep = false;
@@ -116,12 +144,20 @@ function closePlayer(request) {
     state.player.seek = null;
     state.player.status = '';
     state.player.error = '';
+    state.player.external = false;
+    state.player.playlist = '';
     state.player.open = false;
 }
 
 async function watchRecording(recording, deps = {}) {
     const request = deps.request || utils.request;
     const title = recording.name + (recording.episode_title ? ' - ' + recording.episode_title : '');
+    if (state.ownPlayer) {
+        // the page's player is not needed: close it, tidying up any live recording it was playing
+        closePlayer(request);
+        openInOwnPlayer(recording.terminal_id, recording.id, deps);
+        return;
+    }
     showPlayer(title, '', {status: 'Opening the recording...'});
     const session = playerSession;
     const info = await streamInfo(request, recording.terminal_id, recording.id);
@@ -291,7 +327,8 @@ async function watchProgram(program, option, deps = {}) {
  * closes (unless the user keeps it); one that was already there is never touched.
  */
 async function recordAndPlay({terminalId, title, find, record}, deps) {
-    showPlayer(title, '', {status: 'Looking for a recording of this program...'});
+    // with the computer's own player, the small window that looks after the recording shows how it is going
+    showPlayer(title, '', {status: 'Looking for a recording of this program...', external: state.ownPlayer});
     const job = {
         terminalId, find, record,
         request: deps.request || utils.request,
@@ -387,6 +424,16 @@ async function play(job, recording, started) {
         state.player.status = 'A recording was started to play this. It is deleted when you close the player.';
     } else {
         state.player.status = '';
+    }
+    if (state.ownPlayer) {
+        // Played as it is recorded, in the computer's own player. This window stays to stop that recording.
+        state.player.external = true;
+        state.player.live = true;
+        state.player.playlist = openInOwnPlayer(job.terminalId, recording.id, job.deps);
+        state.player.status = started
+            ? 'A recording was started to play this. Close this when you have finished watching: that stops and deletes it.'
+            : 'This was already being recorded, so it is left as it is.';
+        return true;
     }
     const info = await streamInfo(job.request, job.terminalId, recording.id);
     if (!stillOpen(job)) {

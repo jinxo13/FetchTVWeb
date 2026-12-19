@@ -7,7 +7,7 @@ Connects to the FetchTV ecosystem allowing:
 - Sending commands to a Fetch Box
 - Recording free-to-air (FTA) programs
 - Listing and deleting recordings
-- Watching recordings and "live" TV in the browser (no VLC needed), with seeking and casting; VLC links remain available
+- Watching recordings and "live" TV in the browser (no VLC needed), with seeking and casting, or in your own player (VLC, Media Player...)
 - A TV guide that can pick out movies, series, news or sport, or one genre, and watch anything that is on now
 - A password login, separate from the Fetch PIN
 
@@ -118,6 +118,26 @@ the binaries.
 - **Cast**: the Cast button uses the browser's Remote Playback (Chromecast in Chrome/Edge,
   AirPlay in Safari; not Firefox). The cast device must reach this page, so open it using the
   server's LAN address, not localhost or an SSH tunnel. Casting to the Fetch box itself is not supported.
+
+## Watching in your own player
+
+The <i>open in your own player</i> button at the top right (an arrow leaving a box) switches between the page's
+player and the computer's own: VLC, Media Player, whatever opens playlists. The choice is kept in the browser.
+Switch it off again to use the page's player.
+
+- **Recordings**: the play button opens a playlist (`.m3u`). Firefox asks which program to open it with (choose
+  VLC, say, and tick *Always*); Chrome saves it, and *Always open files of this type* in its download menu makes it
+  open straight away after that.
+- **Nothing is converted**: the playlist links to the recording as the box holds it (`/ts`), and the player
+  plays the broadcast's MPEG-2 and interlaced HD itself. The app passes it through, so that the player can seek
+  in a finished recording: the box garbles any byte range that does not start on a packet, and the app reads it
+  exactly from any byte.
+- **Live TV**: Watch live opens the recording as it grows, from its start. A small window stays on the page;
+  close it when you have finished, which stops and deletes the recording (unless you tick *Keep this
+  recording*), as closing the page's player does.
+- **The link** carries a token valid for 12 hours, as the player has no login. It must reach this app: behind an
+  HTTPS proxy with its own certificate authority, VLC asks whether to trust the certificate and Media Player may
+  refuse it, so use the app's plain LAN address or a certificate your computer trusts.
 
 ## Reading recordings from the box
 
