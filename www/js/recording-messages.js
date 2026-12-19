@@ -13,27 +13,37 @@ export default function recordingMessages() {
 function applyRecordingMessage(recordings, msg) {
     const message = msg?.message;
     if (msg?.command === 'RECORDINGS_DELETE') {
-        const deleted = Array.isArray(message) ? message : Object.values(message || {});
-        for (const item of deleted) {
-            if (item?.id === undefined || item?.id === null) {
-                continue;
-            }
-            const index = recordings.findIndex((r) => r.id === item.id);
-            if (index >= 0) {
-                recordings[index] = {...recordings[index], ...item, pending_delete: true};
-            }
+        markDeleted(recordings, Array.isArray(message) ? message : Object.values(message || {}));
+    } else if (isRecording(message)) {
+        update(recordings, message);
+    }
+}
+
+function hasId(item) {
+    return item?.id !== undefined && item?.id !== null;
+}
+
+function isRecording(message) {
+    return !!message && typeof message === 'object' && !Array.isArray(message) && hasId(message);
+}
+
+function markDeleted(recordings, deleted) {
+    for (const item of deleted.filter(hasId)) {
+        const index = recordings.findIndex((r) => r.id === item.id);
+        if (index >= 0) {
+            recordings[index] = {...recordings[index], ...item, pending_delete: true};
         }
-        return;
     }
-    if (!message || typeof message !== 'object' || Array.isArray(message) || message.id === undefined || message.id === null) {
-        return;
+}
+
+function update(recordings, recording) {
+    if (!recording.size) {
+        return;  // no data yet, or an update that does not carry it: keep what is known
     }
-    const index = recordings.findIndex((r) => r.id === message.id);
+    const index = recordings.findIndex((r) => r.id === recording.id);
     if (index >= 0) {
-        if (message.size) {
-            recordings[index] = message;
-        }
-    } else if (message.size) {
-        recordings.push(message);
+        recordings[index] = recording;
+    } else {
+        recordings.push(recording);
     }
 }
