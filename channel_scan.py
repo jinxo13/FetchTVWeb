@@ -62,6 +62,18 @@ class _Waiter:
         self.message = None
 
 
+
+def active_ids(recordings) -> set[int]:
+    """The ids of the recordings the box is making now. The box has been seen to list an empty entry (just after it
+    restarted), which is skipped."""
+    ids = set()
+    for item in recordings.active or []:
+        try:
+            ids.add(int(item))
+        except (TypeError, ValueError):
+            continue
+    return ids
+
 class ChannelScan:
     """One scan at a time, run in a thread; status() says how it is going"""
 
@@ -177,7 +189,7 @@ class ChannelScan:
     def busy_reason(self, box, seconds: float) -> Optional[str]:
         """Why a test should wait: another recording is running or about to start"""
         recordings = box.recordings
-        active = [i for i in recordings.active if int(i) not in self._made]
+        active = [i for i in active_ids(recordings) if i not in self._made]
         if active:
             return f'{len(active)} recording(s) in progress'
         soon = now_ms() + seconds * 1000 + SCHEDULE_MARGIN_MS
@@ -239,7 +251,7 @@ class ChannelScan:
     def _existing(box, programme) -> Optional[int]:
         """A recording of the programme the box already has (the user's own, or still running)"""
         program_id = str(programme.program_id)
-        active = {int(i) for i in box.recordings.active}
+        active = active_ids(box.recordings)
         for recording in list(box.recordings.future.values()) + list(box.recordings.items.values()):
             current = recording.id in box.recordings.future or int(recording.id) in active
             if str(recording.program_id) == program_id and not recording.pending_delete and current:
@@ -326,7 +338,7 @@ class ChannelScan:
             return
         box.cancel_recording(program_id)
         deadline = time.monotonic() + STOP_TIMEOUT_SEC
-        while int(recording_id) in {int(i) for i in box.recordings.active} and time.monotonic() < deadline:
+        while int(recording_id) in active_ids(box.recordings) and time.monotonic() < deadline:
             time.sleep(0.5)
         box.delete_recordings([int(recording_id)])
         self._note(None, None)

@@ -259,6 +259,11 @@ class ScanTests(unittest.TestCase):
         self.assertFalse(self.scan.running)
         return {r.channel_id: r for r in self.settings.results}
 
+    def test_an_empty_entry_in_the_active_list_is_skipped(self):
+        # the box has listed one (just after a restart); the scan failed on it
+        self.assertEqual(channel_scan.active_ids(SimpleNamespace(active=[None, "12", 7, "x"])), {12, 7})
+        self.assertEqual(channel_scan.active_ids(SimpleNamespace(active=None)), set())
+
     def test_each_id_is_recorded_read_judged_and_its_test_recording_removed(self):
         self.fetch.refuse.add('c')
         results = self.run_scan()
