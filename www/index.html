@@ -32,6 +32,7 @@
     <a class="navbar-brand d-flex align-items-center gap-2 me-2" href="#boxes">
       <img src="img/fetchtv.png" alt="" width="28" height="28">
       <span class="d-none d-md-inline fw-semibold">FetchTV</span>
+      <small class="text-body-secondary" id="appVersion" title="FetchTV Web version"></small>
     </a>
     <div class="nav nav-underline flex-nowrap overflow-auto me-auto" id="myTab" role="tablist">
       <button class="nav-link active" id="boxes-tab" data-bs-toggle="tab" data-bs-target="#boxes" type="button" role="tab"
@@ -65,10 +66,11 @@
 
 <script type="module">
     const response = await fetch("health", {cache: "no-store"});
+    const status = await response.json();
+    document.getElementById("appVersion").textContent = status.version ? "v" + status.version : "";
     if (response.ok) {
         await import("./js/fetch-boxes.js");
     } else {
-        const status = await response.json();
         const panel = document.getElementById("fetch-boxes");
         panel.className = "alert alert-warning";
         panel.setAttribute("role", "alert");
