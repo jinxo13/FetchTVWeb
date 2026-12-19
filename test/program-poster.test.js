@@ -116,14 +116,15 @@ test('each series recording shows its show\'s poster', () => {
     assert.ok(posters.every((img) => !img.classList.contains('program-poster-lg')), 'lists use the list size');
 });
 
-test('the channel logo sits right of the poster, above the title', () => {
+test('the channel logo sits right of the poster, below the title and details', () => {
     store.setBox(TID, { terminal_id: TID });
     state.boxes[TID].channels = { 10: { id: '10', image_url: 'abc.png', description: 'ABC' } };
     const check = (root, title) => {
         const column = poster(root).nextElementSibling;
         assert.equal(column.querySelector('img.channel-logo').getAttribute('src'), 'abc.png');
         const logo = column.querySelector('img.channel-logo');
-        assert.ok(logo.compareDocumentPosition(column.querySelector(title)) & Node.DOCUMENT_POSITION_FOLLOWING);
+        assert.ok(logo.compareDocumentPosition(column.querySelector(title)) & Node.DOCUMENT_POSITION_PRECEDING);
+        assert.ok(logo.compareDocumentPosition(column.querySelector('.text-body-secondary')) & Node.DOCUMENT_POSITION_PRECEDING);
     };
     view = mount(recordingElement, { recording: recording(), type: 'stored' });
     check(view.root, '.fw-semibold');

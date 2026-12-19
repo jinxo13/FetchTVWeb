@@ -267,9 +267,9 @@ const recordingsElement = defineComponent({
             <i class="bi bi-chevron-right text-body-secondary" aria-hidden="true"></i>
             <program-poster :title="show.name"/>
             <span class="flex-grow-1 min-w-0">
-              <img v-if="channelOf(show.first)" class="channel-logo channel-logo-md d-block mb-1" :src="channelOf(show.first).image_url" alt="">
               <span class="d-block fw-semibold text-truncate">{{ show.name }}</span>
               <span class="d-block small text-body-secondary">{{ showSummary(show) }}</span>
+              <img v-if="channelOf(show.first)" class="channel-logo channel-logo-md d-block mt-1" :src="channelOf(show.first).image_url" alt="">
             </span>
             <span class="badge rounded-pill text-bg-secondary">{{ show.recordings.length }}</span>
           </button>

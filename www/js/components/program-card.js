@@ -91,10 +91,6 @@ const programElement = defineComponent({
     <div class="list-group-item list-group-item-action item-row py-2 cursor-pointer" @click="programClicked($event)">
       <program-poster :title="program.title" :genre="program.genre"/>
       <div class="flex-grow-1 min-w-0">
-        <div v-if="logos.length" class="d-flex gap-1 mb-1">
-          <img v-for="channel in logos.slice(0, 2)" :class="['channel-logo', 'channel-logo-md', {'channel-logo-plain': channel.plain}]" :src="channel.image_url"
-               :alt="channel.description || ''" :title="channel.description || ''">
-        </div>
         <div class="d-flex align-items-center gap-2 min-w-0">
           <span class="fw-semibold text-truncate">{{ program.title }}</span>
           <span v-if="booked.kind === 'S'" class="badge text-bg-danger flex-none"><i class="bi bi-collection me-1" aria-hidden="true"></i>Series</span>
@@ -103,6 +99,10 @@ const programElement = defineComponent({
         <div v-if="episodeTitle" class="small text-truncate">{{ episodeTitle }}</div>
         <div class="small text-body-secondary">{{ when }}</div>
         <p v-if="program.synopsis" class="small text-body-secondary mb-0 mt-1 line-clamp-2">{{ program.synopsis }}</p>
+        <div v-if="logos.length" class="d-flex gap-1 mt-1">
+          <img v-for="channel in logos.slice(0, 2)" :class="['channel-logo', 'channel-logo-md', {'channel-logo-plain': channel.plain}]" :src="channel.image_url"
+               :alt="channel.description || ''" :title="channel.description || ''">
+        </div>
         <div v-if="pending" class="small text-body-secondary mt-1" role="status">
           <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{ pending }}</div>
       </div>
