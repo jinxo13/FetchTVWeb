@@ -418,7 +418,7 @@ class DownloadTests(BoxFolderTestCase):
         self.assertEqual(body, self.data)  # the box's padding removed, nothing missing
         self.assertEqual(result.content_length, len(self.data))
         self.assertEqual(result.content_type, "video/mpeg")
-        self.assertEqual(self.fake.requests, [("7", "bytes=0-")])
+        self.assertEqual(self.fake.requests, [("7.mpg", "bytes=0-")])
 
     def test_filename_has_series_episode_and_extension(self):
         result, _ = self.download()
@@ -683,7 +683,7 @@ class StreamTests(AppTestCase):
         self.assertEqual(result.content_type, "video/mp4")
         self.assertEqual(result.headers["Cache-Control"], "no-store")
         self.assertEqual(popen.call_args.args[0], app.ffmpeg_command(H264))
-        self.assertEqual(self.opened.call_args.args, (DLNA + "7", 0))
+        self.assertEqual(self.opened.call_args.args, (DLNA + "7.mpg", 0))
         self.assertTrue(process.killed and process.waited)
 
     def test_starting_part_way_through(self):
@@ -692,12 +692,12 @@ class StreamTests(AppTestCase):
         with patch.object(app.box_reader, "timeline", return_value=timeline):
             self.stream(FakeProcess(b"x"), start="61.5")
         timeline.offset_for.assert_called_once_with(61.5)
-        self.assertEqual(self.opened.call_args.args, (DLNA + "7", 18800))
+        self.assertEqual(self.opened.call_args.args, (DLNA + "7.mpg", 18800))
 
     def test_a_recording_that_cannot_be_seeked_plays_from_the_start(self):
         with patch.object(app.box_reader, "timeline", return_value=None):
             self.stream(FakeProcess(b"x"), start="30")
-        self.assertEqual(self.opened.call_args.args, (DLNA + "7", 0))
+        self.assertEqual(self.opened.call_args.args, (DLNA + "7.mpg", 0))
 
     def test_bad_start_times(self):
         for start in ("x", "-1", "nan", "inf"):

@@ -716,6 +716,12 @@ def run_ffmpeg(command: list, release, source=()):
             release()
 
 
+def __file_url(recording) -> str:
+    """Where the box serves a recording's file. The .mpg is needed while it is still being recorded: without it the
+    box answers 404 until the recording has finished (as FetchTV-PVR and the channel scan found)."""
+    return recording.dlna_url + '.mpg'
+
+
 def __recording_arg():
     """The recording named by terminal_id and recording_id, or an error response"""
     terminal_id = request.args.get('terminal_id', default='')
@@ -741,9 +747,9 @@ def stream_info():
     if error:
         return error
     try:
-        timeline = box_reader.timeline(recording.dlna_url)
+        timeline = box_reader.timeline(__file_url(recording))
     except (requests.RequestException, BoxReadError) as err:
-        logger.warning(COULD_NOT_READ, recording.dlna_url, err)
+        logger.warning(COULD_NOT_READ, __file_url(recording), err)
         return __error_response(CANNOT_READ_BOX, 502)
     return __valid_response({
         'url': signed_stream_url(request.args['terminal_id'], request.args['recording_id']),
@@ -778,21 +784,21 @@ def stream():
         return __error_response('Too many streams are playing, close one and try again', 429)
     release = release_once(stream_slots.release)
     try:
-        chosen = probe_streams(recording.dlna_url)
+        chosen = probe_streams(__file_url(recording))
         if not chosen:
             # Typical for a recording that has only just started: the box has no data to show yet
             release()
             return __error_response('The recording cannot be read from the box yet', 502)
         offset = 0
         if start:
-            timeline = box_reader.timeline(recording.dlna_url)
+            timeline = box_reader.timeline(__file_url(recording))
             offset = timeline.offset_for(start) if timeline else 0
-        _, source = box_reader.open_recording(recording.dlna_url, offset)
+        _, source = box_reader.open_recording(__file_url(recording), offset)
         command = ffmpeg_command(chosen)
         response = Response(stream_with_context(run_ffmpeg(command, release, source)), mimetype='video/mp4')
     except (requests.RequestException, BoxReadError) as err:
         release()
-        logger.warning(COULD_NOT_READ, recording.dlna_url, err)
+        logger.warning(COULD_NOT_READ, __file_url(recording), err)
         return __error_response(CANNOT_READ_BOX, 502)
     except BaseException:
         release()
@@ -867,7 +873,7 @@ def transport_stream():
     recording, error = __recording_arg()
     if error:
         return error
-    url = recording.dlna_url
+    url = __file_url(recording)
     wanted = request.range.ranges[0] if request.range and len(request.range.ranges) == 1 else None
     try:
         __wait_until_readable(url)
@@ -906,7 +912,7 @@ def download():
     recording, error = __recording_arg()
     if error:
         return error
-    url = recording.dlna_url
+    url = __file_url(recording)
     filename = create_valid_filename(__recording_title(recording)) + '.mpeg'
 
     try:
