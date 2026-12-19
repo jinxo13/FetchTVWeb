@@ -40,7 +40,7 @@ body { min-height: 100vh; }
 /* A show's or movie's poster from FetchTV-PVR (2:3), beside a programme or recording */
 .program-poster { width: 5rem; height: 7.5rem; object-fit: cover; border-radius: .375rem; flex: none;
   background: var(--bs-secondary-bg); }
-/* In a programme's own view, twice that, except where a phone leaves no room for the details beside it */
+/* In a programme's own view and the search results, twice that, except where a phone leaves no room beside it */
 .program-poster-lg { width: 10rem; height: 15rem; }
 @media (max-width: 575.98px) { .program-poster-lg { width: 5rem; height: 7.5rem; } }
 .show-header { display: flex; gap: .75rem; align-items: center; width: 100%; text-align: start; }

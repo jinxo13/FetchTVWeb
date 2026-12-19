@@ -89,7 +89,7 @@ const programElement = defineComponent({
     },
     template: `
     <div class="list-group-item list-group-item-action item-row py-2 cursor-pointer" @click="programClicked($event)">
-      <program-poster :title="program.title" :genre="program.genre"/>
+      <program-poster :title="program.title" :genre="program.genre" large/>
       <div class="flex-grow-1 min-w-0">
         <div class="d-flex align-items-center gap-2 min-w-0">
           <span class="fw-semibold text-truncate">{{ program.title }}</span>

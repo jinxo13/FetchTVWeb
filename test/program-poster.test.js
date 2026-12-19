@@ -68,11 +68,12 @@ test('a title without a picture disappears, and is not asked for again', async (
     assert.equal(poster(view.root), null, 'remembered while the page is open');
 });
 
-test('a guide search result shows its programme\'s poster', () => {
+test('a guide search result shows its programme\'s poster at twice the list size', () => {
     const start = Date.now() + HOUR;
     view = mount(programElement, { match: { match: 1, program_ids: [7], epg_channels: ['42'],
         program: { program_id: 7, title: 'Casablanca', genre: 'Drama', start, end: start + 2 * HOUR } } });
     assert.equal(posterTitle(view.root), 'Casablanca');
+    assert.ok(poster(view.root).classList.contains('program-poster-lg'));
 });
 
 test('a recording shows its poster, except in a list grouped by show, where the show heading has it', async () => {

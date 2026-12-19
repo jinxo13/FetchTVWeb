@@ -14,13 +14,13 @@ const SKIPPED_GENRES = ['news', 'sport']
 
 /**
  * A show's or movie's poster from FetchTV-PVR (through /artwork), shown when the server has FETCHTV_PVR_URL set.
- * It disappears when there is no picture. `large` is twice the size, for a programme's own view.
+ * It disappears when there is no picture. `large` is twice the size.
  */
 const posterElement = defineComponent({
     props: {
         title: String,
         genre: String,
-        // twice the size, for a programme's own view
+        // twice the size, for a programme's own view and the guide's search results
         large: Boolean
     },
     data() {
