@@ -291,78 +291,108 @@ async function watchProgram(program, option, deps = {}) {
  * closes (unless the user keeps it); one that was already there is never touched.
  */
 async function recordAndPlay({terminalId, title, find, record}, deps) {
-    const request = deps.request || utils.request;
-    const sleep = deps.sleep || utils.sleep;
-    const now = deps.now || (() => Date.now());
     showPlayer(title, '', {status: 'Looking for a recording of this program...'});
-    const session = playerSession;
-    let recording = find(await fetchActiveRecordings(request, terminalId), now());
-    if (session !== playerSession) {
+    const job = {
+        terminalId, find, record,
+        request: deps.request || utils.request,
+        sleep: deps.sleep || utils.sleep,
+        now: deps.now || (() => Date.now()),
+        deps,
+        session: playerSession
+    };
+    let recording = await lookUp(job);
+    if (!stillOpen(job)) {
         return false;
     }
-    let started = false;
-    if (!recording) {
-        state.player.status = 'Starting a recording of this program...';
-        const since = await latestMessageTime(request);
-        if (session !== playerSession) {
+    const started = !recording;
+    if (started) {
+        recording = await startRecording(job);
+        if (!recording) {
             return false;
         }
-        const response = await record(request);
+    }
+    return play(job, recording, started);
+}
+
+/** The player has not been closed (or reopened for something else) since the job began */
+function stillOpen(job) {
+    return job.session === playerSession;
+}
+
+async function lookUp(job) {
+    return job.find(await fetchActiveRecordings(job.request, job.terminalId), job.now());
+}
+
+function showError(message) {
+    state.player.status = '';
+    state.player.error = message;
+}
+
+/** Asks the box to record and waits for the recording. Null if it did not start, or the player was closed. */
+async function startRecording(job) {
+    state.player.status = 'Starting a recording of this program...';
+    const since = await latestMessageTime(job.request);
+    if (!stillOpen(job)) {
+        return null;
+    }
+    const response = await job.record(job.request);
+    if (!stillOpen(job)) {
         if (response.ok) {
-            started = true;
+            cancelLater(job.request, job.terminalId, job.find, job.deps);
         }
-        if (session !== playerSession) {
-            if (started) {
-                cancelLater(request, terminalId, find, deps);
-            }
-            return false;
+        return null;
+    }
+    if (!response.ok) {
+        showError(await errorOf(response));
+        return null;
+    }
+    return waitForRecording(job, since);
+}
+
+/** Looks for the recording the box was asked for, until it appears, the box says it failed, or time runs out */
+async function waitForRecording(job, since) {
+    for (let i = 0; i < LIVE_POLL_COUNT; i++) {
+        await job.sleep(LIVE_POLL_MSEC);
+        if (!stillOpen(job)) {
+            cancelLater(job.request, job.terminalId, job.find, job.deps);
+            return null;
         }
-        if (!response.ok) {
-            state.player.status = '';
-            state.player.error = await errorOf(response);
-            return false;
+        const recording = await lookUp(job);
+        if (recording) {
+            if (!stillOpen(job)) {
+                removeRecording(job.request, job.terminalId, recording.program_id, recording.id);
+                return null;
+            }
+            return recording;
         }
-        for (let i = 0; i < LIVE_POLL_COUNT && !recording; i++) {
-            await sleep(LIVE_POLL_MSEC);
-            if (session !== playerSession) {
-                cancelLater(request, terminalId, find, deps);
-                return false;
+        if (await recordingFailed(job.request, job.terminalId, since)) {
+            if (stillOpen(job)) {
+                showError('The box could not start a recording. It may already be recording as many programs as it can.');
             }
-            recording = find(await fetchActiveRecordings(request, terminalId), now());
-            if (!recording && await recordingFailed(request, terminalId, since)) {
-                if (session === playerSession) {
-                    state.player.status = '';
-                    state.player.error = 'The box could not start a recording. It may already be recording as many programs as it can.';
-                }
-                return false;
-            }
-        }
-        if (session !== playerSession) {
-            if (recording) {
-                removeRecording(request, terminalId, recording.program_id, recording.id);
-            } else {
-                cancelLater(request, terminalId, find, deps);
-            }
-            return false;
+            return null;
         }
     }
-    if (!recording) {
-        state.player.status = '';
-        state.player.error = 'The box did not start recording. Check that a tuner is free and try again.';
-        return false;
+    if (!stillOpen(job)) {
+        cancelLater(job.request, job.terminalId, job.find, job.deps);
+        return null;
     }
+    showError('The box did not start recording. Check that a tuner is free and try again.');
+    return null;
+}
+
+async function play(job, recording, started) {
     if (started) {
         // Remove the recording again when the player closes, unless the user wants to keep it
-        state.player.cleanup = {terminal_id: terminalId, program_id: recording.program_id, recording_id: recording.id};
+        state.player.cleanup = {terminal_id: job.terminalId, program_id: recording.program_id, recording_id: recording.id};
         state.player.status = 'A recording was started to play this. It is deleted when you close the player.';
     } else {
         state.player.status = '';
     }
-    const info = await streamInfo(request, terminalId, recording.id);
-    if (session !== playerSession) {
+    const info = await streamInfo(job.request, job.terminalId, recording.id);
+    if (!stillOpen(job)) {
         return false;  // closing the player already removed a recording made for it (state.player.cleanup)
     }
     state.player.live = true;
-    state.player.src = info?.url || streamUrl(terminalId, recording.id);
+    state.player.src = info?.url || streamUrl(job.terminalId, recording.id);
     return true;
 }
