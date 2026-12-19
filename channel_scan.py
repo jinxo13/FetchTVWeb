@@ -62,6 +62,18 @@ class _Waiter:
         self.message = None
 
 
+
+def active_ids(recordings) -> set[int]:
+    """The ids of the recordings the box is making now. The box has been seen to list an empty entry (just after it
+    restarted), which is skipped."""
+    ids = set()
+    for item in recordings.active or []:
+        try:
+            ids.add(int(item))
+        except (TypeError, ValueError):
+            continue
+    return ids
+
 class ChannelScan:
     """One scan at a time, run in a thread; status() says how it is going"""
 
@@ -150,7 +162,7 @@ class ChannelScan:
                 results.append(result)
                 self.settings.set_results(self._merged(results), complete=False)
                 self.say(f'[{index}/{len(to_test)}] {result.name} (no. {result.number}): {result.status}'
-                         + (f', {result.video or "?"} {result.megabits} Mb/s, {result.detail}'
+                         + (f', {result.video or "?"} {result.picture or "?"} {result.megabits} Mb/s, {result.detail}'
                             if result.working else ''))
             complete = True
             self.say('Finished.')
@@ -177,7 +189,7 @@ class ChannelScan:
     def busy_reason(self, box, seconds: float) -> Optional[str]:
         """Why a test should wait: another recording is running or about to start"""
         recordings = box.recordings
-        active = [i for i in recordings.active if int(i) not in self._made]
+        active = [i for i in active_ids(recordings) if i not in self._made]
         if active:
             return f'{len(active)} recording(s) in progress'
         soon = now_ms() + seconds * 1000 + SCHEDULE_MARGIN_MS
@@ -239,8 +251,10 @@ class ChannelScan:
     def _existing(box, programme) -> Optional[int]:
         """A recording of the programme the box already has (the user's own, or still running)"""
         program_id = str(programme.program_id)
-        active = {int(i) for i in box.recordings.active}
+        active = active_ids(box.recordings)
         for recording in list(box.recordings.future.values()) + list(box.recordings.items.values()):
+            if recording.id is None:
+                continue  # the box has reported a recording without an id: it cannot be this one
             current = recording.id in box.recordings.future or int(recording.id) in active
             if str(recording.program_id) == program_id and not recording.pending_delete and current:
                 return recording.id
@@ -266,9 +280,9 @@ class ChannelScan:
         if reply is not None and reply.command == MessageTypeIn.RECORD_PROGRAM_FAILURE:
             result.status, result.detail = REFUSED, f'The box refused to record {programme.title}'
             return None
-        if reply is not None:
-            recording_id = int(reply.message['id'])
-        else:
+        recording_id = reply.message.get('id') if reply is not None else None
+        if recording_id is None:
+            # no confirmation, or one without an id: look for it in the box's list
             box.refresh_future_recordings(BOOK_TIMEOUT_SEC)
             recording_id = next((r.id for r in box.recordings.future.values() if str(r.program_id) == program_id),
                                 None)
@@ -326,7 +340,7 @@ class ChannelScan:
             return
         box.cancel_recording(program_id)
         deadline = time.monotonic() + STOP_TIMEOUT_SEC
-        while int(recording_id) in {int(i) for i in box.recordings.active} and time.monotonic() < deadline:
+        while int(recording_id) in active_ids(box.recordings) and time.monotonic() < deadline:
             time.sleep(0.5)
         box.delete_recordings([int(recording_id)])
         self._note(None, None)
@@ -371,6 +385,9 @@ def judge(result: Result, check: StreamCheck, received: int, seconds: float) -> 
     result.megabits = round(received * 8 / seconds / 1e6, 2) if seconds else 0.0
     result.errors = check.errors
     result.video, result.audio = check.video, check.audio
+    if check.picture:
+        result.width, result.height = check.picture.width, check.picture.height
+        result.interlaced = check.picture.interlaced
     if received < MIN_BYTES_PER_SECOND * seconds or not check.packets:
         result.status = NO_DATA
     elif check.scrambled > check.packets // 2:

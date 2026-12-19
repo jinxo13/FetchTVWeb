@@ -3,6 +3,7 @@ import myStore from "../store.js";
 import myModalPrompt from "./modal-prompt.js";
 import myBooking from "../booking.js";
 import myActions from "../actions.js";
+import myWatch from "../watch.js";
 
 const { defineComponent } = Vue;
 const prompt = myModalPrompt();
@@ -11,6 +12,7 @@ const store = myStore()
 const state = store.state;
 const booking = myBooking();
 const actions = myActions();
+const watch = myWatch();
 
 export default function programRecordCard() {
     return {programRecordElement, showModal};
@@ -77,6 +79,11 @@ const programRecordElement = defineComponent({
         finished() {
             return this.selectedProgram.end < Date.now()
         },
+        /** On now, so it can be watched: recorded on one of the box's channels and played as it is made */
+        onNow() {
+            const now = Date.now()
+            return this.selectedProgram.start <= now && now < this.selectedProgram.end
+        },
         episodeTitle() {
             const program = this.selectedProgram
             return utils.episodeLabel(program.series_no, program.episode_no, program.episode_title)
@@ -88,6 +95,13 @@ const programRecordElement = defineComponent({
         }
     },
     methods: {
+        watchLive() {
+            if (!this.chosen) {
+                return
+            }
+            bootstrap.Modal.getInstance(document.getElementById('guideModal'))?.hide()
+            return watch.watchProgram(this.selectedProgram, this.chosen)
+        },
         isRecording() {
             return this.booked.kind
         },
@@ -159,6 +173,9 @@ const programRecordElement = defineComponent({
               <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{ pending }}</div>
           </div>
           <div class="modal-footer">
+            <button v-if="onNow && chosen" @click="watchLive()" type="button" class="btn btn-primary me-auto"
+                    title="Record this programme on the box and watch it here, without changing the TV's channel">
+              <i class="bi bi-broadcast me-1" aria-hidden="true"></i>Watch live</button>
             <template v-if="!finished">
               <button v-if="!['P', 'S'].includes(booked.kind)" @click="recordProgram()" type="button" class="btn btn-danger"
                       :disabled="busy || !!pending || !chosen">

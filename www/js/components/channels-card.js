@@ -79,8 +79,20 @@ const channelsElement = defineComponent({
             parts.push(channel.errors ? channel.errors + ' stream errors' : 'clean');
             return parts.filter(Boolean).join(' · ');
         },
+        /** The picture a scan measured: '1080i', '720p', '576i', or '' if it was not measured */
+        picture(channel) {
+            if (!channel.height || channel.interlaced === null || channel.interlaced === undefined) {
+                return '';
+            }
+            return channel.height + (channel.interlaced ? 'i' : 'p');
+        },
+        pictureTitle(channel) {
+            return channel.width + ' × ' + channel.height + ', ' + (channel.interlaced ? 'interlaced' : 'progressive') +
+                ' (measured in the scan)';
+        },
         others(channel) {
-            return channel.alternatives.map((a) => 'no. ' + a.number + (a.hd ? ' (HD)' : '')).join(', ');
+            return channel.alternatives.map((a) => 'no. ' + a.number + (this.picture(a) ? ' (' + this.picture(a) + ')' : ''))
+                .join(', ');
         },
         async refresh() {
             try {
@@ -208,7 +220,7 @@ const channelsElement = defineComponent({
             </p>
             <p v-if="best.source === 'listing'" class="small text-body-secondary mb-3">
               Chosen from the box's list: your region, then HD, then the lowest number. The list can't tell which ids
-              actually receive at your place. A scan checks.
+              actually receive at your place, or their picture (1080i, 576i…). A scan checks.
             </p>
             <p v-else class="small text-body-secondary mb-3">{{ scanSummary }} Only ids that work are used.</p>
 
@@ -298,7 +310,7 @@ const channelsElement = defineComponent({
               <img class="channel-logo channel-logo-md" :src="logo(channel.channel_id)" alt="">
               <div class="flex-grow-1 min-w-0">
                 <div class="fw-semibold text-truncate">{{ channel.name }}
-                  <span v-if="channel.hd" class="badge text-bg-secondary ms-1">HD</span></div>
+                  <span v-if="picture(channel)" class="badge text-bg-secondary ms-1" :title="pictureTitle(channel)">{{ picture(channel) }}</span></div>
                 <div v-if="stream(channel)" class="small text-body-secondary">{{ stream(channel) }}</div>
               </div>
               <span v-if="channel.alternatives.length" class="small text-body-secondary text-end" :title="'Also listed as ' + others(channel)">

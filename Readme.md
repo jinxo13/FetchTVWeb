@@ -7,7 +7,8 @@ Connects to the FetchTV ecosystem allowing:
 - Sending commands to a Fetch Box
 - Recording free-to-air (FTA) programs
 - Listing and deleting recordings
-- Watching recordings and "live" TV in the browser (no VLC needed), with seeking and casting; VLC links remain available
+- Watching recordings and "live" TV in the browser (no VLC needed), with seeking and casting, or in your own player (VLC, Media Player...)
+- A TV guide that can pick out movies, series, news or sport, or one genre, and watch anything that is on now
 - A password login, separate from the Fetch PIN
 
 ## Running the web client
@@ -76,10 +77,12 @@ The front end has `node:test` + jsdom tests (Node 20 or later): `npm install`, t
 
 The play button on a recording, and the TV button on a box ("Watch live"), open a player.
 `/stream` has ffmpeg (installed in the Docker image) convert the box's MPEG transport stream to
-fragmented MP4 for the browser: H.264 video is copied, anything else (MPEG-2) is re-encoded to
-H.264, and audio becomes AAC. At most 2 streams run at once (`MAX_STREAMS`; a seek waits up to 5
-seconds for the stream it replaces to finish); the compose file
-gives the container 2 CPUs and 768 MB for transcoding. Set `FFMPEG` / `FFPROBE` to override
+fragmented MP4 for the browser. Progressive H.264 video is copied. Anything else is deinterlaced and
+re-encoded to H.264: MPEG-2, and interlaced H.264, which is what HD channels broadcast (1080i) and which
+browsers cannot decode (Chrome stops with an error, Firefox after a few frames). HD is scaled down to 720
+lines so that it converts faster than it plays. Audio becomes AAC. At most 2 streams run at once
+(`MAX_STREAMS`; a seek waits up to 5 seconds for the stream it replaces to finish); the compose file
+lets the container use up to 4 CPUs (one HD stream needs about 1.5) and 768 MB for transcoding. Set `FFMPEG` / `FFPROBE` to override
 the binaries.
 
 - **The player window**: the player opens in a window on the page, in the bottom right corner,
@@ -99,6 +102,10 @@ the binaries.
   when the recording does (the box records about a minute past the end of the program), it does not
   carry on into the next program. If the box is already recording as many programs as it can
   (five in testing), the player says so straight away.
+- **Watch live from the guide**: a programme that is on now has a Watch live button in the guide
+  (and in search results). It books that programme on the box's best id for its channel and plays
+  the recording as it grows, the same way, without changing the channel on the TV. A booking or
+  recording of it that was already there is used as it is and left alone.
 - **Which video is played**: a recording lists many services, but only the recorded service's
   streams are present. The player picks the first service that has video, with its own first audio.
   A recording that has only just started may not be readable for a few seconds, the player retries.
@@ -112,6 +119,39 @@ the binaries.
   AirPlay in Safari; not Firefox). The cast device must reach this page, so open it using the
   server's LAN address, not localhost or an SSH tunnel. Casting to the Fetch box itself is not supported.
 
+## Watching in your own player
+
+The <i>open in your own player</i> button at the top right (an arrow leaving a box) switches between the page's
+player and the computer's own: VLC, Media Player, whatever opens playlists. The choice is kept in the browser.
+Switch it off again to use the page's player.
+
+- **Recordings**: the play button opens a playlist (`.m3u`). Firefox asks which program to open it with (choose
+  VLC, say, and tick *Always*); Chrome saves it, and *Always open files of this type* in its download menu makes it
+  open straight away after that.
+- **Stream link**: the link button next to each recording's play button (and *Stream link* in the small window
+  for live TV) is the recording's address on the box itself (its DLNA address with `.mpg`, which also plays one
+  still being recorded). It needs no login and never expires, but works only on your home network, and over plain
+  http, so the player asks nothing about certificates. Right-click it and copy the link, or click it to copy, then
+  paste it into VLC (*Media*, *Open Network Stream*, Ctrl+N). Nothing is downloaded. Seeking works: when a seek
+  does not land on a 188-byte packet the box starts with part of one, and VLC finds the next packet itself.
+  Copying with a click needs the page on https (or localhost); otherwise the link is shown to copy by hand. To keep
+  the play button's playlists out of Downloads, set `browser.download.start_downloads_in_tmp_dir` to true in
+  Firefox's `about:config`: files it opens in another program then go to its temporary folder, cleared when it
+  closes.
+- **Live TV waits for the box**: Watch live plays only once the box is writing the recording (usually 3 to 7
+  seconds). A box that takes the booking but writes nothing for 20 seconds is reported, and the recording is
+  stopped and deleted; restarting the box clears that.
+- **Nothing is converted**: the playlist links to the recording as the box holds it (`/ts`), and the player
+  plays the broadcast's MPEG-2 and interlaced HD itself. The app passes it through, so that the player can seek
+  in a finished recording: the box garbles any byte range that does not start on a packet, and the app reads it
+  exactly from any byte.
+- **Live TV**: Watch live opens the recording as it grows, from its start. A small window stays on the page;
+  close it when you have finished, which stops and deletes the recording (unless you tick *Keep this
+  recording*), as closing the page's player does.
+- **The link** carries a token valid for 12 hours, as the player has no login. It must reach this app: behind an
+  HTTPS proxy with its own certificate authority, VLC asks whether to trust the certificate and Media Player may
+  refuse it, so use the app's plain LAN address or a certificate your computer trusts.
+
 ## Reading recordings from the box
 
 The box's DLNA server has some quirks (tested on a Fetch Mighty): every answer starts with a
@@ -121,19 +161,32 @@ data, and the final partial packet is never sent although the size it reports co
 Broadcasts contain no null packets, so `box_reader.py` always asks for a range from a packet
 boundary and drops the null packets, which gives the file's bytes exactly from any point.
 
+## The guide
+
+Above the guide grid, *Find a programme* picks out programmes by name, and two lists by type and genre.
+The others are dimmed, channels with none are hidden, and the arrows step through those that are left.
+The genres are Fetch's own (News, Drama, Comedy, Kids & Family, Special Interest, Sports and a few more).
+Fetch does not say what is a movie or a documentary, so the type is worked out:
+
+- **News** and **Sport**: by genre.
+- **Series**: anything with a season, an episode number or an episode title.
+- **Movies**: anything else of 75 minutes or more, except News, Special Interest and Music.
+- **Other**: the rest. Documentaries are mostly in the Special Interest genre, with lifestyle and reality shows.
+
 ## Channels
 
 The box lists most channels several times: the same station from other transmitters and regions, and in SD and HD.
 Only some of these ids are received where the box is. The guide, the channel list and booking show one id for each
-channel, and the **Channels** tab shows which one and why. Switch on *Every channel id* (on the Channels tab, in the
+channel, and the **Channels** tab shows which one and why. The channel list on the Home tab (*Change channel*) shows
+only those, each with what is on it now; its Radio button lists the radio stations. Switch on *Every channel id* (on the Channels tab, in the
 guide or in the channel list) to see them all.
 
 Without a scan the choice comes from the box's list: ids for your region first, then HD, then the lowest number. The
 region is worked out from the channels; pick it on the Channels tab if the guess is wrong.
 
 **Scan channels** checks which ids actually work. For each id it records a programme for 20 seconds, reads the
-recording from the box (does the picture arrive, at what bit rate, with how many stream errors), then cancels and
-deletes that test recording. A box with 80 ids takes about an hour. The scan:
+recording from the box (does the picture arrive, at what bit rate, with how many stream errors, and what picture:
+1080i, 720p, 576i and so on, read from the video itself), then cancels and deletes that test recording. A box with 80 ids takes about an hour. The scan:
 
 - waits whenever the box is recording, or is about to start a scheduled recording, so the tuners are free for those;
 - only ever cancels or deletes the test recordings it made itself. If a programme is already being recorded for you,
@@ -143,7 +196,9 @@ deletes that test recording. A box with 80 ids takes about an hour. The scan:
   app stops mid-test, the next scan removes the leftover recording first.
 
 After a scan, ids that failed are left out (the tab says why: the box refused it, nothing arrived, scrambled, no
-guide), working ones are preferred over untested ones, and of those, clean streams, HD, then newer codecs win.
+guide), working ones are preferred over untested ones, and of those, clean streams, HD (720 lines or more as measured; the
+box's own HD flag only when there is no scan), more lines, then newer codecs win. The Channels tab shows each
+channel's measured picture as a badge; the box's HD flag is not shown, as it is often wrong.
 *Forget the scan* goes back to choosing from the list. Programmes are booked on the chosen id too.
 
 ## Downloads
@@ -225,19 +280,23 @@ from `www/js/ext/`.
 
 ## Screenshots
 
-The screenshots use made-up channels, programmes and recordings.
+The screenshots use made-up channels, programmes and recordings. They show the dark theme, which follows the
+system's setting (the half-circle button at the top right switches it); the last one shows the light theme.
 
 ### Home: the box and what is coming up
 ![Home: the box and what is coming up](screenshots/box.png "Home: the box and what is coming up")
 
+### Changing channel: what is on each
+![Changing channel: what is on each](screenshots/channel_list.png "Changing channel: what is on each")
+
 ### TV guide
 ![TV guide](screenshots/tv_guide.png "TV guide")
 
-### TV guide, dark theme
-![TV guide, dark theme](screenshots/tv_guide_dark.png "TV guide, dark theme")
+### TV guide: only the movies
+![TV guide: only the movies](screenshots/tv_guide_movies.png "TV guide: only the movies")
 
-### Recording a programme or series
-![Recording a programme or series](screenshots/record.png "Recording a programme or series")
+### A programme on now: watch it live, record it or the series
+![A programme on now: watch it live, record it or the series](screenshots/record.png "A programme on now: watch it live, record it or the series")
 
 ### Searching the guide
 ![Searching the guide](screenshots/search_guide.png "Searching the guide")
@@ -253,3 +312,6 @@ The screenshots use made-up channels, programmes and recordings.
 
 ### Channels: the best id of each, after a channel scan
 ![Channels: the best id of each, after a channel scan](screenshots/channels.png "Channels: the best id of each, after a channel scan")
+
+### TV guide, light theme
+![TV guide, light theme](screenshots/tv_guide_light.png "TV guide, light theme")

@@ -11,6 +11,9 @@ import myProgramRecord from "./components/program-record-card.js";
 import myPlayer from "./components/player-window.js";
 import myToastHost from "./components/toast-host.js";
 import myChannels from "./components/channels-card.js";
+import myOwnPlayerToggle from "./own-player-toggle.js";
+import myRecordingMessages from "./recording-messages.js";
+const recordingMessages = myRecordingMessages();
 
 let utils = myUtils()
 const boxElement = myFetchBox().boxElement
@@ -89,29 +92,7 @@ const { createApp } = Vue;
                 break;
             case 'RECORDINGS':
             case 'RECORDING':
-                // Update or add value
-                let messages = {}
-                messages[message.id] = message
-                if (msg.command == 'RECORDINGS_DELETE') {
-                    for (let key in message) {
-                        message[key].pending_delete = true
-                        messages[message[key].id] = message[key]
-                    }
-                }
-                let updated = false;
-                for (let key in state.recordings) {
-                    let recording = state.recordings[key]
-                    if (recording.id in messages) {
-                        if (messages[recording.id].size) {
-                          state.recordings[key] = messages[recording.id]
-                        }
-                        updated = true;
-                        break;
-                    }
-                }
-                if (!updated) {
-                    state.recordings.push(message);
-                }
+                recordingMessages.applyRecordingMessage(state.recordings, msg);
                 set_data('active_recordings')
                 break;
         }
@@ -120,9 +101,11 @@ const { createApp } = Vue;
     function set_data(path, params={}) {
         utils.request(path, params)
         .then(response => {
-            if(response.ok){
-                return response.json()
+            if (!response.ok) {
+                // keep what is shown: a failed refresh (the server restarting, say) must not empty the page
+                throw new Error(path + ' did not load: ' + response.status)
             }
+            return response.json()
         })
         .then(response => {
             const box = store.getBox(params.box_id)
@@ -286,5 +269,6 @@ const { createApp } = Vue;
   }
 
   fetchTvApp.mount('#fetch-boxes')
+  myOwnPlayerToggle().bind(document.getElementById('ownPlayerToggle'))
 
   startListener();

@@ -3,6 +3,7 @@ import myStore from "../store.js";
 import myModalPrompt from "./modal-prompt.js";
 import myWatch from "../watch.js";
 import myActions from "../actions.js";
+import myStreamLink from "./stream-link.js";
 
 const { defineComponent } = Vue;
 const prompt = myModalPrompt();
@@ -21,6 +22,7 @@ export default function recordingCard() {
  * ("grouped"), the show's name is in the group's heading, so the row leads with the episode.
  */
 const recordingElement = defineComponent({
+    components: {'stream-link': myStreamLink().streamLinkElement},
     props: {
         recording: Object,
         type: String,
@@ -161,6 +163,8 @@ const recordingElement = defineComponent({
       <div class="item-actions">
         <button v-if="type === 'stored' || recordingNow" @click="playClicked()" type="button" class="btn btn-sm btn-primary"
                 aria-label="watch" title="Watch"><i class="bi bi-play-fill" aria-hidden="true"></i></button>
+        <stream-link v-if="type === 'stored' || recordingNow" :terminal-id="recording.terminal_id" :recording-id="recording.id"
+                     class="btn btn-sm btn-outline-secondary"></stream-link>
         <a v-if="type === 'stored'" :href="downloadUrl" class="btn btn-sm btn-outline-secondary" aria-label="download"
            title="Download"><i class="bi bi-download" aria-hidden="true"></i></a>
         <button v-if="type === 'record'" @click="cancel_clicked()" type="button" class="btn btn-sm btn-outline-danger"

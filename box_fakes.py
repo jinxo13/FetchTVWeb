@@ -66,7 +66,13 @@ class FakeBox:
         name = handler.path.lstrip('/')
         header = handler.headers.get('Range')
         self.requests.append((name, header))
-        path = os.path.join(self.folder, name)
+        # The box serves a recording at <disk id>.mpg, and at <disk id> too once it has finished: a recording that
+        # is still being made is only at .mpg (404 without it)
+        file = name if os.path.isfile(os.path.join(self.folder, name)) else name.removesuffix('.mpg')
+        path = os.path.join(self.folder, file)
+        if file in self.growing and not name.endswith('.mpg'):
+            path = ''
+        name = file
         if self.status or not os.path.isfile(path):
             handler.send_response(self.status or 404)
             handler.send_header('Content-Length', '0')

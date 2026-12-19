@@ -1,4 +1,5 @@
 """Choosing one id per channel, and the channel scan against a fake box"""
+import dataclasses
 import json
 import logging
 import tempfile
@@ -15,6 +16,7 @@ from pyfetchtv.api.fetchtv_interface import SubscriberMessage
 import channel_scan
 import channels
 from box_fakes import PACKET, FakeBox
+from stream_check import Picture
 from channels import LISTED, NO_GUIDE, NO_SIGNAL, REFUSED, WORKING, Result
 
 HOME, OTHER = 'Adelaide SA', 'Sydney NSW'
@@ -66,6 +68,25 @@ class ChoosingTests(unittest.TestCase):
         results = [result('a', 1, 'Ten HD', 10, hd=True, status=WORKING, errors=3),
                    result('b', 10, 'Ten', 10, status=WORKING)]
         self.assertEqual(channels.choose(results, HOME)[0].chosen.channel_id, 'b')
+
+    def test_the_measured_picture_beats_the_boxs_hd_flag(self):
+        # listed as HD but measured standard definition, against one measured 1080i
+        listed_hd = result('a', 1, 'Ten HD', 10, hd=True, status=WORKING)
+        listed_hd.height, listed_hd.interlaced = 576, True
+        measured = result('b', 10, 'Ten', 10, status=WORKING)
+        measured.height, measured.interlaced = 1080, True
+        self.assertEqual(channels.choose([listed_hd, measured], HOME)[0].chosen.channel_id, 'b')
+        self.assertEqual((listed_hd.picture, measured.picture), ('576i', '1080i'))
+        self.assertFalse(listed_hd.high_definition)
+        self.assertEqual(result('c', 1, 'C', hd=True).picture, '', 'not measured')
+        self.assertTrue(result('c', 1, 'C', hd=True).high_definition, "not measured: the box's flag")
+
+    def test_more_lines_win_between_hd_ids(self):
+        p720 = result('a', 1, 'Ten HD', 10, hd=True, status=WORKING)
+        p720.height, p720.interlaced = 720, False
+        i1080 = result('b', 10, 'Ten HD', 10, hd=True, status=WORKING)
+        i1080.height, i1080.interlaced = 1080, True
+        self.assertEqual(channels.choose([p720, i1080], HOME)[0].chosen.channel_id, 'b')
 
     def test_the_region_comes_from_the_working_ids_and_ignores_fetch_tags(self):
         results = [result('a', 1, 'A', regions=(OTHER, 'FetchTV NSW'), status=REFUSED),
@@ -238,6 +259,18 @@ class ScanTests(unittest.TestCase):
         self.assertFalse(self.scan.running)
         return {r.channel_id: r for r in self.settings.results}
 
+    def test_a_recording_without_an_id_is_skipped(self):
+        # the box has reported one; the scan failed on it before testing anything
+        self.fetch.recordings.items[None] = SimpleNamespace(id=None, program_id="1", pending_delete=False)
+        self.fetch.recordings.future[None] = SimpleNamespace(id=None, program_id="1", pending_delete=False)
+        programme = SimpleNamespace(program_id="1")
+        self.assertIsNone(channel_scan.ChannelScan._existing(self.fetch, programme))
+
+    def test_an_empty_entry_in_the_active_list_is_skipped(self):
+        # the box has listed one (just after a restart); the scan failed on it
+        self.assertEqual(channel_scan.active_ids(SimpleNamespace(active=[None, "12", 7, "x"])), {12, 7})
+        self.assertEqual(channel_scan.active_ids(SimpleNamespace(active=None)), set())
+
     def test_each_id_is_recorded_read_judged_and_its_test_recording_removed(self):
         self.fetch.refuse.add('c')
         results = self.run_scan()
@@ -329,6 +362,13 @@ class ScanTests(unittest.TestCase):
         results = self.run_scan(only={'b'})
         self.assertEqual({k: r.status for k, r in results.items()}, {'z': WORKING, 'b': WORKING})
 
+    def test_a_scan_runs_while_the_box_lists_a_recording_without_an_id(self):
+        # it failed at once, on the first channel, with int(None)
+        self.fetch.recordings.items[None] = SimpleNamespace(id=None, program_id='x', pending_delete=False, size=0)
+        self.fetch.recordings.active.append(None)
+        results = self.run_scan(only={'b'})
+        self.assertEqual(results['b'].status, WORKING)
+
     def test_a_programme_about_to_end_is_not_used(self):
         ending = programme('old', start_offset_ms=-3_590_000)
         following = programme('next', start_offset_ms=ending.end - int(time.time() * 1000))
@@ -348,7 +388,7 @@ class ScanTests(unittest.TestCase):
 class JudgeTests(unittest.TestCase):
     def test_too_little_data_or_scrambling(self):
         check = SimpleNamespace(errors=0, video=None, audio=[], packets=10, scrambled=0, transport_errors=0,
-                                continuity_errors=0)
+                                continuity_errors=0, picture=None)
         judged = result('a', 1, 'A')
         channel_scan.judge(judged, check, 1000, 10)
         self.assertEqual(judged.status, channels.NO_DATA)
@@ -359,6 +399,18 @@ class JudgeTests(unittest.TestCase):
         channel_scan.judge(judged, check, 10_000_000, 10)
         self.assertEqual((judged.status, judged.detail, judged.megabits),
                          (WORKING, '0 transport and 2 continuity errors', 8.0))
+        self.assertEqual(judged.picture, '')
+
+    def test_the_picture_is_kept(self):
+        check = SimpleNamespace(errors=0, video='H.264', audio=['AAC'], packets=10, scrambled=0, transport_errors=0,
+                                continuity_errors=0, picture=Picture(1920, 1080, True))
+        judged = result('a', 1, 'A')
+        channel_scan.judge(judged, check, 10_000_000, 10)
+        self.assertEqual((judged.width, judged.height, judged.interlaced, judged.picture), (1920, 1080, True, '1080i'))
+        saved = Result.from_dict(json.loads(json.dumps(dataclasses.asdict(judged))))
+        self.assertEqual(saved.picture, '1080i')
+        self.assertEqual(Result.from_dict({'channel_id': 'x', 'number': '1', 'name': 'X', 'epg_id': 1, 'hd': True}).picture,
+                         '', 'results saved before pictures were measured')
 
 
 if __name__ == '__main__':

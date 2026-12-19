@@ -534,6 +534,52 @@ test('labels for episodes, durations and days', () => {
     assert.match(utils.dayLabel(new Date(2025, 0, 2).getTime(), now), /2025/);
 });
 
+test('the type of a programme is worked out from its genre and details', () => {
+    const at = (minutes, over = {}) => ({ start: 0, end: minutes * 60000, genre: 'Drama', ...over });
+    assert.equal(utils.programKind(at(30, { genre: 'News' })), 'news');
+    assert.equal(utils.programKind(at(120, { genre: 'Sports' })), 'sport');
+    assert.equal(utils.programKind(at(60, { series_no: '2', episode_no: '3' })), 'series');
+    assert.equal(utils.programKind(at(120, { episode_title: 'Pilot' })), 'series', 'a long episode is not a movie');
+    assert.equal(utils.programKind(at(110, { genre: 'Action & Adventure' })), 'movie');
+    assert.equal(utils.programKind(at(90, { genre: 'Special Interest' })), 'other', 'a long documentary is not a movie');
+    assert.equal(utils.programKind(at(30)), 'other');
+});
+
+test('the guide can show only one type or genre of programme', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const start = guideModule.windowStart(0, Date.now());
+    const program = (pid, title, at, hours, over) => ({ program_id: pid, title, start: start + at * HOUR,
+        end: start + (at + hours) * HOUR, ...over });
+    state.epg = [
+        { channel: { id: 1, image_url: '', description: 'C1', type: 'tv' }, regionIds: [1], regions: [], programs: [
+            program(1, 'The News', 2, 1, { genre: 'News' }), program(2, 'Big Film', 3, 2, { genre: 'Action & Adventure' })] },
+        { channel: { id: 2, image_url: '', description: 'C2', type: 'tv' }, regionIds: [1], regions: [], programs: [
+            program(3, 'Sitcom', 2, 0.5, { genre: 'Comedy', series_no: '1', episode_no: '2' })] }];
+    view = mount(guideModule.guideElement, { channels: {} });
+    await tick();
+    const genres = [...view.root.querySelectorAll('select[aria-label="Genre"] option')].map((o) => o.textContent);
+    assert.deepEqual(genres, ['Any genre', 'Action & Adventure', 'Comedy', 'News']);
+    const matches = () => [...view.root.querySelectorAll('.guide-program.match .title')].map((e) => e.textContent);
+    view.vm.kindFilter = 'movie';
+    await tick();
+    assert.deepEqual(matches(), ['Big Film']);
+    assert.equal(view.root.querySelectorAll('.guide-row').length, 1, 'channels with none are hidden');
+    t.mock.timers.tick(0);
+    await tick();
+    assert.match(text(view.root), /1 of 1/);
+    view.vm.kindFilter = '';
+    view.vm.genreFilter = 'Comedy';
+    await tick();
+    assert.deepEqual(matches(), ['Sitcom']);
+    view.vm.programQuery = 'news';
+    await tick();
+    assert.match(text(view.root), /Nothing in this day's guide matches “news” with these filters/);
+    view.vm.clearFilters();
+    await tick();
+    assert.equal(view.root.querySelectorAll('.guide-program.dimmed').length, 0);
+    assert.equal(view.root.querySelectorAll('.guide-row').length, 2);
+});
+
 // ---- best channels ----
 
 // Two ids of channel 7 (guide ids 70 and 71) and one of ABC (20); radio (99) was not considered
@@ -633,6 +679,19 @@ test('the channels page shows the choice, sets the region and runs a scan to the
     assert.ok(toasts().includes('success: Channel scan finished'));
     assert.match(text(view.root), /ids work here, 1 do not/);
     assert.match(text(view.root), /The box refused to record it/);
+});
+
+test('the channels page badges the picture a scan measured, not the box\'s HD flag', async () => {
+    const measured = { ...BEST.channels[1], status: 'working', video: 'H.264', megabits: 9.1, hd: false, width: 1920, height: 1080,
+        interlaced: true, alternatives: [{ channel_id: '60', number: '60', hd: true, width: 720, height: 576, interlaced: true }] };
+    const listedHd = { ...BEST.channels[0], hd: true };
+    stubFetch((path) => (path === 'channels' ? { ...BEST, channels: [listedHd, measured] } : { running: false, log: [] }));
+    view = mount(channelsModule.channelsElement);
+    await wait();
+    const badges = [...view.root.querySelectorAll('.list-group-item .badge')];
+    assert.deepEqual(badges.map((b) => b.textContent.trim()), ['1080i'], 'no HD badge from the box\'s list');
+    assert.equal(badges[0].getAttribute('title'), '1920 × 1080, interlaced (measured in the scan)');
+    assert.match(view.root.querySelector('[title^="Also listed as"]').getAttribute('title'), /no\. 60 \(576i\)/);
 });
 
 test('a scan can be stopped, and its results forgotten', async () => {

@@ -310,7 +310,7 @@ test('live: a recording the user chose to keep is left alone', async () => {
 });
 
 test('live: an existing recording is never cancelled', async () => {
-    stubFetch((path) => (path === 'active_recordings' ? [recording()] : assert.fail(path)));
+    stubFetch((path) => (path === 'active_recordings' ? [recording()] : (path === 'stream_info' ? { url: 'stream?signed=5', duration: null, seekable: false } : assert.fail(path))));
     assert.equal(await watch.watchLive(box(), instantly), true);
     assert.equal(state.player.cleanup, null);
     watch.closePlayer(async () => assert.fail('must not cancel'));
@@ -343,4 +343,190 @@ test('a failed clean-up is only logged, and a failed stop does not prevent the d
     assert.deepEqual(paths, ['cancel_recording', 'delete_recording']);
     assert.match(logged.join('\n'), /Could not stop the live recording: Error: offline/);
     assert.match(logged.join('\n'), /Could not delete the live recording: Error: offline/);
+});
+
+// ---- watching a programme from the guide ----
+
+const guideProgram = { title: 'Film', episode_title: '', epg_program_id: 'E7', program_id: 7001 };
+const option = { epgChannelId: '42', programId: 7001, channel: { id: 4201 } };
+
+test('findProgramRecording finds the booking of the programme, or a recording on its channel now', () => {
+    const find = (recs) => watch.findProgramRecording(recs, 't1', 7001, 4201, NOW);
+    assert.equal(find([recording({ id: 1, program_id: '7001', channel_id: '1' })]).id, 1, 'by programme');
+    assert.equal(find([recording({ id: 2, program_id: 1, channel_id: 4201 })]).id, 2, 'by channel');
+    assert.equal(find([recording({ program_id: 7001, record_start: NOW + 1 })]), null, 'booked but not started');
+    assert.equal(find([recording({ program_id: 7001, terminal_id: 'other' })]), null);
+});
+
+test('guide: books the programme on its channel, without changing the TV, and plays it', async () => {
+    let booked = false;
+    const calls = stubFetch((path) => {
+        if (path === 'record_program') { booked = true; return { result: 'program recording' }; }
+        if (path === 'active_recordings') return booked ? [recording({ id: 9, program_id: 7001, channel_id: 4201 })] : [];
+        return [];
+    });
+    assert.equal(await watch.watchProgram(guideProgram, option, { ...dependencies(calls), box: box() }), true);
+    assert.equal(state.player.title, 'Film');
+    assert.deepEqual(calls.find((c) => c.path === 'record_program').params, { epg_program_id: 'E7', program_id: '7001', epg_channel_id: '42' });
+    assert.equal(calls.some((c) => c.path === 'send_remote_key'), false);
+    assert.equal(state.player.src, 'stream?terminal_id=t1&recording_id=9');
+    assert.deepEqual(state.player.cleanup, { terminal_id: 't1', program_id: 7001, recording_id: 9 });
+});
+
+test('guide: a recording already being made of it is played and left alone', async () => {
+    const calls = stubFetch((path) => (path === 'active_recordings' ? [recording({ program_id: 7001 })] : {}));
+    assert.equal(await watch.watchProgram(guideProgram, option, { ...dependencies(calls), box: box() }), true);
+    assert.equal(calls.some((c) => c.path === 'record_program'), false);
+    assert.equal(state.player.cleanup, null);
+});
+
+test('guide: closing the player before the booking shows up cancels it when it does', async () => {
+    let lookups = 0;
+    const calls = stubFetch((path) => {
+        if (path === 'active_recordings') return ++lookups < 3 ? [] : [recording({ id: 4, program_id: 7001, channel_id: 4201 })];
+        return {};
+    });
+    const deps = { ...dependencies(calls), box: box(), sleep: async () => watch.closePlayer() };
+    assert.equal(await watch.watchProgram(guideProgram, option, deps), false);
+    await watch.idle();
+    assert.deepEqual(calls.find((c) => c.path === 'delete_recording').params, { terminal_id: 't1', recording_id: '4' });
+});
+
+test('guide: without a box there is nothing to record on', async () => {
+    stubFetch(() => assert.fail('no request expected'));
+    state.boxes = {};
+    assert.equal(await watch.watchProgram(guideProgram, option, instantly), false);
+    assert.match(state.player.error, /No Fetch box/);
+});
+
+// ---- the computer's own player ----
+
+test('own player: a recording opens as a playlist, and the page\'s player stays closed', async () => {
+    const opened = [];
+    state.ownPlayer = true;
+    try {
+        stubFetch(() => assert.fail('no request expected'));
+        await watch.watchRecording({ id: 3, terminal_id: 't1', name: 'Show' }, { open: (url) => opened.push(url) });
+        assert.deepEqual(opened, ['play.m3u?terminal_id=t1&recording_id=3']);
+        assert.equal(state.player.open, false);
+        assert.equal(state.player.src, '');
+    } finally {
+        state.ownPlayer = false;
+    }
+});
+
+test('own player: live TV opens the growing recording there, and closing the panel removes it', async () => {
+    const opened = [];
+    state.ownPlayer = true;
+    try {
+        const calls = stubFetch((path) => (path === 'send_remote_key' ? {} : (path === 'active_recordings' ? [recording()] : [])));
+        let first = true;
+        const deps = { ...dependencies(calls), open: (url) => opened.push(url), request: (path, params) => {
+            if (path === 'active_recordings' && first) { first = false; return Promise.resolve({ ok: true, json: async () => [] }); }
+            return fetch(path + '?' + new URLSearchParams(params));
+        } };
+        const watching = watch.watchLive(box(), deps);
+        assert.equal(state.player.external, true, 'the small panel shows from the start');
+        assert.equal(await watching, true);
+        assert.deepEqual(opened, ['play.m3u?terminal_id=t1&recording_id=5']);
+        assert.equal(state.player.playlist, opened[0]);
+        assert.equal(state.player.src, '', 'nothing plays in the page');
+        assert.equal(calls.some((c) => c.path === 'stream_info'), true, 'it waits until the box has data for it');
+        assert.match(state.player.status, /Close this when you have finished watching/);
+        const cancel = [];
+        watch.closePlayer(async (path, params) => { cancel.push(path); return {}; });
+        await watch.idle();
+        assert.deepEqual(cancel, ['cancel_recording', 'delete_recording']);
+        assert.equal(state.player.external, false);
+    } finally {
+        state.ownPlayer = false;
+    }
+});
+
+test('own player: a programme already being recorded is opened and left alone', async () => {
+    state.ownPlayer = true;
+    try {
+        stubFetch((path) => (path === 'active_recordings' ? [recording()] : (path === 'stream_info' ? { url: 'stream?signed=5', duration: null, seekable: false } : assert.fail(path))));
+        assert.equal(await watch.watchLive(box(), { ...instantly, open: () => {} }), true);
+        assert.equal(state.player.cleanup, null);
+        assert.match(state.player.status, /already being recorded/);
+    } finally {
+        state.ownPlayer = false;
+    }
+});
+
+test('the playlist is opened through a link, so the browser hands it to the player', () => {
+    let clicked = '';
+    const click = window.HTMLAnchorElement.prototype.click;
+    window.HTMLAnchorElement.prototype.click = function () { clicked = this.getAttribute('href'); };
+    try {
+        assert.equal(watch.openInOwnPlayer('t1', 9), 'play.m3u?terminal_id=t1&recording_id=9');
+        assert.equal(clicked, 'play.m3u?terminal_id=t1&recording_id=9');
+        assert.equal(document.querySelectorAll('a').length, 0, 'the link is removed again');
+    } finally {
+        window.HTMLAnchorElement.prototype.click = click;
+    }
+});
+
+// ---- the box takes a booking but never records it ----
+
+function neverRecorded(existing) {
+    let listed = existing;
+    return stubFetch((path) => {
+        if (path === 'active_recordings') {
+            const answer = listed ? [recording()] : [];
+            listed = true;
+            return answer;
+        }
+        if (path === 'stream_info') return { ok: false, status: 502, json: { error: 'cannot be read' } };
+        return {};
+    });
+}
+
+test('live: a recording the box never writes is given up on, stopped and deleted, even if kept', async () => {
+    const calls = neverRecorded(false);
+    state.player.keep = true;
+    try {
+        assert.equal(await watch.watchLive(box(), instantly), false);
+        await watch.idle();
+        assert.equal(calls.filter((c) => c.path === 'stream_info').length, watch.READY_POLL_COUNT);
+        assert.equal(state.player.error, watch.NOT_RECORDING);
+        assert.equal(state.player.src, '', 'nothing is played');
+        assert.equal(state.player.cleanup, null);
+        assert.deepEqual(calls.map((c) => c.path).filter((p) => ['cancel_recording', 'delete_recording'].includes(p)),
+            ['cancel_recording', 'delete_recording']);
+    } finally {
+        state.player.keep = false;
+    }
+});
+
+test('live: one that was already being recorded is only reported, never removed', async () => {
+    const calls = neverRecorded(true);
+    assert.equal(await watch.watchLive(box(), instantly), false);
+    await watch.idle();
+    assert.equal(state.player.error, watch.NOT_RECORDING);
+    assert.equal(calls.some((c) => c.path === 'cancel_recording' || c.path === 'delete_recording'), false);
+});
+
+test('own player: nothing is opened when the box never writes the recording', async () => {
+    const opened = [];
+    state.ownPlayer = true;
+    try {
+        neverRecorded(false);
+        assert.equal(await watch.watchLive(box(), { ...instantly, open: (url) => opened.push(url) }), false);
+        assert.deepEqual(opened, []);
+        assert.equal(state.player.error, watch.NOT_RECORDING);
+    } finally {
+        state.ownPlayer = false;
+    }
+});
+
+test('live: closing the player while waiting for data stops the wait', async () => {
+    const calls = neverRecorded(false);
+    let polls = 0;
+    const deps = { ...instantly, sleep: async () => { if (++polls === 20) watch.closePlayer(async () => ({})); } };
+    assert.equal(await watch.watchLive(box(), deps), false);
+    await watch.idle();
+    assert.ok(calls.filter((c) => c.path === 'stream_info').length < watch.READY_POLL_COUNT);
+    assert.equal(state.player.error, '');
 });

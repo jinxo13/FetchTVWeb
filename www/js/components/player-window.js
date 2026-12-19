@@ -1,5 +1,6 @@
 import myStore from "../store.js";
 import myWatch from "../watch.js";
+import myStreamLink from "./stream-link.js";
 
 const { defineComponent } = Vue;
 
@@ -44,6 +45,7 @@ const STYLE = `
 .player-window .player-volume { width: 5rem; }
 @container player (max-width: 480px) { .player-window .player-volume { display: none; } }
 .player-window { container: player / inline-size; }
+.own-player-panel { position: fixed; z-index: 1045; right: 1rem; bottom: 1rem; width: min(24rem, calc(100vw - 2rem)); }
 `;
 
 /** 75 -> "1:15", 3725 -> "1:02:05" */
@@ -89,6 +91,7 @@ function viewSize() {
 }
 
 const playerElement = defineComponent({
+    components: {'stream-link': myStreamLink().streamLinkElement},
     setup() {
         return {'state': state}
     },
@@ -345,7 +348,26 @@ const playerElement = defineComponent({
         globalThis.removeEventListener('resize', this.onViewResize)
     },
     template: `
-    <div v-show="state.player.open" ref="panel" class="player-window shadow-lg" data-bs-theme="dark"
+    <div v-if="state.player.open && state.player.external" class="own-player-panel card shadow-lg" role="dialog"
+         aria-labelledby="ownPlayerTitle" @keydown.esc="close()">
+      <div class="card-header d-flex align-items-center gap-2 py-2">
+        <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>
+        <span id="ownPlayerTitle" class="flex-grow-1 text-truncate fw-semibold">{{ state.player.title }}</span>
+        <button type="button" class="btn-close" @click="close()" aria-label="Close" title="Close (Esc)"></button>
+      </div>
+      <div class="card-body py-2">
+        <div class="small mb-1">Playing in your own player.
+          <a v-if="state.player.playlist" :href="state.player.playlist">Open it again</a>
+          <template v-if="state.player.link"> · <stream-link :url="state.player.link" label="Stream link"></stream-link></template></div>
+        <div v-if="state.player.status" class="text-body-secondary small" role="status">{{ state.player.status }}</div>
+        <div v-if="state.player.error" class="alert alert-danger py-1 px-2 mt-2 mb-0 small" role="alert">{{ state.player.error }}</div>
+        <div v-if="state.player.cleanup" class="form-check mt-2 mb-0">
+          <input class="form-check-input" type="checkbox" id="keepOwnRecording" v-model="state.player.keep">
+          <label class="form-check-label small" for="keepOwnRecording">Keep this recording</label>
+        </div>
+      </div>
+    </div>
+    <div v-show="state.player.open && !state.player.external" ref="panel" class="player-window shadow-lg" data-bs-theme="dark"
          :class="{'player-maximised': maximised}" :style="windowStyle" role="dialog" aria-labelledby="playerTitle"
          tabindex="-1" @keydown="onKey">
       <div class="player-header d-flex align-items-center gap-1 ps-2 pe-1 py-1"

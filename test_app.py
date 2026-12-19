@@ -58,8 +58,8 @@ def box_json():
     }
 
 
-def program_row(program_id="p1", title="News"):
-    return [program_id, title, 1000, 2000, 1, "PG", "", 0, "News", "SL", "Ep", "1", "2", "SID", "EP1"]
+def program_row(program_id="p1", title="News", start=1000, end=2000):
+    return [program_id, title, start, end, 1, "PG", "", 0, "News", "SL", "Ep", "1", "2", "SID", "EP1"]
 
 
 class AppTestCase(unittest.TestCase):
@@ -225,6 +225,20 @@ class ReadEndpointTests(AppTestCase):
         self.assertEqual([r["location"] for r in result[0]["regions"]], ["Adelaide"])
         self.assertEqual(result[0]["programs"][0]["epg_channel_id"], "500")
         self.assertEqual(self.get("/epg").status_code, 200)  # defaults to now
+
+    def test_on_now(self):
+        now = int(time.time() * 1000)
+        hour = 3600 * 1000
+        self.client.get_epg.return_value = {
+            "500": [Program(program_row("p1", "Earlier", now - 2 * hour, now - hour), {}),
+                    Program(program_row("p2", "On now", now - hour, now + hour), {}),
+                    Program(program_row("p3", "Later", now + hour, now + 2 * hour), {})],
+            "501": [Program(program_row("p4", "Tomorrow", now + 20 * hour, now + 21 * hour), {})],
+            "502": []}
+        result = self.get("/on_now").json
+        self.assertEqual(list(result), ["500"])
+        self.assertEqual(result["500"]["title"], "On now")
+        self.assertEqual(result["500"]["epg_channel_id"], "500")
 
     def test_epg_rejects_a_bad_date(self):
         self.assertEqual(self.get("/epg", for_date="yesterday").status_code, 400)
@@ -404,7 +418,7 @@ class DownloadTests(BoxFolderTestCase):
         self.assertEqual(body, self.data)  # the box's padding removed, nothing missing
         self.assertEqual(result.content_length, len(self.data))
         self.assertEqual(result.content_type, "video/mpeg")
-        self.assertEqual(self.fake.requests, [("7", "bytes=0-")])
+        self.assertEqual(self.fake.requests, [("7.mpg", "bytes=0-")])
 
     def test_filename_has_series_episode_and_extension(self):
         result, _ = self.download()
@@ -460,15 +474,32 @@ class FakeProcess:
         self.waited = True
 
 
-H264 = {"codec": "h264", "video": 0, "audio": 1, "services": 1}
+H264 = {"codec": "h264", "video": 0, "audio": 1, "services": 1, "progressive": True, "height": 1080}
 
 
-def stream(index, kind, codec="x"):
-    return {"index": index, "codec_type": kind, "codec_name": codec}
+def stream(index, kind, codec="x", **more):
+    return {"index": index, "codec_type": kind, "codec_name": codec, **more}
 
 
 class StreamCommandTests(unittest.TestCase):
-    def test_h264_video_is_copied(self):
+    def test_interlaced_h264_is_converted_and_scaled_to_720_lines(self):
+        # HD broadcasts are 1080i: browsers cannot decode interlaced H.264
+        for picture in ({"progressive": False}, {"progressive": False, "height": None}, {}):
+            with self.subTest(picture=picture):
+                command = app.ffmpeg_command({"codec": "h264", "video": 0, "audio": 1, "services": 1, "height": 1080,
+                                              **picture})
+                self.assertEqual(command[command.index("-c:v") + 1], "libx264")
+                self.assertTrue(command[command.index("-vf") + 1].startswith("yadif=0:-1:1"))
+                self.assertEqual(command[command.index("-preset") + 1], "superfast")
+        command = app.ffmpeg_command({**H264, "progressive": False})
+        self.assertEqual(command[command.index("-vf") + 1], "yadif=0:-1:1,scale=-2:720")
+
+    def test_standard_definition_is_converted_without_scaling(self):
+        command = app.ffmpeg_command({"codec": "mpeg2video", "video": 0, "audio": 1, "services": 1, "height": 576})
+        self.assertEqual(command[command.index("-vf") + 1], "yadif=0:-1:1")
+        self.assertEqual(command[command.index("-preset") + 1], "veryfast")
+
+    def test_progressive_h264_video_is_copied(self):
         command = app.ffmpeg_command(H264)
         self.assertEqual(command[command.index("-c:v") + 1], "copy")
         self.assertNotIn("libx264", command)
@@ -478,7 +509,7 @@ class StreamCommandTests(unittest.TestCase):
             with self.subTest(codec=codec):
                 command = app.ffmpeg_command({**H264, "codec": codec})
                 self.assertEqual(command[command.index("-c:v") + 1], "libx264")
-                self.assertIn("yadif=0:-1:1", command)
+                self.assertTrue(command[command.index("-vf") + 1].startswith("yadif=0:-1:1"))
 
     def test_exactly_the_chosen_streams_are_mapped(self):
         command = app.ffmpeg_command({"codec": "h264", "video": 3, "audio": 5, "services": 2})
@@ -524,7 +555,13 @@ class StreamCommandTests(unittest.TestCase):
 
     def test_a_single_service_stream_is_read_from_the_stream_list(self):
         info = {"streams": [stream(0, "video", "h264"), stream(1, "audio")]}
-        self.assertEqual(app.pick_streams(info), {"codec": "h264", "video": 0, "audio": 1, "services": 1})
+        self.assertEqual(app.pick_streams(info), {"codec": "h264", "video": 0, "audio": 1, "services": 1,
+                                                  "progressive": False, "height": None})
+        info = {"streams": [stream(0, "video", "h264", field_order="progressive", height=720), stream(1, "audio")]}
+        self.assertTrue(app.pick_streams(info)["progressive"])
+        self.assertEqual(app.pick_streams(info)["height"], 720)
+        info = {"streams": [stream(0, "video", "h264", field_order="tt", height=1080)]}
+        self.assertFalse(app.pick_streams(info)["progressive"])
 
     def test_the_first_service_with_video_is_played_with_its_own_audio(self):
         info = {"streams": [], "programs": [
@@ -532,7 +569,8 @@ class StreamCommandTests(unittest.TestCase):
             {"streams": [stream(4, "video", "mpeg2video"), stream(5, "audio"), stream(6, "audio")]},
             {"streams": [stream(7, "video", "h264"), stream(8, "audio")]},
         ]}
-        self.assertEqual(app.pick_streams(info), {"codec": "mpeg2video", "video": 4, "audio": 5, "services": 2})
+        self.assertEqual(app.pick_streams(info), {"codec": "mpeg2video", "video": 4, "audio": 5, "services": 2,
+                                                  "progressive": False, "height": None})
 
     def test_no_video_gives_none(self):
         self.assertIsNone(app.pick_streams({"streams": [stream(0, "audio")]}))
@@ -543,7 +581,8 @@ class StreamCommandTests(unittest.TestCase):
         result = Mock(stdout=json.dumps({"streams": [stream(0, "video", "h264")]}).encode())
         with patch.object(app.subprocess, "run", return_value=result) as run:
             self.assertEqual(app.probe_streams("http://box/x"),
-                             {"codec": "h264", "video": 0, "audio": None, "services": 1})
+                             {"codec": "h264", "video": 0, "audio": None, "services": 1, "progressive": False,
+                              "height": None})
         self.assertEqual(run.call_args.kwargs["timeout"], app.PROBE_TIMEOUT_SEC)
         self.assertIn("-show_programs", run.call_args.args[0])
 
@@ -644,7 +683,7 @@ class StreamTests(AppTestCase):
         self.assertEqual(result.content_type, "video/mp4")
         self.assertEqual(result.headers["Cache-Control"], "no-store")
         self.assertEqual(popen.call_args.args[0], app.ffmpeg_command(H264))
-        self.assertEqual(self.opened.call_args.args, (DLNA + "7", 0))
+        self.assertEqual(self.opened.call_args.args, (DLNA + "7.mpg", 0))
         self.assertTrue(process.killed and process.waited)
 
     def test_starting_part_way_through(self):
@@ -653,12 +692,12 @@ class StreamTests(AppTestCase):
         with patch.object(app.box_reader, "timeline", return_value=timeline):
             self.stream(FakeProcess(b"x"), start="61.5")
         timeline.offset_for.assert_called_once_with(61.5)
-        self.assertEqual(self.opened.call_args.args, (DLNA + "7", 18800))
+        self.assertEqual(self.opened.call_args.args, (DLNA + "7.mpg", 18800))
 
     def test_a_recording_that_cannot_be_seeked_plays_from_the_start(self):
         with patch.object(app.box_reader, "timeline", return_value=None):
             self.stream(FakeProcess(b"x"), start="30")
-        self.assertEqual(self.opened.call_args.args, (DLNA + "7", 0))
+        self.assertEqual(self.opened.call_args.args, (DLNA + "7.mpg", 0))
 
     def test_bad_start_times(self):
         for start in ("x", "-1", "nan", "inf"):
@@ -1023,6 +1062,90 @@ class StreamTokenTests(AppTestCase):
         self.assertEqual(self.logged_out().get("/download?" + query).status_code, 401)
 
 
+class OwnPlayerTests(BoxFolderTestCase):
+    """Playing in the computer's own player: a playlist, and the recording itself with byte ranges for seeking"""
+
+    def setUp(self):
+        super().setUp()
+        self.data = clocked_stream(10)
+        self.add_recording("7", self.data, seriesNumber="2", episodeNumber="3", episodeTitle="Pilot")
+
+    def test_the_playlist_links_to_the_recording_with_a_signed_link(self):
+        result = self.get("/play.m3u", terminal_id=TID, recording_id="1")
+        self.assertEqual(result.mimetype, "audio/x-mpegurl")
+        self.assertEqual(result.headers["Content-Disposition"], "inline; filename=Show_One_-_S2E3_-_Pilot.m3u")
+        lines = result.get_data(as_text=True).splitlines()
+        self.assertEqual(lines[:2], ["#EXTM3U", "#EXTINF:-1,Show: One - S2E3 - Pilot"])
+        self.assertTrue(lines[2].startswith("http://localhost/ts?terminal_id="), "a full link, for the player")
+        query = dict(urllib.parse.parse_qsl(lines[2].split("?", 1)[1]))
+        self.assertTrue(app.valid_stream_token(query))
+        self.assertEqual(self.get("/play.m3u", terminal_id=TID, recording_id="9").status_code, 422)
+
+    def test_the_whole_recording_exactly_without_a_login(self):
+        url = app.signed_stream_url(TID, "1", "ts")
+        result = app.app.test_client().get("/" + url)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.get_data(), self.data)
+        self.assertEqual(result.content_length, len(self.data))
+        self.assertEqual(result.mimetype, "video/mp2t")
+        self.assertEqual(result.headers["Accept-Ranges"], "bytes")
+
+    def test_a_range_is_exact_from_any_byte(self):
+        start = len(self.data) // 2 // 188 * 188 + 77  # not on a packet boundary: the box itself would garble this
+        result = self.http.get("/ts", query_string={"terminal_id": TID, "recording_id": "1"},
+                               headers={"Range": f"bytes={start}-{start + 999}"})
+        self.assertEqual(result.status_code, 206)
+        self.assertEqual(result.get_data(), self.data[start:start + 1000])
+        self.assertEqual(result.headers["Content-Range"], f"bytes {start}-{start + 999}/{len(self.data)}")
+        open_ended = self.http.get("/ts", query_string={"terminal_id": TID, "recording_id": "1"},
+                                   headers={"Range": f"bytes={start}-"})
+        self.assertEqual(open_ended.get_data(), self.data[start:])
+
+    def test_a_range_past_the_end_is_refused(self):
+        result = self.http.get("/ts", query_string={"terminal_id": TID, "recording_id": "1"},
+                               headers={"Range": f"bytes={len(self.data) + 10}-"})
+        self.assertEqual(result.status_code, 416)
+        self.assertEqual(result.headers["Content-Range"], f"bytes */{len(self.data)}")
+
+    def test_a_recording_in_progress_plays_from_its_start_without_ranges(self):
+        self.fake.growing.add("7")
+        result = self.http.get("/ts", query_string={"terminal_id": TID, "recording_id": "1"},
+                               headers={"Range": "bytes=5000-"})
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.headers["Accept-Ranges"], "none")
+        self.assertEqual(result.get_data(), self.data)
+
+    def test_the_box_failing_is_reported(self):
+        self.fake.status = 500
+        self.assertEqual(self.get("/ts", terminal_id=TID, recording_id="1").status_code, 502)
+
+    def test_a_recording_just_started_is_waited_for(self):
+        # the box answers 404 for a few seconds after a recording starts; the player asks only once
+        answers = iter([box_reader.BoxReadError("404", 404), box_reader.BoxReadError("404", 404)])
+        real = box_reader.recording_size
+
+        def size(url):
+            failure = next(answers, None)
+            if failure:
+                raise failure
+            return real(url)
+        with patch.object(app.box_reader, "recording_size", side_effect=size), \
+                patch.object(app, "READY_POLL_SEC", 0.01):
+            result = self.get("/ts", terminal_id=TID, recording_id="1")
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.get_data(), self.data)
+
+    def test_a_recording_that_never_appears_is_reported(self):
+        self.fake.status = 404
+        with patch.object(app, "READY_WAIT_SEC", 0.05), patch.object(app, "READY_POLL_SEC", 0.01):
+            self.assertEqual(self.get("/ts", terminal_id=TID, recording_id="1").status_code, 502)
+
+    def test_the_signed_link_is_only_for_playing(self):
+        query = app.signed_stream_url(TID, "1", "ts").split("?", 1)[1]
+        self.assertEqual(app.app.test_client().get("/play.m3u?" + query).status_code, 401)
+        self.assertEqual(app.app.test_client().get("/download?" + query).status_code, 401)
+
+
 class StreamInfoTests(BoxFolderTestCase):
     def test_a_finished_recording_can_be_played_from_any_point(self):
         self.add_recording("7", clocked_stream(30))
@@ -1031,6 +1154,15 @@ class StreamInfoTests(BoxFolderTestCase):
         self.assertTrue(info["seekable"])
         self.assertTrue(info["url"].startswith("stream?terminal_id=" + TID.replace("|", "%7C").replace(":", "%3A")))
         self.assertIn("&token=", info["url"])
+
+    def test_the_box_link_for_a_player_of_its_own(self):
+        self.add_recording("7", clocked_stream(30))
+        self.fake.growing.add("7")
+        link = self.get("/stream_info", terminal_id=TID, recording_id="1").json["box_url"]
+        self.assertEqual(link, self.fake.url("7.mpg"))
+        with requests.get(link, timeout=5, stream=True) as answer:  # it never ends: read its start only
+            self.assertEqual(answer.status_code, 200, "plays while it is still being recorded")
+            self.assertEqual(answer.raw.read(188)[0], 0x47)
 
     def test_a_recording_still_being_made_plays_from_the_start(self):
         self.add_recording("7", clocked_stream(30))

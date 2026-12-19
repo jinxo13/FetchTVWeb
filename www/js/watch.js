@@ -3,6 +3,8 @@ import myUtils from "./utils.js";
 
 export default ()=>({
     streamUrl,
+    playlistUrl,
+    openInOwnPlayer,
     seekUrl,
     seekTo,
     streamInfo,
@@ -11,11 +13,16 @@ export default ()=>({
     closePlayer,
     watchRecording,
     watchLive,
+    watchProgram,
+    findProgramRecording,
     idle,
     latestMessageTime,
     recordingFailed,
     LIVE_POLL_COUNT,
-    LIVE_POLL_MSEC
+    LIVE_POLL_MSEC,
+    READY_POLL_COUNT,
+    READY_POLL_MSEC,
+    NOT_RECORDING
 })
 
 const store = myStore();
@@ -25,6 +32,36 @@ const utils = myUtils();
 // How long to wait for the box to start recording the current program
 const LIVE_POLL_COUNT = 15;
 const LIVE_POLL_MSEC = 2000;
+// How long to wait, once the box lists the recording, for it to have data. The box usually takes 3-7 s; one that
+// takes a booking but never records it (its tuners stuck after earlier recordings) never does.
+const READY_POLL_COUNT = 20;
+const READY_POLL_MSEC = 1000;
+const NOT_RECORDING = 'The box took the booking but is not recording it. Its tuners may be stuck: restarting the ' +
+    'box fixes that (it takes about 10 minutes to come back).';
+
+/** A playlist that opens the recording in the computer's own player, which plays it as the box holds it */
+function playlistUrl(terminalId, recordingId) {
+    return 'play.m3u?' + new URLSearchParams({terminal_id: terminalId, recording_id: recordingId});
+}
+
+/**
+ * Hands the recording to the computer's own player: the browser opens the playlist with the program that plays
+ * playlists (or offers to, or saves it, as it is set up to).
+ */
+function openInOwnPlayer(terminalId, recordingId, deps = {}) {
+    const url = playlistUrl(terminalId, recordingId);
+    if (deps.open) {
+        deps.open(url);
+    } else {
+        const link = document.createElement('a');
+        link.href = url;
+        link.rel = 'noopener';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+    }
+    return url;
+}
 
 function streamUrl(terminalId, recordingId) {
     return 'stream?' + new URLSearchParams({terminal_id: terminalId, recording_id: recordingId});
@@ -84,6 +121,9 @@ function showPlayer(title, src, options = {}) {
     playerSession++;
     state.player.title = title;
     state.player.src = src;
+    state.player.external = !!options.external;
+    state.player.playlist = '';
+    state.player.link = '';
     state.player.live = !!options.live;
     state.player.cleanup = null;
     state.player.keep = false;
@@ -114,12 +154,21 @@ function closePlayer(request) {
     state.player.seek = null;
     state.player.status = '';
     state.player.error = '';
+    state.player.external = false;
+    state.player.playlist = '';
+    state.player.link = '';
     state.player.open = false;
 }
 
 async function watchRecording(recording, deps = {}) {
     const request = deps.request || utils.request;
     const title = recording.name + (recording.episode_title ? ' - ' + recording.episode_title : '');
+    if (state.ownPlayer) {
+        // the page's player is not needed: close it, tidying up any live recording it was playing
+        closePlayer(request);
+        openInOwnPlayer(recording.terminal_id, recording.id, deps);
+        return;
+    }
     showPlayer(title, '', {status: 'Opening the recording...'});
     const session = playerSession;
     const info = await streamInfo(request, recording.terminal_id, recording.id);
@@ -175,24 +224,25 @@ function removeRecording(request, terminalId, programId, recordingId) {
 /**
  * The player was closed after the box was told to record, but before the recording showed up.
  * Look for it for a while and cancel it, so closing the player does not leave a recording behind.
+ * `find(recordings, now)` picks the recording that was asked for from the box's list.
  */
-function cancelLater(request, box, channelId, deps) {
-    return track(cancelLaterNow(request, box, channelId, deps));
+function cancelLater(request, terminalId, find, deps) {
+    return track(cancelLaterNow(request, terminalId, find, deps));
 }
 
-async function cancelLaterNow(request, box, channelId, deps) {
+async function cancelLaterNow(request, terminalId, find, deps) {
     const sleep = deps.sleep || utils.sleep;
     const now = deps.now || (() => Date.now());
     for (let i = 0; i < LIVE_POLL_COUNT; i++) {
         await sleep(LIVE_POLL_MSEC);
         let recording = null;
         try {
-            recording = findLiveRecording(await fetchActiveRecordings(request, box.terminal_id), box.terminal_id, channelId, now());
+            recording = find(await fetchActiveRecordings(request, terminalId), now());
         } catch (err) {
             return;
         }
         if (recording) {
-            await removeRecording(request, box.terminal_id, recording.program_id, recording.id);
+            await removeRecording(request, terminalId, recording.program_id, recording.id);
             return;
         }
     }
@@ -232,84 +282,203 @@ async function fetchActiveRecordings(request, terminalId) {
  * recording while it is being made. An existing recording of the program is used if there is one.
  */
 async function watchLive(box, deps = {}) {
-    const request = deps.request || utils.request;
-    const sleep = deps.sleep || utils.sleep;
-    const now = deps.now || (() => Date.now());
     const channelId = box.state.channel_id;
     const title = box.current_program.title || 'Live TV';
     if (!channelId) {
         showPlayer(title, '', {error: 'The box is not showing a channel.'});
         return false;
     }
-    showPlayer(title, '', {status: 'Looking for a recording of this program...'});
-    const session = playerSession;
-    let recording = findLiveRecording(await fetchActiveRecordings(request, box.terminal_id), box.terminal_id, channelId, now());
-    if (session !== playerSession) {
+    return recordAndPlay({
+        terminalId: box.terminal_id,
+        title,
+        find: (recordings, now) => findLiveRecording(recordings, box.terminal_id, channelId, now),
+        // the Record key records what the TV shows, without changing the channel
+        record: (request) => request('send_remote_key', {terminal_id: box.terminal_id, remote_key: 'Record'})
+    }, deps);
+}
+
+/**
+ * The recording of a guide programme that is on now: the booking of that programme once it has started, or
+ * failing that whatever is being recorded on its channel now (the same broadcast).
+ */
+function findProgramRecording(recordings, terminalId, programId, channelId, now) {
+    const booked = (recordings || []).find(function (rec) {
+        return rec.terminal_id === terminalId && Number(rec.program_id) === Number(programId) &&
+            rec.record_start <= now && now <= rec.record_end
+    });
+    return booked || findLiveRecording(recordings, terminalId, channelId, now);
+}
+
+/**
+ * Watch a programme from the guide that is on now, on any channel: book it (on the box's best id for the
+ * channel, as Record does) and play the recording as it grows. The TV's channel is not changed. A recording
+ * that was already being made is used as it is, and left alone afterwards.
+ * `option` is a channel the programme can be recorded on: {epgChannelId, programId, channel} (see booking.js).
+ */
+async function watchProgram(program, option, deps = {}) {
+    const box = deps.box || Object.values(state.boxes)[0];
+    const title = program.title + (program.episode_title ? ' - ' + program.episode_title : '');
+    if (!box) {
+        showPlayer(title, '', {error: 'No Fetch box was found.'});
         return false;
     }
-    let started = false;
-    if (!recording) {
-        state.player.status = 'Starting a recording of this program...';
-        const since = await latestMessageTime(request);
-        if (session !== playerSession) {
+    const channelId = option.channel?.id;
+    return recordAndPlay({
+        terminalId: box.terminal_id,
+        title,
+        find: (recordings, now) => findProgramRecording(recordings, box.terminal_id, option.programId, channelId, now),
+        record: (request) => request('record_program', {epg_program_id: program.epg_program_id,
+            program_id: option.programId, epg_channel_id: option.epgChannelId})
+    }, deps);
+}
+
+/**
+ * Play a recording in progress, starting one first if there is none: `find(recordings, now)` looks for it in the
+ * box's list, `record(request)` asks the box to record. A recording started here is removed when the player
+ * closes (unless the user keeps it); one that was already there is never touched.
+ */
+async function recordAndPlay({terminalId, title, find, record}, deps) {
+    // with the computer's own player, the small window that looks after the recording shows how it is going
+    showPlayer(title, '', {status: 'Looking for a recording of this program...', external: state.ownPlayer});
+    const job = {
+        terminalId, find, record,
+        request: deps.request || utils.request,
+        sleep: deps.sleep || utils.sleep,
+        now: deps.now || (() => Date.now()),
+        deps,
+        session: playerSession
+    };
+    let recording = await lookUp(job);
+    if (!stillOpen(job)) {
+        return false;
+    }
+    const started = !recording;
+    if (started) {
+        recording = await startRecording(job);
+        if (!recording) {
             return false;
         }
-        const response = await request('send_remote_key', {terminal_id: box.terminal_id, remote_key: 'Record'});
+    }
+    return play(job, recording, started);
+}
+
+/** The player has not been closed (or reopened for something else) since the job began */
+function stillOpen(job) {
+    return job.session === playerSession;
+}
+
+async function lookUp(job) {
+    return job.find(await fetchActiveRecordings(job.request, job.terminalId), job.now());
+}
+
+function showError(message) {
+    state.player.status = '';
+    state.player.error = message;
+}
+
+/** Asks the box to record and waits for the recording. Null if it did not start, or the player was closed. */
+async function startRecording(job) {
+    state.player.status = 'Starting a recording of this program...';
+    const since = await latestMessageTime(job.request);
+    if (!stillOpen(job)) {
+        return null;
+    }
+    const response = await job.record(job.request);
+    if (!stillOpen(job)) {
         if (response.ok) {
-            started = true;
+            cancelLater(job.request, job.terminalId, job.find, job.deps);
         }
-        if (session !== playerSession) {
-            if (started) {
-                cancelLater(request, box, channelId, deps);
-            }
-            return false;
+        return null;
+    }
+    if (!response.ok) {
+        showError(await errorOf(response));
+        return null;
+    }
+    return waitForRecording(job, since);
+}
+
+/** Looks for the recording the box was asked for, until it appears, the box says it failed, or time runs out */
+async function waitForRecording(job, since) {
+    for (let i = 0; i < LIVE_POLL_COUNT; i++) {
+        await job.sleep(LIVE_POLL_MSEC);
+        if (!stillOpen(job)) {
+            cancelLater(job.request, job.terminalId, job.find, job.deps);
+            return null;
         }
-        if (!response.ok) {
-            state.player.status = '';
-            state.player.error = await errorOf(response);
-            return false;
+        const recording = await lookUp(job);
+        if (recording) {
+            if (!stillOpen(job)) {
+                removeRecording(job.request, job.terminalId, recording.program_id, recording.id);
+                return null;
+            }
+            return recording;
         }
-        for (let i = 0; i < LIVE_POLL_COUNT && !recording; i++) {
-            await sleep(LIVE_POLL_MSEC);
-            if (session !== playerSession) {
-                cancelLater(request, box, channelId, deps);
-                return false;
+        if (await recordingFailed(job.request, job.terminalId, since)) {
+            if (stillOpen(job)) {
+                showError('The box could not start a recording. It may already be recording as many programs as it can.');
             }
-            recording = findLiveRecording(await fetchActiveRecordings(request, box.terminal_id), box.terminal_id, channelId, now());
-            if (!recording && await recordingFailed(request, box.terminal_id, since)) {
-                if (session === playerSession) {
-                    state.player.status = '';
-                    state.player.error = 'The box could not start a recording. It may already be recording as many programs as it can.';
-                }
-                return false;
-            }
-        }
-        if (session !== playerSession) {
-            if (recording) {
-                removeRecording(request, box.terminal_id, recording.program_id, recording.id);
-            } else {
-                cancelLater(request, box, channelId, deps);
-            }
-            return false;
+            return null;
         }
     }
-    if (!recording) {
-        state.player.status = '';
-        state.player.error = 'The box did not start recording. Check that a tuner is free and try again.';
-        return false;
+    if (!stillOpen(job)) {
+        cancelLater(job.request, job.terminalId, job.find, job.deps);
+        return null;
+    }
+    showError('The box did not start recording. Check that a tuner is free and try again.');
+    return null;
+}
+
+/**
+ * Waits until the box has data for the recording: its stream details, or null if it never does in time (the error
+ * is shown, and a recording started for this is removed) or the player was closed (which removes it already).
+ */
+async function waitUntilReadable(job, recording, started) {
+    state.player.status = 'Waiting for the box to start writing the recording...';
+    for (let i = 0; i < READY_POLL_COUNT; i++) {
+        const info = await streamInfo(job.request, job.terminalId, recording.id);
+        if (!stillOpen(job)) {
+            return null;
+        }
+        if (info) {
+            return info;
+        }
+        await job.sleep(READY_POLL_MSEC);
+        if (!stillOpen(job)) {
+            return null;
+        }
     }
     if (started) {
-        // Remove the recording again when the player closes, unless the user wants to keep it
-        state.player.cleanup = {terminal_id: box.terminal_id, program_id: recording.program_id, recording_id: recording.id};
-        state.player.status = 'A recording was started to play this. It is deleted when you close the player.';
-    } else {
-        state.player.status = '';
+        // stop and delete it: it is of no use, kept or not
+        const cleanup = state.player.cleanup;
+        state.player.cleanup = null;
+        removeRecording(job.request, cleanup.terminal_id, cleanup.program_id, cleanup.recording_id);
     }
-    const info = await streamInfo(request, box.terminal_id, recording.id);
-    if (session !== playerSession) {
-        return false;  // closing the player already removed a recording made for it (state.player.cleanup)
+    showError(NOT_RECORDING);
+    return null;
+}
+
+async function play(job, recording, started) {
+    if (started) {
+        // Remove the recording again when the player closes, unless the user wants to keep it
+        state.player.cleanup = {terminal_id: job.terminalId, program_id: recording.program_id, recording_id: recording.id};
+    }
+    const info = await waitUntilReadable(job, recording, started);
+    if (!info) {
+        return false;
+    }
+    state.player.status = started ? 'A recording was started to play this. It is deleted when you close the player.' : '';
+    if (state.ownPlayer) {
+        // Played as it is recorded, in the computer's own player. This window stays to stop that recording.
+        state.player.external = true;
+        state.player.live = true;
+        state.player.playlist = openInOwnPlayer(job.terminalId, recording.id, job.deps);
+        state.player.link = info.box_url || '';
+        state.player.status = started
+            ? 'A recording was started to play this. Close this when you have finished watching: that stops and deletes it.'
+            : 'This was already being recorded, so it is left as it is.';
+        return true;
     }
     state.player.live = true;
-    state.player.src = info?.url || streamUrl(box.terminal_id, recording.id);
+    state.player.src = info.url || streamUrl(job.terminalId, recording.id);
     return true;
 }

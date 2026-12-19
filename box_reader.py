@@ -45,7 +45,11 @@ logger = logging.getLogger(__name__)
 
 
 class BoxReadError(Exception):
-    pass
+    """The box did not give the recording. `status` is its HTTP answer when it refused (404: not there, or not yet)"""
+
+    def __init__(self, message: str, status: Optional[int] = None):
+        super().__init__(message)
+        self.status = status
 
 
 def open_at(url: str, offset: int):
@@ -56,7 +60,7 @@ def open_at(url: str, offset: int):
     if response.status_code == 206 or (response.status_code == 200 and aligned == 0):
         return response, offset - aligned
     response.close()
-    raise BoxReadError(f'The box answered {response.status_code} for {url}')
+    raise BoxReadError(f'The box answered {response.status_code} for {url}', response.status_code)
 
 
 def data_size(response) -> Optional[int]:

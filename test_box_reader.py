@@ -42,9 +42,11 @@ class ReadTests(ReaderTestCase):
         self.assertEqual(self.read(offset=len(self.data)), (len(self.data), b''))
 
     def test_a_growing_recording_has_no_size_and_its_padding_is_dropped(self):
-        self.box.growing.add('rec')
-        self.assertEqual(self.read(), (None, self.data))
-        self.assertEqual(self.read(offset=1000)[1], self.data[1000:])
+        self.box.growing.add('rec')  # served at rec.mpg only
+        self.assertEqual(self.read('rec.mpg'), (None, self.data))
+        self.assertEqual(self.read('rec.mpg', offset=1000)[1], self.data[1000:])
+        with self.assertRaises(box_reader.BoxReadError):
+            self.read('rec')  # as the box: without .mpg, 404 until it has finished
 
     def test_a_recording_that_stops_early_is_resumed_where_it_stopped(self):
         self.box.break_after = 100_000
@@ -98,8 +100,8 @@ class TimelineTests(ReaderTestCase):
         self.assertAlmostEqual(timeline.time_at(timeline.offset_for(10)), 10, delta=1.2)
 
     def test_recordings_that_cannot_be_seeked(self):
-        self.box.growing.add('rec')
-        self.assertIsNone(box_reader.timeline(self.box.url('rec')))
+        self.box.growing.add('rec')  # served at rec.mpg only
+        self.assertIsNone(box_reader.timeline(self.box.url('rec.mpg')))
         self.add('noclock', b''.join(packet(0x100, bytes([i % 256])) for i in range(500)))
         self.assertIsNone(box_reader.timeline(self.box.url('noclock')))
         self.add('empty', b'')
