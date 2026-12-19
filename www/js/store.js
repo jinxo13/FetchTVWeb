@@ -37,7 +37,7 @@ const state = reactive({
     // seek: {url, duration, offset} when the recording can be played from any point (offset is where src starts)
     // open: the player window is showing
     // external: it is playing in the computer's own player, from `playlist`; the window only manages its recording
-    player: { 'external': false, 'playlist': '', 'open': false, 'title': '', 'src': '', 'status': '', 'error': '', 'live': false, 'cleanup': null, 'keep': false, 'seek': null},
+    player: { 'external': false, 'playlist': '', 'link': '', 'open': false, 'title': '', 'src': '', 'status': '', 'error': '', 'live': false, 'cleanup': null, 'keep': false, 'seek': null},
     prompt: { 'title': 'Prompt', 'text': 'Do something....', 'buttons': [], 'action': false}
 })
 

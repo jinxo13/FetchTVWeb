@@ -1,5 +1,6 @@
 import myStore from "../store.js";
 import myWatch from "../watch.js";
+import myStreamLink from "./stream-link.js";
 
 const { defineComponent } = Vue;
 
@@ -90,6 +91,7 @@ function viewSize() {
 }
 
 const playerElement = defineComponent({
+    components: {'stream-link': myStreamLink().streamLinkElement},
     setup() {
         return {'state': state}
     },
@@ -355,7 +357,8 @@ const playerElement = defineComponent({
       </div>
       <div class="card-body py-2">
         <div class="small mb-1">Playing in your own player.
-          <a v-if="state.player.playlist" :href="state.player.playlist">Open it again</a></div>
+          <a v-if="state.player.playlist" :href="state.player.playlist">Open it again</a>
+          <template v-if="state.player.link"> · <stream-link :url="state.player.link" label="Stream link"></stream-link></template></div>
         <div v-if="state.player.status" class="text-body-secondary small" role="status">{{ state.player.status }}</div>
         <div v-if="state.player.error" class="alert alert-danger py-1 px-2 mt-2 mb-0 small" role="alert">{{ state.player.error }}</div>
         <div v-if="state.player.cleanup" class="form-check mt-2 mb-0">

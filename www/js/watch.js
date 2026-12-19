@@ -123,6 +123,7 @@ function showPlayer(title, src, options = {}) {
     state.player.src = src;
     state.player.external = !!options.external;
     state.player.playlist = '';
+    state.player.link = '';
     state.player.live = !!options.live;
     state.player.cleanup = null;
     state.player.keep = false;
@@ -155,6 +156,7 @@ function closePlayer(request) {
     state.player.error = '';
     state.player.external = false;
     state.player.playlist = '';
+    state.player.link = '';
     state.player.open = false;
 }
 
@@ -470,6 +472,7 @@ async function play(job, recording, started) {
         state.player.external = true;
         state.player.live = true;
         state.player.playlist = openInOwnPlayer(job.terminalId, recording.id, job.deps);
+        state.player.link = info.player_url || '';
         state.player.status = started
             ? 'A recording was started to play this. Close this when you have finished watching: that stops and deletes it.'
             : 'This was already being recorded, so it is left as it is.';

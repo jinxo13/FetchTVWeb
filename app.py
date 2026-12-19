@@ -753,6 +753,9 @@ def stream_info():
         return __error_response(CANNOT_READ_BOX, 502)
     return __valid_response({
         'url': signed_stream_url(request.args['terminal_id'], request.args['recording_id']),
+        # the recording itself for a player of its own, such as VLC (no login needed: see /ts)
+        'player_url': request.host_url + signed_stream_url(request.args['terminal_id'], request.args['recording_id'],
+                                                           'ts'),
         'duration': round(timeline.duration, 1) if timeline else None,
         'seekable': timeline is not None,
     })

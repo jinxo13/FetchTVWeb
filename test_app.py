@@ -1155,6 +1155,14 @@ class StreamInfoTests(BoxFolderTestCase):
         self.assertTrue(info["url"].startswith("stream?terminal_id=" + TID.replace("|", "%7C").replace(":", "%3A")))
         self.assertIn("&token=", info["url"])
 
+    def test_a_link_for_a_player_of_its_own_plays_without_a_login(self):
+        self.add_recording("7", clocked_stream(30))
+        link = self.get("/stream_info", terminal_id=TID, recording_id="1").json["player_url"]
+        self.assertTrue(link.startswith("http://localhost/ts?"), link)
+        result = app.app.test_client().get(link.removeprefix("http://localhost"))  # no login
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.content_type, "video/mp2t")
+
     def test_a_recording_still_being_made_plays_from_the_start(self):
         self.add_recording("7", clocked_stream(30))
         self.fake.growing.add("7")

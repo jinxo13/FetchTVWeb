@@ -128,6 +128,16 @@ Switch it off again to use the page's player.
 - **Recordings**: the play button opens a playlist (`.m3u`). Firefox asks which program to open it with (choose
   VLC, say, and tick *Always*); Chrome saves it, and *Always open files of this type* in its download menu makes it
   open straight away after that.
+- **Stream link**: the link button next to each recording's play button (and *Stream link* in the small window
+  for live TV) is the recording itself, signed so that a player can open it without logging in, for 12 hours.
+  Right-click it and copy the link, or click it to copy, then paste it into VLC (*Media*, *Open Network Stream*,
+  Ctrl+N). Nothing is downloaded. Copying with a click needs the page on https (or localhost); otherwise the link
+  is shown to copy by hand. Firefox can also keep the playlists out of Downloads: set
+  `browser.download.start_downloads_in_tmp_dir` to true in `about:config`, and the files it opens in another program
+  go to its temporary folder, cleared when it closes.
+- **Live TV waits for the box**: Watch live plays only once the box is writing the recording (usually 3 to 7
+  seconds). A box that takes the booking but writes nothing for 20 seconds is reported, and the recording is
+  stopped and deleted; restarting the box clears that.
 - **Nothing is converted**: the playlist links to the recording as the box holds it (`/ts`), and the player
   plays the broadcast's MPEG-2 and interlaced HD itself. The app passes it through, so that the player can seek
   in a finished recording: the box garbles any byte range that does not start on a packet, and the app reads it
