@@ -395,6 +395,9 @@ def send_remote_key():
 # How long to wait for the box to say whether it is in standby, and when to ask again after the power key
 STANDBY_ANSWER_SEC = 5.0
 STANDBY_RECHECK_SEC = (3.0, 10.0)
+# How often each box's standby flag, idle flag and play state are looked at, to log changes. Only what pyfetchtv
+# already holds is read: nothing is sent to the box.
+BOX_STATE_LOG_SEC = 5.0
 
 
 def __fresh_box(terminal_id: str, timeout: float):
@@ -408,6 +411,47 @@ def __fresh_box(terminal_id: str, timeout: float):
             return box
         time.sleep(0.1)
     return None
+
+
+def power_state(box) -> str:
+    """What a box says about being asleep, for the log: its standby and idle flags and its play state"""
+    play_state = getattr(box.state, 'play_state', None)
+    play_state = getattr(play_state, 'name', play_state)
+    return f'standby={bool(box.is_in_standby)} idle={bool(box.is_idle)} play_state={play_state}'
+
+
+class BoxStateLog:
+    """Logs a box's power_state whenever it changes.
+
+    A box has been seen asleep while saying it was not in standby (play state IDLE), so these values are logged
+    to learn which of them tells that it is asleep.
+    """
+
+    def __init__(self):
+        self.seen: dict[str, str] = {}
+
+    def check(self, boxes) -> None:
+        for box in boxes:
+            state = power_state(box)
+            if self.seen.get(box.terminal_id) != state:
+                self.seen[box.terminal_id] = state
+                logger.info('Box %s: %s', box.label or box.terminal_id, state)
+
+    def watch(self, get_boxes, interval: float = BOX_STATE_LOG_SEC,
+              stop: threading.Event | None = None) -> threading.Thread:
+        """Checks the boxes every interval seconds, in a daemon thread, until stop is set"""
+        stop = stop or threading.Event()
+
+        def run():
+            while not stop.is_set():
+                try:
+                    self.check(list(get_boxes().values()))
+                except Exception:  # a box being replaced as it is read: try again next time
+                    logger.exception('Could not read the boxes\' state')
+                stop.wait(interval)
+        thread = threading.Thread(target=run, name='box-state-log', daemon=True)
+        thread.start()
+        return thread
 
 
 def __ask_state_later(terminal_id: str) -> None:
@@ -439,6 +483,7 @@ def set_standby():
     box = __fresh_box(terminal_id, STANDBY_ANSWER_SEC)
     if box is None:
         return __error_response('The box did not say whether it is in standby. Try again.', 504)
+    logger.info('%s asked; the box says %s', 'Standby' if want else 'Wake', power_state(box))
     if bool(box.is_in_standby) == want:
         return __valid_response({'result': 'unchanged', 'standby': want})
     box.send_key(RemoteKey.Power)
@@ -1120,5 +1165,6 @@ if __name__ == "__main__":
     app.wsgi_app = ForwardedFor(app.wsgi_app, trusted_networks(os.getenv('TRUSTED_PROXIES', '')))
     with FetchTV(ping_sec=30) as client:
         start_client(client)
+        BoxStateLog().watch(client.get_boxes)
         # Waitress would drop X-Forwarded-For before the app sees it; ForwardedFor decides whom to believe
         serve(app, host="0.0.0.0", port=5001, threads=SERVER_THREADS, clear_untrusted_proxy_headers=False)
