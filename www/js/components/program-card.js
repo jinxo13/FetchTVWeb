@@ -36,15 +36,20 @@ const programElement = defineComponent({
                 utils.durationLabel(this.program.end - this.program.start)
         },
         logos() {
+            // the box's logo (as on the Channels page) where the box has the channel, else the guide's own
             const seen = new Set()
             const logos = []
             const choice = store.channelChoice()
+            const onBox = booking.boxChannelsByEpgId()
             const ids = (this.epg_channels || []).filter((id) => !choice?.hidesGuide(id))
             for (const id of ids.length ? ids : this.epg_channels || []) {
                 const channel = this.guideChannel(id)
-                if (channel && !seen.has(channel.image_url)) {
-                    seen.add(channel.image_url)
-                    logos.push(channel)
+                const boxLogo = onBox[String(id)]?.image_url
+                const url = boxLogo || channel?.image_url
+                if (url && !seen.has(url)) {
+                    seen.add(url)
+                    logos.push({image_url: url, description: channel?.description || onBox[String(id)]?.description || '',
+                        plain: !boxLogo})
                 }
             }
             return logos
@@ -83,7 +88,7 @@ const programElement = defineComponent({
     template: `
     <div class="list-group-item list-group-item-action item-row py-2 cursor-pointer" @click="programClicked($event)">
       <div class="d-flex flex-column gap-1 flex-none">
-        <img v-for="channel in logos.slice(0, 2)" class="channel-logo channel-logo-md" :src="channel.image_url"
+        <img v-for="channel in logos.slice(0, 2)" :class="['channel-logo', 'channel-logo-md', {'channel-logo-plain': channel.plain}]" :src="channel.image_url"
              :alt="channel.description || ''" :title="channel.description || ''">
       </div>
       <div class="flex-grow-1 min-w-0">

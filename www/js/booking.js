@@ -8,7 +8,7 @@ const state = store.state;
 const actions = myActions();
 
 export default function booking() {
-    return {status, channelsOnBox, recordProgram, cancelProgram, recordSeries, cancelSeries, programKey, seriesKey};
+    return {status, channelsOnBox, boxChannelsByEpgId, recordProgram, cancelProgram, recordSeries, cancelSeries, programKey, seriesKey};
 }
 
 const programKey = (programId) => 'record:' + programId;
