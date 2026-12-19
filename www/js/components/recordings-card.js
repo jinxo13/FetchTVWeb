@@ -261,18 +261,19 @@ const recordingsElement = defineComponent({
 
       <div v-else-if="groupByShow" class="list-group">
         <template v-for="show in filteredShows" :key="show.name">
-          <button type="button" class="list-group-item list-group-item-action show-header py-2" @click="toggle(show)"
-                  :aria-expanded="isExpanded(show)" :aria-controls="show.id">
-            <i class="bi bi-chevron-right text-body-secondary" aria-hidden="true"></i>
+          <div class="list-group-item list-group-item-action show-row py-2">
+            <i :class="['bi', 'bi-chevron-right', 'text-body-secondary', {'show-open': isExpanded(show)}]" aria-hidden="true"></i>
             <program-poster :title="show.name"/>
-            <span class="flex-grow-1 min-w-0">
-              <span class="d-block fw-semibold text-truncate">{{ show.name }}</span>
-              <span class="d-block small text-body-secondary">{{ showSummary(show) }}</span>
-            </span>
+            <div class="flex-grow-1 min-w-0">
+              <button type="button" class="show-header" @click="toggle(show)" :aria-expanded="isExpanded(show)" :aria-controls="show.id">
+                <span class="d-block fw-semibold text-truncate">{{ show.name }}</span>
+                <span class="d-block small text-body-secondary">{{ showSummary(show) }}</span>
+              </button>
+              <programme-about :title="show.name" class="mt-1"/>
+            </div>
             <span class="badge rounded-pill text-bg-secondary">{{ show.recordings.length }}</span>
-          </button>
+          </div>
           <div v-if="isExpanded(show)" :id="show.id" class="list-group-item p-0">
-            <programme-about :title="show.name" class="px-3 py-2 border-bottom"/>
             <div v-if="show.recordings.length > 1" class="d-flex align-items-center gap-2 px-3 py-2 border-bottom small show-actions">
               <span v-if="ui.pending[deleteKey(show)]" class="text-body-secondary flex-grow-1" role="status">
                 <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{ ui.pending[deleteKey(show)] }}</span>

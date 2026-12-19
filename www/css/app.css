@@ -53,9 +53,14 @@ body { min-height: 100vh; }
 .program-actions { flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
 /* What is on the TV, beside its poster */
 .now-playing-label { font-size: .7rem; letter-spacing: .05em; }
-.show-header { display: flex; gap: .75rem; align-items: center; width: 100%; text-align: start; }
-.show-header .bi-chevron-right { transition: transform .15s; }
-.show-header[aria-expanded="true"] .bi-chevron-right { transform: rotate(90deg); }
+/* A show in the recordings: its name opens it, and is stretched over the whole row; what TMDB says, under the name,
+   stays above that so its links work */
+.show-row { position: relative; display: flex; gap: .75rem; align-items: flex-start; }
+.show-row > .bi-chevron-right { margin-top: .2rem; transition: transform .15s; }
+.show-row > .bi-chevron-right.show-open { transform: rotate(90deg); }
+.show-header { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; text-align: start; }
+.show-header::after { content: ""; position: absolute; inset: 0; }
+.show-row .programme-about { position: relative; z-index: 1; }
 .episodes { border-left: 2px solid var(--bs-border-color); margin-left: 1.9rem; }
 .day-heading { position: sticky; top: 3.5rem; z-index: 2; background: var(--bs-body-bg); }
 

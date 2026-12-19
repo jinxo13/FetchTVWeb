@@ -87,8 +87,8 @@ test('a recording shows its poster, except in a list grouped by show, where the 
     state.recordings = [recording(), recording({ id: 2, episode: '4' })];
     view = mount(recordingsElement);
     await tick();
-    assert.deepEqual([...view.root.querySelectorAll('.show-header img.program-poster')].map(titleOf), ['Bluey']);
-    assert.equal(view.root.querySelector('.show-header img.channel-logo'), null, 'each episode has its own channel');
+    assert.deepEqual([...view.root.querySelectorAll('.show-row img.program-poster')].map(titleOf), ['Bluey']);
+    assert.equal(view.root.querySelector('.show-row img.channel-logo'), null, 'each episode has its own channel');
 });
 
 test('a programme\'s own view shows its poster at twice the list size', async () => {
