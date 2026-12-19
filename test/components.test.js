@@ -939,7 +939,8 @@ test('casting from localhost explains why it will not work', async (t) => {
 // ---- recording from the guide ----
 
 const guideProgram = () => ({ program_id: 7001, epg_program_id: 'E1', epg_channel_id: '42', title: 'News',
-    start: 1_700_000_000_000, end: 1_700_000_600_000 });
+    start: Date.now() + HOUR_MSEC, end: Date.now() + HOUR_MSEC + 600000 });
+const press = (label) => view.root.querySelector(`button[aria-label="${label}"]`).click();
 
 test('recording a program from the guide grid sends its channel', async () => {
     const calls = stubFetch(() => ({ result: 'program recording' }));
@@ -947,7 +948,10 @@ test('recording a program from the guide grid sends its channel', async () => {
     // what the grid passes when a program is clicked
     state.selectedProgram = { program: guideProgram(), program_ids: [7001], epg_channels: ['42'] };
     await tick();
-    view.vm.recordProgram();
+    assert.equal(view.root.querySelector('.modal-title').textContent, 'News');
+    press('record');
+    await tick();
+    press('record');
     await tick();
     assert.equal(calls.length, 1, 'one request, however often it is pressed');
     assert.equal(calls[0].path, 'record_program');
@@ -961,7 +965,7 @@ test('a program given no channel list still records on its own channel', async (
     view = mount(programRecordElement);
     state.selectedProgram = { program: guideProgram(), program_ids: [], epg_channels: [] };
     await tick();
-    view.vm.recordProgram();
+    press('record');
     await tick();
     assert.equal(calls[0].params.epg_channel_id, '42');
     assert.equal(calls[0].params.program_id, '7001');
@@ -984,8 +988,10 @@ test('a programme on now can be watched live: it is booked and its recording pla
     await tick();
     const button = [...view.root.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Watch live');
     assert.ok(button, 'offered while it is on');
-    const watching = view.vm.watchLive();
-    await watching;
+    button.click();
+    for (let i = 0; i < 100 && !state.player.src; i++) {
+        await wait(20);
+    }
     const record = calls.find((c) => c.path === 'record_program');
     assert.deepEqual(record.params, { epg_program_id: 'E1', program_id: '7001', epg_channel_id: '42' });
     assert.equal(state.player.src, `stream?terminal_id=${encodeURIComponent(TID)}&recording_id=9`);
@@ -1007,8 +1013,9 @@ test('searching gives the channel each match is on', async () => {
     view = mount(programRecordElement);
     state.selectedProgram = { program: guideProgram(), program_ids: [7001, 7002], epg_channels: ['42', '43'] };
     await tick();
-    view.vm.programIndex = 1;
-    view.vm.recordProgram();
+    view.root.querySelectorAll('[role=radiogroup] button')[1].click();
+    await tick();
+    press('record');
     await tick();
     assert.deepEqual([calls[0].params.epg_channel_id, calls[0].params.program_id], ['43', '7002']);
 });

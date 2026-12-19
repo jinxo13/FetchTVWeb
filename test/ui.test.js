@@ -1,6 +1,6 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { setupBrowser, stubFetch, mount, tick, tabs } from './helpers.js';
+import { setupBrowser, stubFetch, mount, tick, tabs, modal } from './helpers.js';
 
 setupBrowser();
 document.body.insertAdjacentHTML('beforeend', '<div id="promptModal"></div><button id="scheduled-tab"></button>');
@@ -389,15 +389,146 @@ test('a search result can be booked with one press, and shows when it is booked'
     assert.deepEqual(toasts(), ['success: Recording booked: News']);
 });
 
-test('a search result shows the box\'s logo on a dark tile, and the guide\'s own where the box lacks the channel', async () => {
-    addBox({ 1: { id: 1, epg_id: 42, name: 'ABC', image_url: 'box-abc.png' } });
+test('a search result\'s series can be recorded with one press, and the button goes once it is', async () => {
+    addBox();
+    const calls = stubFetch(() => ({ result: 'series recording' }));
+    view = mount(programElement, { match: match(7001, Date.now() + HOUR) });
+    const series = () => view.root.querySelector('button[aria-label="record series"]');
+    series().click();
+    await tick();
+    assert.ok(series().querySelector('.spinner-border'));
+    assert.equal(view.root.querySelector('button[aria-label="record"]').disabled, true, 'one booking at a time');
+    await wait();
+    assert.equal(calls[0].path, 'record_series');
+    assert.deepEqual(calls[0].params, { series_link: 'SL', program_id: '7001', epg_program_id: 'E7001', epg_channel_id: '42' });
+    state.seriesRecordings = [{ id: 'SL', terminal_id: TID }];
+    await wait();
+    assert.equal(series(), null);
+    assert.match(text(view.root), /Series/);
+    assert.deepEqual(toasts(), ['success: Series recording set up: News']);
+});
+
+test('a search result has no series button without a series, or once it has finished', () => {
+    addBox();
+    view = mount(programElement, { match: match(7001, Date.now() + HOUR, { series_link: '' }) });
+    assert.equal(view.root.querySelector('button[aria-label="record series"]'), null);
+    assert.ok(view.root.querySelector('button[aria-label="record"]'));
+    view.unmount();
+    view = mount(programElement, { match: match(7002, Date.now() - 3 * HOUR) });
+    assert.equal(view.root.querySelector('button[aria-label="record series"]'), null);
+    assert.equal(view.root.querySelector('button[aria-label="details"]'), null, 'the row itself opens the details');
+});
+
+test('a search result offers the box\'s channels, best picture first, and the guide\'s logos when the box has none', async () => {
+    addBox({ 1: { id: 1, epg_id: 42, name: 'ABC', image_url: 'box-abc.png' },
+        2: { id: 2, epg_id: 43, name: 'ABC HD', image_url: 'box-abchd.png', high_definition: true } });
     state.epg = [{ channel: { id: 42, image_url: 'guide-abc.png', description: 'ABC', type: 'tv' }, regionIds: [], regions: [], programs: [] },
-        { channel: { id: 43, image_url: 'guide-sbs.png', description: 'SBS', type: 'tv' }, regionIds: [], regions: [], programs: [] }];
+        { channel: { id: 44, image_url: 'guide-sbs.png', description: 'SBS', type: 'tv' }, regionIds: [], regions: [], programs: [] }];
+    view = mount(programElement, { match: { ...match(7001, Date.now() + HOUR), program_ids: [7001, 7002, 7003], epg_channels: ['42', '43', '44'] } });
+    await tick();
+    const options = [...view.root.querySelectorAll('[role=radiogroup] button')];
+    assert.deepEqual(options.map((b) => b.querySelector('img').getAttribute('src')), ['box-abchd.png', 'box-abc.png'],
+        'the HD one first; SBS is not on the box');
+    assert.deepEqual(options.map((b) => b.getAttribute('aria-checked')), ['true', 'false']);
+    assert.deepEqual(options.map((b) => b.querySelector('.channel-quality')?.textContent ?? ''), ['HD', '']);
+    view.unmount();
+    view = mount(programElement, { match: { ...match(7004, Date.now() + HOUR), program_ids: [7004], epg_channels: ['44'] } });
+    await tick();
+    assert.equal(view.root.querySelector('[role=radiogroup]'), null);
+    const logo = view.root.querySelector('img.channel-logo');
+    assert.equal(logo.getAttribute('src'), 'guide-sbs.png');
+    assert.ok(logo.classList.contains('channel-logo-plain'));
+    assert.equal(view.root.querySelector('button[aria-label="record"]').disabled, true);
+});
+
+test('a search result records on the scan\'s best picture unless another channel is picked', async () => {
+    addBox({ 1: { id: 1, epg_id: 42, name: 'Ten', image_url: 'ten.png' }, 2: { id: 2, epg_id: 43, name: 'Ten HD', image_url: 'tenhd.png' } });
+    state.bestChannels = { channels: [
+        { channel_id: '1', height: 576, interlaced: true, alternatives: [] },
+        { channel_id: '2', height: 1080, width: 1920, interlaced: true, alternatives: [] }] };
+    const calls = stubFetch(() => ({ result: 'program recording' }));
     view = mount(programElement, { match: { ...match(7001, Date.now() + HOUR), program_ids: [7001, 7002], epg_channels: ['42', '43'] } });
     await tick();
-    const logos = [...view.root.querySelectorAll('img.channel-logo')];
-    assert.deepEqual(logos.map((i) => i.getAttribute('src')), ['box-abc.png', 'guide-sbs.png']);
-    assert.deepEqual(logos.map((i) => i.classList.contains('channel-logo-plain')), [false, true]);
+    const options = () => [...view.root.querySelectorAll('[role=radiogroup] button')];
+    assert.deepEqual(options().map((b) => b.querySelector('.channel-quality').textContent), ['1080i', '576i']);
+    assert.equal(options()[0].querySelector('.channel-quality').getAttribute('title'),
+        'Picture measured in the channel scan: 1920 × 1080, interlaced');
+    options()[1].click();
+    await tick();
+    assert.deepEqual(options().map((b) => b.getAttribute('aria-checked')), ['false', 'true']);
+    view.root.querySelector('button[aria-label="record"]').click();
+    await wait();
+    assert.deepEqual(calls[0].params, { epg_program_id: 'E7001', program_id: '7001', epg_channel_id: '42' });
+});
+
+test('a booked search result shows its channel, and can be cancelled after asking', async () => {
+    addBox({ 1: { id: 1, epg_id: 42, name: 'Ten', image_url: 'ten.png' }, 2: { id: 2, epg_id: 43, name: 'Ten HD', image_url: 'tenhd.png', high_definition: true } });
+    state.activeRecordings = [{ program_id: 7001, terminal_id: TID }];
+    const calls = stubFetch(() => ({ result: 'cancelled' }));
+    view = mount(programElement, { match: { ...match(7001, Date.now() + HOUR), program_ids: [7001, 7002], epg_channels: ['42', '43'] } });
+    await tick();
+    const options = [...view.root.querySelectorAll('[role=radiogroup] button')];
+    assert.deepEqual(options.map((b) => [b.querySelector('img').getAttribute('src'), b.getAttribute('aria-checked'), b.disabled]),
+        [['tenhd.png', 'false', true], ['ten.png', 'true', false]], 'booked on the SD one, and it cannot change now');
+    assert.equal(view.root.querySelector('button[aria-label="record"]'), null);
+    view.root.querySelector('button[aria-label="cancel recording"]').click();
+    await tick();
+    assert.equal(state.prompt.title, 'Cancel this recording?');
+    state.prompt.action('Cancel recording');
+    await wait();
+    assert.equal(calls[0].path, 'cancel_recording');
+    assert.deepEqual(calls[0].params, { terminal_id: TID, program_id: '7001' });
+});
+
+test('a search result whose series is booked can stop it after asking', async () => {
+    addBox();
+    state.seriesRecordings = [{ id: 'SL', terminal_id: TID }];
+    const calls = stubFetch(() => ({ result: 'cancelled' }));
+    view = mount(programElement, { match: match(7001, Date.now() + HOUR) });
+    assert.equal(view.root.querySelector('button[aria-label="record series"]'), null);
+    view.root.querySelector('button[aria-label="cancel series"]').click();
+    await tick();
+    assert.equal(state.prompt.title, 'Stop recording this series?');
+    state.prompt.action('Cancel series');
+    await wait();
+    assert.equal(calls[0].path, 'cancel_series');
+});
+
+test('a search result on now can be watched live; one that has finished has no buttons', async () => {
+    addBox();
+    view = mount(programElement, { match: match(7001, Date.now() - HOUR / 2) });
+    assert.ok(view.root.querySelector('button[aria-label="watch live"]'));
+    view.unmount();
+    view = mount(programElement, { match: match(7002, Date.now() + HOUR) });
+    assert.equal(view.root.querySelector('button[aria-label="watch live"]'), null, 'not on yet');
+    view.unmount();
+    view = mount(programElement, { match: match(7003, Date.now() - 3 * HOUR) });
+    assert.equal(view.root.querySelector('.program-actions'), null);
+});
+
+test('a search result opens what TMDB says about it, and opens no dialog', async () => {
+    addBox();
+    state.artworkEnabled = true;
+    try {
+        const calls = stubFetch(() => ({ tmdb: 'tv/1', link: 'l', media: 'tv', overview: 'About the show.', genres: ['Drama'] }));
+        view = mount(programElement, { match: match(7001, Date.now() + HOUR, { title: 'Vera', genre: 'Drama' }) });
+        const shown = modal.shown;
+        view.root.querySelector('.list-group-item').click();
+        await wait();
+        assert.equal(modal.shown, shown, 'clicking the row opens no dialog');
+        assert.equal(calls.filter((c) => c.path === 'artwork_details').length, 0, 'asked for only when opened');
+        const about = view.root.querySelector('button[aria-expanded]');
+        about.click();
+        await wait();
+        assert.equal(about.getAttribute('aria-expanded'), 'true');
+        assert.deepEqual(calls.filter((c) => c.path === 'artwork_details').map((c) => c.params), [{ title: 'Vera' }]);
+        assert.match(text(view.root), /About the show\./);
+        view.unmount();
+        view = mount(programElement, { match: match(7002, Date.now() + HOUR, { genre: 'News' }) });
+        assert.equal(view.root.querySelector('button[aria-expanded]'), null, 'news has no details');
+    } finally {
+        state.artworkEnabled = false;
+    }
 });
 
 test('a result on no channel the box has, or already over, cannot be booked', async () => {

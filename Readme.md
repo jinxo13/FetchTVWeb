@@ -173,6 +173,16 @@ Fetch does not say what is a movie or a documentary, so the type is worked out:
 - **Movies**: anything else of 75 minutes or more, except News, Special Interest and Music.
 - **Other**: the rest. Documentaries are mostly in the Special Interest genre, with lifestyle and reality shows.
 
+Each search result, and the programme dialog the guide grid opens (the same view, with the title in its header and
+the details open), shows the box's channels the programme is on, with the picture each gives as a badge on its logo:
+what a channel scan measured (1080i, 720p, 576i), or HD when the box lists the channel as HD and it was not
+measured. The best picture is chosen to start with; click another logo to record on that one instead.
+
+- **Watch live** while it is on, **Record** or **Cancel recording**, **Record series** or **Cancel series**.
+  Cancelling asks first. Once something is booked, its channel stays highlighted and cannot be changed.
+- **About** opens what TMDB says about the programme, when FetchTV-PVR is set up (see
+  [Programme pictures](#programme-pictures)).
+
 ## Programme pictures
 
 Optionally, the recordings (on each show's heading when grouped by show), and the scheduled and series recordings
@@ -190,6 +200,13 @@ it on, so the browser never needs to reach the PVR, and a page served over HTTPS
 not answer, FetchTVWeb stops asking it for a minute and the pages show no pictures until it is back. News and sport
 get no picture. A title's first lookup waits for TMDB, so a long list fills in gradually the first time. Correct a
 wrong match on the PVR's `/artwork` page.
+
+A programme's own view, a search result's About and a show opened in the recordings (grouped by show) also show
+what TMDB says about its show or movie, from the PVR's `/artwork/details` (a FetchTV-PVR new enough to have it):
+the TMDB user score, linking to the TMDB page, the genres, the years, seasons,
+episodes and network of a show or the year and length of a movie, and TMDB's overview when it is not the guide's
+synopsis (click it to read all of it). News and sport get none. This product uses the TMDB API but is not
+endorsed or certified by TMDB.
 
 ## Channels
 

@@ -160,12 +160,27 @@ class ArtworkTests(AppTestCase):
         self.assertEqual(self.get("/artwork", kind="banner", title="Show").status_code, 400)
         pictures.picture.assert_not_called()
 
+    def test_details_are_passed_on(self):
+        pictures = self.use_pictures(None)
+        pictures.details.return_value = {"name": "Bluey", "seasons": 3}
+        response = self.get("/artwork_details", title="Bluey")
+        self.assertEqual((response.status_code, response.json), (200, {"name": "Bluey", "seasons": 3}))
+        self.assertEqual(response.headers["Cache-Control"], "private, max-age=3600")
+        pictures.details.assert_called_once_with("Bluey")
+        pictures.details.return_value = None
+        self.assertEqual(self.get("/artwork_details", title="News").status_code, 404)
+
+    def test_no_details_without_fetchtv_pvr_url(self):
+        self.enterContext(patch.object(app, "pictures", None))
+        self.assertEqual(self.get("/artwork_details", title="Bluey").status_code, 404)
+
     def test_needs_a_login(self):
         self.use_pictures(pvr_artwork.Picture(b"jpeg", "image/jpeg"))
         with self.http.session_transaction() as session:
             session.clear()
         self.assertEqual(self.get("/artwork", title="Show").status_code, 401)
         self.assertEqual(self.get("/artwork_status").status_code, 401)
+        self.assertEqual(self.get("/artwork_details", title="Show").status_code, 401)
 
 
 class StaticFileTests(AppTestCase):

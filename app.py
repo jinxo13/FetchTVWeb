@@ -1112,6 +1112,17 @@ def artwork():
                     headers={'Cache-Control': 'private, ' + pvr_artwork.CACHE_CONTROL})
 
 
+@app.get("/artwork_details")
+def artwork_details():
+    """What TMDB says about a programme's show or movie, from FetchTV-PVR, by title"""
+    details = pictures.details(request.args.get('title', '')) if pictures else None
+    if details is None:
+        return Response(status=404, headers={'Cache-Control': 'no-store'})
+    response = __valid_response(details)
+    response.headers['Cache-Control'] = 'private, max-age=3600'
+    return response
+
+
 def check_web_password():
     password = os.getenv('WEB_PASSWORD') or ''
     if not password:

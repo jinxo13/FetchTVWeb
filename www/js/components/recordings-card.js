@@ -4,6 +4,7 @@ import myUtils from "../utils.js";
 import myActions from "../actions.js";
 import myModalPrompt from "./modal-prompt.js";
 import myProgramPoster from "./program-poster.js";
+import myProgrammeAbout from "./programme-about.js";
 
 export default function recordingsCard() {
     return {recordingsElement, classify, findDuplicates};
@@ -88,7 +89,8 @@ const recordingsElement = defineComponent({
     },
     components: {
         'recording-item': recordingElement,
-        'program-poster': myProgramPoster().posterElement
+        'program-poster': myProgramPoster().posterElement,
+        'programme-about': myProgrammeAbout().aboutElement
     },
     watch: {
         filter() { this.saveSettings() },
@@ -270,6 +272,7 @@ const recordingsElement = defineComponent({
             <span class="badge rounded-pill text-bg-secondary">{{ show.recordings.length }}</span>
           </button>
           <div v-if="isExpanded(show)" :id="show.id" class="list-group-item p-0">
+            <programme-about :title="show.name" class="px-3 py-2 border-bottom"/>
             <div v-if="show.recordings.length > 1" class="d-flex align-items-center gap-2 px-3 py-2 border-bottom small show-actions">
               <span v-if="ui.pending[deleteKey(show)]" class="text-body-secondary flex-grow-1" role="status">
                 <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{ ui.pending[deleteKey(show)] }}</span>

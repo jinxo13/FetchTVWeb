@@ -8,7 +8,8 @@ const state = store.state;
 const actions = myActions();
 
 export default function booking() {
-    return {status, channelsOnBox, boxChannelsByEpgId, recordProgram, cancelProgram, recordSeries, cancelSeries, programKey, seriesKey};
+    return {status, channelsOnBox, channelQuality, boxChannelsByEpgId, recordProgram, cancelProgram, recordSeries, cancelSeries,
+        programKey, seriesKey};
 }
 
 const programKey = (programId) => 'record:' + programId;
@@ -30,6 +31,38 @@ function boxChannelsByEpgId() {
     return result;
 }
 
+/** A channel id as the channel scan found it (chosen or an alternative), or null */
+function scanned(channelId) {
+    for (const chosen of state.bestChannels?.channels || []) {
+        for (const result of [chosen, ...(chosen.alternatives || [])]) {
+            if (String(result.channel_id) === String(channelId)) {
+                return result;
+            }
+        }
+    }
+    return null;
+}
+
+/**
+ * A box channel's picture: {label, title, rank}. The label is what a channel scan measured ('1080i', '576i'), or 'HD'
+ * when the box lists it as high definition and it was not measured, else ''. A higher rank is a better picture.
+ */
+function channelQuality(channel) {
+    const result = scanned(channel?.id);
+    if (result?.height) {
+        const progressive = result.interlaced === false;
+        const label = result.interlaced === null || result.interlaced === undefined ? result.height + ' lines' :
+            result.height + (progressive ? 'p' : 'i');
+        return {label, title: 'Picture measured in the channel scan: ' + (result.width ? result.width + ' × ' : '') +
+                result.height + (progressive ? ', progressive' : result.interlaced ? ', interlaced' : ''),
+            rank: result.height * 2 + (progressive ? 1 : 0)};
+    }
+    if (channel?.high_definition) {
+        return {label: 'HD', title: 'High definition, as the box lists it (not measured)', rank: 720 * 2};
+    }
+    return {label: '', title: '', rank: 0};
+}
+
 /** A channel as the guide describes it (its logo and name), by its guide id */
 function guideChannel(epgChannelId) {
     return (state.epg || []).find((c) => String(c.channel.id) === String(epgChannelId))?.channel || null;
@@ -37,8 +70,8 @@ function guideChannel(epgChannelId) {
 
 /**
  * A programme is listed once per channel it is on (programIds[i] is on epgChannels[i]). Returns those it can be
- * recorded on: [{epgChannelId, programId, channel}]. Until the box's channels are known, that is all of them (the
- * server checks); after, only those the box has.
+ * recorded on: [{epgChannelId, programId, channel, quality}], the best picture first (see channelQuality). Until the
+ * box's channels are known, that is all of them (the server checks); after, only those the box has.
  */
 function channelsOnBox(programIds, epgChannels) {
     const onBox = boxChannelsByEpgId();
@@ -49,15 +82,13 @@ function channelsOnBox(programIds, epgChannels) {
         const channel = onBox[String(epgChannelId)] || null;
         if ((channel || !known) && programIds?.[i] !== undefined) {
             result.push({epgChannelId: String(epgChannelId), programId: programIds[i],
-                channel: channel || guideChannel(epgChannelId) || {name: 'Channel ' + epgChannelId, image_url: ''}});
+                channel: channel || guideChannel(epgChannelId) || {name: 'Channel ' + epgChannelId, image_url: ''},
+                quality: channelQuality(channel)});
         }
     });
-    if (choice) {
-        // the best channels only, unless none of them shows it
-        const best = result.filter((option) => !choice.hidesGuide(option.epgChannelId));
-        return best.length ? best : result;
-    }
-    return result;
+    // the best channels only, unless none of them shows it
+    const shown = choice ? result.filter((option) => !choice.hidesGuide(option.epgChannelId)) : result;
+    return (shown.length ? shown : result).sort((a, b) => b.quality.rank - a.quality.rank);
 }
 
 /**
