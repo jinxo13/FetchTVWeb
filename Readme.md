@@ -77,10 +77,12 @@ The front end has `node:test` + jsdom tests (Node 20 or later): `npm install`, t
 
 The play button on a recording, and the TV button on a box ("Watch live"), open a player.
 `/stream` has ffmpeg (installed in the Docker image) convert the box's MPEG transport stream to
-fragmented MP4 for the browser: H.264 video is copied, anything else (MPEG-2) is re-encoded to
-H.264, and audio becomes AAC. At most 2 streams run at once (`MAX_STREAMS`; a seek waits up to 5
-seconds for the stream it replaces to finish); the compose file
-gives the container 2 CPUs and 768 MB for transcoding. Set `FFMPEG` / `FFPROBE` to override
+fragmented MP4 for the browser. Progressive H.264 video is copied. Anything else is deinterlaced and
+re-encoded to H.264: MPEG-2, and interlaced H.264, which is what HD channels broadcast (1080i) and which
+browsers cannot decode (Chrome stops with an error, Firefox after a few frames). HD is scaled down to 720
+lines so that it converts faster than it plays. Audio becomes AAC. At most 2 streams run at once
+(`MAX_STREAMS`; a seek waits up to 5 seconds for the stream it replaces to finish); the compose file
+lets the container use up to 4 CPUs (one HD stream needs about 1.5) and 768 MB for transcoding. Set `FFMPEG` / `FFPROBE` to override
 the binaries.
 
 - **The player window**: the player opens in a window on the page, in the bottom right corner,

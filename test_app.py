@@ -474,15 +474,32 @@ class FakeProcess:
         self.waited = True
 
 
-H264 = {"codec": "h264", "video": 0, "audio": 1, "services": 1}
+H264 = {"codec": "h264", "video": 0, "audio": 1, "services": 1, "progressive": True, "height": 1080}
 
 
-def stream(index, kind, codec="x"):
-    return {"index": index, "codec_type": kind, "codec_name": codec}
+def stream(index, kind, codec="x", **more):
+    return {"index": index, "codec_type": kind, "codec_name": codec, **more}
 
 
 class StreamCommandTests(unittest.TestCase):
-    def test_h264_video_is_copied(self):
+    def test_interlaced_h264_is_converted_and_scaled_to_720_lines(self):
+        # HD broadcasts are 1080i: browsers cannot decode interlaced H.264
+        for picture in ({"progressive": False}, {"progressive": False, "height": None}, {}):
+            with self.subTest(picture=picture):
+                command = app.ffmpeg_command({"codec": "h264", "video": 0, "audio": 1, "services": 1, "height": 1080,
+                                              **picture})
+                self.assertEqual(command[command.index("-c:v") + 1], "libx264")
+                self.assertTrue(command[command.index("-vf") + 1].startswith("yadif=0:-1:1"))
+                self.assertEqual(command[command.index("-preset") + 1], "superfast")
+        command = app.ffmpeg_command({**H264, "progressive": False})
+        self.assertEqual(command[command.index("-vf") + 1], "yadif=0:-1:1,scale=-2:720")
+
+    def test_standard_definition_is_converted_without_scaling(self):
+        command = app.ffmpeg_command({"codec": "mpeg2video", "video": 0, "audio": 1, "services": 1, "height": 576})
+        self.assertEqual(command[command.index("-vf") + 1], "yadif=0:-1:1")
+        self.assertEqual(command[command.index("-preset") + 1], "veryfast")
+
+    def test_progressive_h264_video_is_copied(self):
         command = app.ffmpeg_command(H264)
         self.assertEqual(command[command.index("-c:v") + 1], "copy")
         self.assertNotIn("libx264", command)
@@ -492,7 +509,7 @@ class StreamCommandTests(unittest.TestCase):
             with self.subTest(codec=codec):
                 command = app.ffmpeg_command({**H264, "codec": codec})
                 self.assertEqual(command[command.index("-c:v") + 1], "libx264")
-                self.assertIn("yadif=0:-1:1", command)
+                self.assertTrue(command[command.index("-vf") + 1].startswith("yadif=0:-1:1"))
 
     def test_exactly_the_chosen_streams_are_mapped(self):
         command = app.ffmpeg_command({"codec": "h264", "video": 3, "audio": 5, "services": 2})
@@ -538,7 +555,13 @@ class StreamCommandTests(unittest.TestCase):
 
     def test_a_single_service_stream_is_read_from_the_stream_list(self):
         info = {"streams": [stream(0, "video", "h264"), stream(1, "audio")]}
-        self.assertEqual(app.pick_streams(info), {"codec": "h264", "video": 0, "audio": 1, "services": 1})
+        self.assertEqual(app.pick_streams(info), {"codec": "h264", "video": 0, "audio": 1, "services": 1,
+                                                  "progressive": False, "height": None})
+        info = {"streams": [stream(0, "video", "h264", field_order="progressive", height=720), stream(1, "audio")]}
+        self.assertEqual(app.pick_streams(info)["progressive"], True)
+        self.assertEqual(app.pick_streams(info)["height"], 720)
+        info = {"streams": [stream(0, "video", "h264", field_order="tt", height=1080)]}
+        self.assertEqual(app.pick_streams(info)["progressive"], False)
 
     def test_the_first_service_with_video_is_played_with_its_own_audio(self):
         info = {"streams": [], "programs": [
@@ -546,7 +569,8 @@ class StreamCommandTests(unittest.TestCase):
             {"streams": [stream(4, "video", "mpeg2video"), stream(5, "audio"), stream(6, "audio")]},
             {"streams": [stream(7, "video", "h264"), stream(8, "audio")]},
         ]}
-        self.assertEqual(app.pick_streams(info), {"codec": "mpeg2video", "video": 4, "audio": 5, "services": 2})
+        self.assertEqual(app.pick_streams(info), {"codec": "mpeg2video", "video": 4, "audio": 5, "services": 2,
+                                                  "progressive": False, "height": None})
 
     def test_no_video_gives_none(self):
         self.assertIsNone(app.pick_streams({"streams": [stream(0, "audio")]}))
@@ -557,7 +581,8 @@ class StreamCommandTests(unittest.TestCase):
         result = Mock(stdout=json.dumps({"streams": [stream(0, "video", "h264")]}).encode())
         with patch.object(app.subprocess, "run", return_value=result) as run:
             self.assertEqual(app.probe_streams("http://box/x"),
-                             {"codec": "h264", "video": 0, "audio": None, "services": 1})
+                             {"codec": "h264", "video": 0, "audio": None, "services": 1, "progressive": False,
+                              "height": None})
         self.assertEqual(run.call_args.kwargs["timeout"], app.PROBE_TIMEOUT_SEC)
         self.assertIn("-show_programs", run.call_args.args[0])
 
