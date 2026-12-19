@@ -2,14 +2,12 @@ FROM python:3.15.3-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /www
 COPY requirements.txt ./
-# ffmpeg lets the web client play recordings in a browser. git is only needed to fetch pyfetchtv
-# from GitHub, so it is removed again in the same layer.
+# ffmpeg lets the web client play recordings in a browser.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg git \
+    && apt-get install -y --no-install-recommends ffmpeg \
     && python -m pip install --no-cache-dir pip==26.3.1 \
     && python -m pip install --no-cache-dir -r requirements.txt \
     && python -m pip check \
-    && apt-get purge -y --auto-remove git \
     && rm -rf /var/lib/apt/lists/*
 COPY app.py box_reader.py channels.py channel_scan.py stream_check.py ./
 COPY www/ ./www/
