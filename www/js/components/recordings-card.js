@@ -210,9 +210,6 @@ const recordingsElement = defineComponent({
                 actions.toast('Deleted ' + (count === 1 ? '1 recording' : count + ' recordings') + ' of ' + show.name)
             }
         },
-        channelOf(recording) {
-            return myStore.getBox(recording.terminal_id)?.channels?.[recording.channel_id] || null
-        },
         saveSettings() {
             try {
                 globalThis.localStorage?.setItem(SETTINGS_KEY,
@@ -269,7 +266,6 @@ const recordingsElement = defineComponent({
             <span class="flex-grow-1 min-w-0">
               <span class="d-block fw-semibold text-truncate">{{ show.name }}</span>
               <span class="d-block small text-body-secondary">{{ showSummary(show) }}</span>
-              <img v-if="channelOf(show.first)" class="channel-logo channel-logo-md d-block mt-1" :src="channelOf(show.first).image_url" alt="">
             </span>
             <span class="badge rounded-pill text-bg-secondary">{{ show.recordings.length }}</span>
           </button>

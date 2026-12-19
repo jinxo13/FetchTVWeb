@@ -329,7 +329,8 @@ test('in a list grouped by show, a recording leads with its episode', async () =
     addBox({ channels: { 10: { image_url: 'abc.png', description: 'ABC' } } });
     view = mount(recordingElement, { recording: recordingData(), type: 'stored', grouped: true });
     assert.equal(view.root.querySelector('.fw-semibold').textContent, 'S2 E3 · Pilot');
-    assert.equal(view.root.querySelector('img.channel-logo'), null, 'the show heading has the logo');
+    assert.equal(view.root.querySelector('img.channel-logo').getAttribute('src'), 'abc.png',
+        'each episode shows the channel it was recorded on');
 });
 
 test('a scheduled recording can be cancelled but not downloaded', async () => {
