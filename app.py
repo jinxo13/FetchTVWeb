@@ -21,6 +21,7 @@ import flask
 import requests
 from dotenv import load_dotenv
 from flask import Flask, request, Response, session, stream_with_context
+from pyfetchtv.api.const.message_types import MessageType
 from pyfetchtv.api.const.remote_keys import RemoteKey
 from pyfetchtv.api.fetchtv import FetchTV
 from pyfetchtv.api.fetchtv_box_interface import RecordProgramParameters, RecordSeriesParameters
@@ -34,6 +35,7 @@ from box_reader import BoxReadError
 MAX_FILENAME = 255
 NO_SUCH_BOX = 'No such Box matching the provided terminal_id'
 NO_BOX = 'No Box is available'
+NOT_SENT = 'Not sent: reconnecting to Fetch, try again in a moment'
 COULD_NOT_READ = 'Could not read %s: %s'
 CANNOT_READ_BOX = 'The recording cannot be read from the box'
 VERSION = '1.1.0'  # raise it with each release
@@ -258,6 +260,11 @@ def __error_response(err: str, status_code: int):
     return response
 
 
+def __not_sent():
+    """pyfetchtv sends nothing while its connection to Fetch is down, and does not send it later"""
+    return __error_response(NOT_SENT, 503)
+
+
 def __valid_response(vals):
     response = flask.jsonify(vals)
     response.headers.add('Access-Control-Allow-Origin', '*')
@@ -280,10 +287,15 @@ def __first_box():
 
 @app.get('/messages')
 def messages():
-    time = __int_arg('time', 0)
-    if time is None:
-        return __error_response('time must be a number', 400)
-    result = [v.to_dict() for v in fetchtv.messages if v.time > time]
+    """The messages published after sequence number `after` (without it, all that are kept: the newest 100).
+    Each has a sequence one more than the one before; numbering starts again at 1 when the app restarts."""
+    after = __int_arg('after', 0)
+    if after is None:
+        return __error_response('after must be a number', 400)
+    kept = fetchtv.messages
+    if after > max((v.sequence for v in kept), default=0):
+        after = 0  # the numbering began again (the app restarted): all of them, so the page sees the gap
+    result = [v.to_dict() for v in kept if v.sequence > after]
     return __valid_response(result)
 
 
@@ -387,12 +399,14 @@ def send_remote_key():
         program = box.get_current_program()
         if not program:
             return __error_response('There is no current program to record', 422)
-        box.record_program(RecordProgramParameters(
+        sent = box.record_program(RecordProgramParameters(
             channel_id=box.state.channel_id,
             program_id=program.program_id,
             epg_program_id=program.epg_program_id))
     else:
-        box.send_key(RemoteKey[remote_key])
+        sent = box.send_key(RemoteKey[remote_key])
+    if not sent:
+        return __not_sent()
     return __valid_response({'result': 'key sent'})
 
 
@@ -404,17 +418,21 @@ STANDBY_RECHECK_SEC = (3.0, 10.0)
 BOX_STATE_LOG_SEC = 5.0
 
 
-def __fresh_box(terminal_id: str, timeout: float):
-    """Asks the box for its whole state and waits for it (pyfetchtv replaces the box when it arrives), or None"""
-    old = fetchtv.get_box(terminal_id)
-    old.is_alive()
+def __newest_sequence() -> int:
+    """The sequence number of the newest message published, 0 if there is none"""
+    return max((m.sequence for m in fetchtv.messages), default=0)
+
+
+def __state_arrived(terminal_id: str, after: int, timeout: float) -> bool:
+    """Waits for the box's whole state: a BOX message for it (BOX_FOUND, which pyfetchtv publishes once it has
+    taken the state in, updating the same box) newer than sequence `after`. False if none comes in time."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        box = fetchtv.get_box(terminal_id)
-        if box is not None and box is not old:
-            return box
+        if any(m.sequence > after and m.group == MessageType.BOX and m.terminal_id == terminal_id
+               for m in fetchtv.messages):
+            return True
         time.sleep(0.1)
-    return None
+    return False
 
 
 def power_state(box) -> str:
@@ -481,16 +499,20 @@ def set_standby():
     standby = request.args.get('standby', default='')
     if not terminal_id or standby not in ('true', 'false'):
         return __error_response('terminal_id and standby (true or false) are mandatory parameters', 400)
-    if not fetchtv.get_box(terminal_id):
+    box = fetchtv.get_box(terminal_id)
+    if not box:
         return __error_response(NO_SUCH_BOX, 422)
     want = standby == 'true'
-    box = __fresh_box(terminal_id, STANDBY_ANSWER_SEC)
-    if box is None:
+    after = __newest_sequence()
+    if not box.is_alive():
+        return __not_sent()
+    if not __state_arrived(terminal_id, after, STANDBY_ANSWER_SEC):
         return __error_response('The box did not say whether it is in standby. Try again.', 504)
     logger.info('%s asked; the box says %s', 'Standby' if want else 'Wake', power_state(box))
     if bool(box.is_in_standby) == want:
         return __valid_response({'result': 'unchanged', 'standby': want})
-    box.send_key(RemoteKey.Power)
+    if not box.send_key(RemoteKey.Power):
+        return __not_sent()
     __ask_state_later(terminal_id)
     return __valid_response({'result': 'key sent', 'standby': want})
 
@@ -519,7 +541,8 @@ def change_channel():
     box = fetchtv.get_box(terminal_id)
     if not box:
         return __error_response(NO_SUCH_BOX, 422)
-    box.play_channel(channel_id)
+    if not box.play_channel(channel_id):
+        return __not_sent()
     return __valid_response({'result': 'channel changed'})
 
 
@@ -532,7 +555,8 @@ def cancel_recording():
     box = fetchtv.get_box(terminal_id)
     if not box:
         return __error_response(NO_SUCH_BOX, 422)
-    box.cancel_recording(program_id)
+    if not box.cancel_recording(program_id):
+        return __not_sent()
     return __valid_response({'result': 'recording cancelled'})
 
 
@@ -546,7 +570,8 @@ def cancel_series():
     box = fetchtv.get_box(terminal_id)
     if not box:
         return __error_response(NO_SUCH_BOX, 422)
-    box.cancel_series(program_id, series_link)
+    if not box.cancel_series(program_id, series_link):
+        return __not_sent()
     return __valid_response({'result': 'series cancelled'})
 
 
@@ -566,12 +591,13 @@ def record_series():
     channel_id = __channel_for(box, epg_channel_id)
     if channel_id is None:
         return __error_response('Unable to determine channel for epg_channel_id: ' + epg_channel_id, 422)
-    box.record_series(
-        RecordSeriesParameters(
-            series_link=series_link,
-            channel_id=channel_id,
-            epg_program_id=epg_program_id,
-            program_id=program_id))
+    if not box.record_series(
+            RecordSeriesParameters(
+                series_link=series_link,
+                channel_id=channel_id,
+                epg_program_id=epg_program_id,
+                program_id=program_id)):
+        return __not_sent()
     return __valid_response({'result': 'series linked'})
 
 
@@ -588,10 +614,11 @@ def record_program():
     channel_id = __channel_for(box, epg_channel_id)
     if channel_id is None:
         return __error_response('Unable to determine channel for epg_channel_id: ' + epg_channel_id, 422)
-    box.record_program(RecordProgramParameters(
-        channel_id=channel_id,
-        program_id=program_id,
-        epg_program_id=epg_program_id))
+    if not box.record_program(RecordProgramParameters(
+            channel_id=channel_id,
+            program_id=program_id,
+            epg_program_id=epg_program_id)):
+        return __not_sent()
     return __valid_response({'result': 'program recording'})
 
 
@@ -606,7 +633,8 @@ def delete_recording():
         return __error_response(NO_SUCH_BOX, 422)
     if not recording_id.isdigit():
         return __error_response('recording_id must be a number', 400)
-    box.delete_recordings([int(recording_id)])
+    if not box.delete_recordings([int(recording_id)]):
+        return __not_sent()
     return __valid_response({'result': 'recording deleted'})
 
 
@@ -629,7 +657,8 @@ def delete_recordings():
     if not box:
         return __error_response(NO_SUCH_BOX, 422)
     recording_ids = list(dict.fromkeys(int(part) for part in ids))
-    box.delete_recordings(recording_ids)
+    if not box.delete_recordings(recording_ids):
+        return __not_sent()
     return __valid_response({'result': 'recordings deleted', 'count': len(recording_ids)})
 
 

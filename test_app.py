@@ -59,6 +59,12 @@ def box_json():
     }
 
 
+def published(sequence: int, message: SubscriberMessage) -> SubscriberMessage:
+    """A message as pyfetchtv keeps it once published, with its sequence number"""
+    message.sequence = sequence
+    return message
+
+
 def program_row(program_id="p1", title="News", start=1000, end=2000):
     return [program_id, title, start, end, 1, "PG", "", 0, "News", "SL", "Ep", "1", "2", "SID", "EP1"]
 
@@ -68,7 +74,7 @@ class AppTestCase(unittest.TestCase):
 
     def setUp(self):
         self.http = app.app.test_client()
-        self.client = Mock(is_connected=True, login_error=None)
+        self.client = Mock(is_connected=True, login_error=None, messages=[])
         self.handler = MagicMock(fetchtv=self.client)
         self.box = FetchTvBox(self.handler, box_json())
         self.client.get_boxes.return_value = {TID: self.box}
@@ -228,17 +234,21 @@ class ReadEndpointTests(AppTestCase):
     def test_dvb_channels(self):
         self.assertEqual(self.get("/dvb_channels").json["10"]["name"], "ABC")
 
-    def test_messages_since_a_time(self):
+    def test_messages_after_a_sequence(self):
         self.client.messages = [
-            SubscriberMessage(10, {}, MessageType.BOX, MessageTypeIn.BOX_FOUND, TID),
-            SubscriberMessage(20, {"a": 1}, MessageType.STATE, MessageTypeIn.PLAYING, TID)]
-        self.assertEqual(len(self.get("/messages").json), 2)
-        result = self.get("/messages", time="10").json
-        self.assertEqual([m["time"] for m in result], [20])
+            published(1, SubscriberMessage(10, {}, MessageType.BOX, MessageTypeIn.BOX_FOUND, TID)),
+            published(2, SubscriberMessage(10, {"a": 1}, MessageType.STATE, MessageTypeIn.PLAYING, TID)),
+            published(3, SubscriberMessage(10, {"a": 2}, MessageType.STATE, MessageTypeIn.PAUSED, TID))]
+        self.assertEqual([m["sequence"] for m in self.get("/messages").json], [1, 2, 3])
+        result = self.get("/messages", after="1").json
+        self.assertEqual([m["sequence"] for m in result], [2, 3], "messages in the same second are all there")
         self.assertEqual(result[0]["command"], "PLAYING")
+        self.assertEqual(self.get("/messages", after="3").json, [])
+        restarted = self.get("/messages", after="500").json
+        self.assertEqual([m["sequence"] for m in restarted], [1, 2, 3], "numbering began again: all are sent")
 
-    def test_messages_rejects_a_bad_time(self):
-        response = self.get("/messages", time="abc")
+    def test_messages_rejects_a_bad_sequence(self):
+        response = self.get("/messages", after="abc")
         self.assertEqual(response.status_code, 400)
 
     def test_recordings_skip_empty_items(self):
@@ -393,6 +403,31 @@ class ActionEndpointTests(AppTestCase):
                               headers={"Sec-Fetch-Site": "cross-site"})
         self.assertEqual(cross.status_code, 403)
 
+    def test_nothing_sent_while_reconnecting_is_a_503(self):
+        """pyfetchtv returns False when its connection to Fetch is down, and does not send the message later"""
+        self.client.get_program.return_value = Program(program_row("p9"), {})
+        cases = {
+            "/send_remote_key": ({"terminal_id": TID, "remote_key": "Stop"}, "send_remote_key"),
+            "/send_remote_key?record": ({"terminal_id": TID, "remote_key": "Record"}, "record_program"),
+            "/change_channel": ({"terminal_id": TID, "channel_id": "10"}, "play_channel"),
+            "/cancel_recording": ({"terminal_id": TID, "program_id": "p1"}, "cancel_recording"),
+            "/cancel_series": ({"terminal_id": TID, "series_link": "S1"}, "cancel_series"),
+            "/record_series": ({"program_id": "p1", "epg_program_id": "EP1", "epg_channel_id": "500",
+                                "series_link": "SL"}, "record_series"),
+            "/record_program": ({"program_id": "p1", "epg_program_id": "EP1", "epg_channel_id": "500"},
+                                "record_program"),
+            "/delete_recording": ({"terminal_id": TID, "recording_id": "1"}, "send_delete_recordings"),
+            "/delete_recordings": ({"terminal_id": TID, "recording_ids": "1,2"}, "send_delete_recordings"),
+        }
+        for path, (params, sender) in cases.items():
+            with self.subTest(path=path):
+                getattr(self.handler, sender).return_value = False
+                response = self.get(path.split("?")[0], **params)
+                getattr(self.handler, sender).return_value = True
+                self.assertEqual(response.status_code, 503)
+                self.assertEqual(response.json, {"error": app.NOT_SENT})
+                getattr(self.handler, sender).assert_called()
+
 
 class StandbyTests(AppTestCase):
     """The power key toggles, so the box is asked for its state first and the key pressed only when needed"""
@@ -402,11 +437,17 @@ class StandbyTests(AppTestCase):
         self.enterContext(patch.object(app, "STANDBY_ANSWER_SEC", 0.5))
         self.enterContext(patch.object(app, "STANDBY_RECHECK_SEC", ()))  # no timers outliving a test
         self.standby = False
+        self.client.messages = [published(1, SubscriberMessage(0, {}, MessageType.BOX, MessageTypeIn.BOX_FOUND, TID))]
+        self.handler.send_is_alive.side_effect = self.answer
 
-        def answer(_terminal_id):  # the box's I_AM_ALIVE: pyfetchtv makes a new box from it
-            self.box = FetchTvBox(self.handler, {**box_json(), "standby": self.standby})
-
-        self.handler.send_is_alive.side_effect = answer
+    def answer(self, terminal_id):
+        """The box's I_AM_ALIVE, handled as pyfetchtv does: the same box takes the state in, and the changes and
+        then BOX_FOUND are published with the next sequence numbers"""
+        message = {"sender": terminal_id,
+                   "message": {"type": "I_AM_ALIVE", "data": {**box_json(), "standby": self.standby}}}
+        for event in self.box.process_message_events(message):
+            self.client.messages.append(published(self.client.messages[-1].sequence + 1, event))
+        return True
 
     def test_the_box_is_put_in_standby_and_asked_again_later(self):
         app.STANDBY_RECHECK_SEC = (0.01,)
@@ -430,11 +471,46 @@ class StandbyTests(AppTestCase):
         self.assertEqual(self.get("/set_standby", terminal_id=TID, standby="false").json["result"], "key sent")
         self.handler.send_remote_key.assert_called_once_with(TID, RemoteKey.Power)
 
+    def test_the_same_box_is_used_once_its_new_state_arrives(self):
+        box = self.box
+        self.standby = True
+        self.assertEqual(self.get("/set_standby", terminal_id=TID, standby="false").json["result"], "key sent")
+        self.assertIs(self.box, box, "pyfetchtv updates the box in place")
+        self.assertTrue(box.is_in_standby)
+
     def test_no_answer_from_the_box_presses_nothing(self):
         self.handler.send_is_alive.side_effect = None
+        self.handler.send_is_alive.return_value = True
         response = self.get("/set_standby", terminal_id=TID, standby="true")
         self.assertEqual(response.status_code, 504)
         self.handler.send_remote_key.assert_not_called()
+
+    def test_only_a_newer_box_message_for_this_box_is_an_answer(self):
+        other = "200|11:22:33:44:55:66"
+
+        def other_answers(_terminal_id):  # another box's state and other news, but nothing from this box
+            self.client.messages.append(published(2, SubscriberMessage(0, {}, MessageType.BOX,
+                                                                       MessageTypeIn.BOX_FOUND, other)))
+            self.client.messages.append(published(3, SubscriberMessage(0, {}, MessageType.STATE,
+                                                                       MessageTypeIn.PLAYING, TID)))
+            return True
+
+        self.handler.send_is_alive.side_effect = other_answers
+        self.assertEqual(self.get("/set_standby", terminal_id=TID, standby="true").status_code, 504)
+        self.handler.send_remote_key.assert_not_called()
+
+    def test_nothing_sent_while_reconnecting_is_a_503(self):
+        self.handler.send_is_alive.side_effect = None
+        self.handler.send_is_alive.return_value = False
+        response = self.get("/set_standby", terminal_id=TID, standby="true")
+        self.assertEqual((response.status_code, response.json), (503, {"error": app.NOT_SENT}))
+        self.handler.send_remote_key.assert_not_called()
+
+    def test_a_power_key_not_sent_is_a_503(self):
+        self.handler.send_remote_key.return_value = False
+        response = self.get("/set_standby", terminal_id=TID, standby="true")
+        self.assertEqual(response.status_code, 503)
+        self.handler.send_remote_key.assert_called_once_with(TID, RemoteKey.Power)
 
     def test_bad_requests(self):
         self.assertEqual(self.get("/set_standby", terminal_id=TID, standby="maybe").status_code, 400)

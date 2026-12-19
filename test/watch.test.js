@@ -245,18 +245,18 @@ test('live: closing the player on the last wait does not play', async () => {
 
 // ---- the box is full, and clean-up ----
 
-const failureMessage = (over = {}) => ({ time: 200, command: 'RECORD_PROGRAM_FAILURE', terminal_id: 't1', ...over });
+const failureMessage = (over = {}) => ({ sequence: 200, command: 'RECORD_PROGRAM_FAILURE', terminal_id: 't1', ...over });
 
 test('live: a failure reported by the box is shown at once', async () => {
     let messageCalls = 0;
     const calls = stubFetch((path) => {
-        if (path === 'messages') return ++messageCalls === 1 ? [{ time: 100, command: 'PONG', terminal_id: 't1' }] : [failureMessage()];
+        if (path === 'messages') return ++messageCalls === 1 ? [{ sequence: 100, command: 'PONG', terminal_id: 't1' }] : [failureMessage()];
         return path === 'send_remote_key' ? {} : [];
     });
     assert.equal(await watch.watchLive(box(), dependencies(calls)), false);
     assert.match(state.player.error, /could not start a recording/);
     assert.equal(calls.filter((c) => c.path === 'active_recordings').length, 2, 'it did not keep waiting');
-    assert.equal(calls.find((c) => c.path === 'messages' && c.params.time === '100') !== undefined, true,
+    assert.equal(calls.find((c) => c.path === 'messages' && c.params.after === '100') !== undefined, true,
         'only messages after the ones that already existed are considered');
 });
 
@@ -264,8 +264,8 @@ test('live: failures that are old, or from another box, are not mine', async () 
     let messageCalls = 0;
     const calls = stubFetch((path) => {
         if (path === 'messages') {
-            return ++messageCalls === 1 ? [{ time: 100, command: 'PONG', terminal_id: 't1' }]
-                : [failureMessage({ time: 50 }), failureMessage({ terminal_id: 'other', time: 300 })];
+            return ++messageCalls === 1 ? [{ sequence: 100, command: 'PONG', terminal_id: 't1' }]
+                : [failureMessage({ sequence: 50 }), failureMessage({ terminal_id: 'other', sequence: 300 })];
         }
         return path === 'send_remote_key' ? {} : [];
     });
@@ -275,10 +275,10 @@ test('live: failures that are old, or from another box, are not mine', async () 
 
 test('messages that cannot be read count as no failure', async () => {
     const request = async () => { throw new Error('offline'); };
-    assert.equal(await watch.latestMessageTime(request), 0);
+    assert.equal(await watch.latestMessageSequence(request), 0);
     assert.equal(await watch.recordingFailed(request, 't1', 0), false);
     const notList = async () => ({ ok: true, json: async () => ({}) });
-    assert.equal(await watch.latestMessageTime(notList), 0);
+    assert.equal(await watch.latestMessageSequence(notList), 0);
     const bad = async () => ({ ok: false, status: 500, json: async () => [] });
     assert.equal(await watch.recordingFailed(bad, 't1', 0), false);
 });

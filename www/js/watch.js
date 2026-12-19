@@ -16,7 +16,7 @@ export default ()=>({
     watchProgram,
     findProgramRecording,
     idle,
-    latestMessageTime,
+    latestMessageSequence,
     recordingFailed,
     LIVE_POLL_COUNT,
     LIVE_POLL_MSEC,
@@ -248,9 +248,9 @@ async function cancelLaterNow(request, terminalId, find, deps) {
     }
 }
 
-async function fetchMessages(request, since) {
+async function fetchMessages(request, after) {
     try {
-        const response = await request('messages', {time: since});
+        const response = await request('messages', after ? {after} : {});
         const list = response.ok ? await response.json() : [];
         return Array.isArray(list) ? list : [];
     } catch (err) {
@@ -258,17 +258,17 @@ async function fetchMessages(request, since) {
     }
 }
 
-/** The time of the newest message the server has, so later messages can be told apart */
-async function latestMessageTime(request) {
-    const times = (await fetchMessages(request, 0)).map(function (msg) { return Number(msg.time) || 0 });
-    return Math.max(0, ...times);
+/** The sequence number of the newest message the server has, so later messages can be told apart */
+async function latestMessageSequence(request) {
+    const sequences = (await fetchMessages(request, 0)).map(function (msg) { return Number(msg.sequence) || 0 });
+    return Math.max(0, ...sequences);
 }
 
-/** True if the box reported, after `since`, that it could not start a recording */
-async function recordingFailed(request, terminalId, since) {
-    const messages = await fetchMessages(request, since);
+/** True if the box reported, after message `after`, that it could not start a recording */
+async function recordingFailed(request, terminalId, after) {
+    const messages = await fetchMessages(request, after);
     return messages.some(function (msg) {
-        return msg.command === 'RECORD_PROGRAM_FAILURE' && msg.terminal_id === terminalId && Number(msg.time) > since
+        return msg.command === 'RECORD_PROGRAM_FAILURE' && msg.terminal_id === terminalId && Number(msg.sequence) > after
     });
 }
 
@@ -379,7 +379,7 @@ function showError(message) {
 /** Asks the box to record and waits for the recording. Null if it did not start, or the player was closed. */
 async function startRecording(job) {
     state.player.status = 'Starting a recording of this program...';
-    const since = await latestMessageTime(job.request);
+    const after = await latestMessageSequence(job.request);
     if (!stillOpen(job)) {
         return null;
     }
@@ -394,11 +394,11 @@ async function startRecording(job) {
         showError(await errorOf(response));
         return null;
     }
-    return waitForRecording(job, since);
+    return waitForRecording(job, after);
 }
 
 /** Looks for the recording the box was asked for, until it appears, the box says it failed, or time runs out */
-async function waitForRecording(job, since) {
+async function waitForRecording(job, after) {
     for (let i = 0; i < LIVE_POLL_COUNT; i++) {
         await job.sleep(LIVE_POLL_MSEC);
         if (!stillOpen(job)) {
@@ -413,7 +413,7 @@ async function waitForRecording(job, since) {
             }
             return recording;
         }
-        if (await recordingFailed(job.request, job.terminalId, since)) {
+        if (await recordingFailed(job.request, job.terminalId, after)) {
             if (stillOpen(job)) {
                 showError('The box could not start a recording. It may already be recording as many programs as it can.');
             }
