@@ -128,9 +128,18 @@ test('the channel logo sits right of the poster, below the title and details', (
         assert.ok(logo.compareDocumentPosition(column.querySelector(title)) & Node.DOCUMENT_POSITION_PRECEDING);
         assert.ok(logo.compareDocumentPosition(column.querySelector('.text-body-secondary')) & Node.DOCUMENT_POSITION_PRECEDING);
     };
-    view = mount(recordingElement, { recording: recording(), type: 'stored' });
-    check(view.root, '.fw-semibold');
-    view.unmount();
     view = mount(seriesElement, { series: [{ id: 'SL1', name: 'Bluey', terminal_id: TID, channel_id: '10' }] });
     check(view.root, '.fw-semibold');
+});
+
+test('a recording\'s channel logo sits left of its text, after the poster when there is one', () => {
+    store.setBox(TID, { terminal_id: TID });
+    state.boxes[TID].channels = { 10: { id: '10', image_url: 'abc.png', description: 'ABC' } };
+    view = mount(recordingElement, { recording: recording(), type: 'stored' });
+    const logo = poster(view.root).nextElementSibling;
+    assert.ok(logo.matches('img.channel-logo'));
+    assert.ok(logo.nextElementSibling.querySelector('.fw-semibold'), 'the text follows it');
+    view.unmount();
+    view = mount(recordingElement, { recording: recording(), type: 'stored', grouped: true });
+    assert.ok(view.root.querySelector('.item-row').firstElementChild.matches('img.channel-logo'), 'first in an episode under its show');
 });
