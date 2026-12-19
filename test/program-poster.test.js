@@ -8,6 +8,8 @@ const posterElement = (await import('../www/js/components/program-poster.js')).d
 const programElement = (await import('../www/js/components/program-card.js')).default().programElement;
 const recordingElement = (await import('../www/js/components/recording-card.js')).default().recordingElement;
 const recordingsElement = (await import('../www/js/components/recordings-card.js')).default().recordingsElement;
+const programRecordElement = (await import('../www/js/components/program-record-card.js')).default().programRecordElement;
+const seriesElement = (await import('../www/js/components/series-recordings-card.js')).default().seriesElement;
 
 const TID = '100|AA:BB';
 const HOUR = 60 * 60 * 1000;
@@ -26,6 +28,7 @@ beforeEach(() => {
     state.boxes = {};
     state.recordings = [];
     state.recordingsLoaded = true;
+    state.selectedProgram = null;
 });
 afterEach(() => { view?.unmount(); view = null; });
 
@@ -83,4 +86,31 @@ test('a recording shows its poster, except in a list grouped by show, where the 
     view = mount(recordingsElement);
     await tick();
     assert.deepEqual([...view.root.querySelectorAll('.show-header img.program-poster')].map(titleOf), ['Bluey']);
+});
+
+test('a programme\'s own view shows its poster at twice the size', async () => {
+    view = mount(programRecordElement);
+    const start = Date.now() + HOUR;
+    state.selectedProgram = { program: { program_id: 7, epg_channel_id: '42', title: 'Casablanca', genre: 'Drama',
+        start, end: start + 2 * HOUR }, program_ids: [7], epg_channels: ['42'] };
+    await tick();
+    assert.equal(posterTitle(view.root), 'Casablanca');
+    assert.ok(poster(view.root).classList.contains('program-poster-lg'));
+});
+
+test('a programme\'s own view has no poster for the news', async () => {
+    view = mount(programRecordElement);
+    state.selectedProgram = { program: { program_id: 8, epg_channel_id: '42', title: 'ABC News', genre: 'News',
+        start: Date.now(), end: Date.now() + HOUR }, program_ids: [8], epg_channels: ['42'] };
+    await tick();
+    assert.ok(view.root.querySelector('.modal-title'));
+    assert.equal(poster(view.root), null);
+});
+
+test('each series recording shows its show\'s poster, at the list size', () => {
+    view = mount(seriesElement, { series: [{ id: 'SL1', name: 'Bluey', terminal_id: TID, channel_id: '10' },
+        { id: 'SL2', name: 'Vera', terminal_id: TID, channel_id: '10' }] });
+    const posters = [...view.root.querySelectorAll('img.program-poster')];
+    assert.deepEqual(posters.map(titleOf), ['Bluey', 'Vera']);
+    assert.ok(posters.every((img) => !img.classList.contains('program-poster-lg')));
 });

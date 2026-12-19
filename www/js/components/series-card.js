@@ -3,6 +3,7 @@ import myStore from "../store.js";
 import myModalPrompt from "./modal-prompt.js";
 import myBooking from "../booking.js";
 import myActions from "../actions.js";
+import myProgramPoster from "./program-poster.js";
 
 const { defineComponent } = Vue;
 const prompt = myModalPrompt();
@@ -17,6 +18,7 @@ export default function seriesCard() {
 
 /** A series the box records, with a button to stop recording it */
 const seriesItemElement = defineComponent({
+    components: {'program-poster': myProgramPoster().posterElement},
     props: {
         series: Object
     },
@@ -61,6 +63,7 @@ const seriesItemElement = defineComponent({
     <div :class="['list-group-item', 'item-row', 'align-items-center', 'py-2', {'is-pending': pending}]">
       <img v-if="channel" class="channel-logo channel-logo-md" :src="channel.image_url" :alt="channel.description || ''"
            :title="channel.description || ''">
+      <program-poster :title="series.name"/>
       <div class="flex-grow-1 min-w-0">
         <div class="fw-semibold text-truncate">{{ series.name }}</div>
         <div class="small text-body-secondary">{{ lastRecorded }}</div>
