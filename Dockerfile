@@ -15,6 +15,12 @@ COPY www/ ./www/
 RUN mkdir /data && chown 1000:1000 /data
 ENV DATA_DIR=/data
 VOLUME /data
+# A locally built pyfetchtv wheel takes precedence, including fixes with the same version.
+RUN --mount=type=bind,source=local-wheels,target=/local-wheels \
+    set -- /local-wheels/pyfetchtv-*.whl; \
+    if [ -f "$1" ]; then \
+        test "$#" -eq 1 && python -m pip install --no-index --no-deps --force-reinstall "$1" && python -m pip check; \
+    fi
 USER 1000:1000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5001/health', timeout=3).close()"]
 ARG FETCHTVWEB_VERSION

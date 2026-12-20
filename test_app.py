@@ -89,6 +89,40 @@ class AppTestCase(unittest.TestCase):
         return self.http.get(path, query_string=params)
 
 
+class DeviceIdTests(unittest.TestCase):
+    def setUp(self):
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        self.data = Path(folder) / "data"
+        self.enterContext(patch.object(app, "DATA_DIR", self.data))
+
+    def test_restart_reuses_the_same_id_at_login(self):
+        with app.create_client() as first:
+            saved = (self.data / "device-id").read_text().strip()
+            self.assertRegex(saved, r"^[0-9a-f]{16}$")
+            self.assertEqual(first.device_id, saved)
+        with patch.object(app, "new_device_id") as generate, app.create_client() as second:
+            generate.assert_not_called()
+            with patch("requests.Session.request") as request:
+                request.return_value.status_code = 200
+                request.return_value.json.return_value = {"__meta__": {"error": "ERR_SUSPENDED"}}
+                self.assertFalse(second.login("example", "test"))
+                self.assertEqual(request.call_args.kwargs["headers"]["X-FTV-DeviceID"], saved)
+
+    def test_empty_file_is_replaced(self):
+        self.data.mkdir()
+        path = self.data / "device-id"
+        path.write_text("  \n")
+        with patch.object(app, "new_device_id", return_value="0123456789abcdef"), patch.object(app, "FetchTV") as client:
+            app.create_client()
+            client.assert_called_once_with(ping_sec=30, device_id="0123456789abcdef")
+            self.assertEqual(path.read_text().strip(), "0123456789abcdef")
+
+    def test_separate_installations_have_distinct_ids(self):
+        with app.create_client() as first, patch.object(app, "DATA_DIR", self.data.parent / "other"):
+            with app.create_client() as second:
+                self.assertNotEqual(first.device_id, second.device_id)
+
+
 class StartupTests(unittest.TestCase):
     def setUp(self):
         self.http = app.app.test_client()

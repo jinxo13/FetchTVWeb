@@ -23,7 +23,7 @@ from dotenv import load_dotenv
 from flask import Flask, request, Response, session, stream_with_context
 from pyfetchtv.api.const.message_types import MessageType
 from pyfetchtv.api.const.remote_keys import RemoteKey
-from pyfetchtv.api.fetchtv import FetchTV
+from pyfetchtv.api.fetchtv import FetchTV, new_device_id
 from pyfetchtv.api.fetchtv_box_interface import RecordProgramParameters, RecordSeriesParameters
 
 import box_reader
@@ -78,7 +78,8 @@ ACTION_ENDPOINTS = frozenset({
     'record_program', 'delete_recording', 'delete_recordings', 'download',
     'start_channel_scan', 'stop_channel_scan', 'set_channel_region', 'forget_channel_scan',
 })
-# The chosen region and the channel scan's results (DATA_DIR is /data in Docker)
+
+# Persistent Fetch identity and channel settings (DATA_DIR is /data in Docker)
 DATA_DIR = Path(os.getenv('DATA_DIR', 'data'))
 channel_settings: channels.ChannelSettings | None = None
 scanner: channel_scan.ChannelScan | None = None
@@ -1161,6 +1162,21 @@ def check_web_password():
         logger.warning('WEB_PASSWORD is short: use at least %d characters', WEB_PASSWORD_MIN)
 
 
+def create_client():
+    """Keep one Fetch device ID per Web installation across logins and rebuilds."""
+    path = DATA_DIR / 'device-id'
+    try:
+        device_id = path.read_text(encoding='utf-8').strip()
+    except FileNotFoundError:
+        device_id = ''
+    if not device_id:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        device_id = new_device_id()
+        path.write_text(device_id + '\n', encoding='utf-8')
+        logger.info('Created FetchTVWeb device ID in %s', path)
+    return FetchTV(ping_sec=30, device_id=device_id)
+
+
 def start_client(client):
     global fetchtv, startup_error
     fetchtv = client
@@ -1223,12 +1239,13 @@ def shutdown(signum, frame):
 
 if __name__ == "__main__":
     load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
+    DATA_DIR = Path(os.getenv('DATA_DIR', DATA_DIR))
     signal.signal(signal.SIGTERM, shutdown)
     check_web_password()
     logger.info('FetchTV Web %s starting', VERSION)
     pictures = pvr_artwork.PvrArtwork.from_setting(os.getenv('FETCHTV_PVR_URL'))
     app.wsgi_app = ForwardedFor(app.wsgi_app, trusted_networks(os.getenv('TRUSTED_PROXIES', '')))
-    with FetchTV(ping_sec=30) as client:
+    with create_client() as client:
         start_client(client)
         BoxStateLog().watch(client.get_boxes)
         # Waitress would drop X-Forwarded-For before the app sees it; ForwardedFor decides whom to believe

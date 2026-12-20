@@ -52,7 +52,7 @@ forward the port to the internet.
 - After editing `.env`, run `docker compose up -d --force-recreate fetchtvweb`.
 - After updating the code, run [`./restart.sh`](restart.sh) to rebuild the image, take the Compose project down and start it again.
 - Stop and remove the container with `docker compose down`.
-- The channel choice and scan results are kept in the `fetchtvweb-data` volume (mounted at `/data`), so they survive
+- The Fetch client ID, channel choice and scan results are kept in the `fetchtvweb-data` volume (mounted at `/data`), so they survive
   rebuilds. `docker compose down -v` removes it too.
 
 ### Standalone Docker
@@ -67,7 +67,7 @@ Open http://localhost:5002/index.html.
 ### Python virtual environment
 
 In an activated Python 3.15 virtual environment, run `python -m pip install -r requirements.txt`
-and then `python app.py`. Waitress listens on all interfaces on port 5001. The channel choice is kept in `data/`
+and then `python app.py`. Waitress listens on all interfaces on port 5001. The Fetch client ID and channel choice are kept in `data/`
 (set `DATA_DIR` to put it elsewhere).
 Restrict network access to trusted users and open http://127.0.0.1:5001/index.html locally.
 Run `python -m unittest` for the offline tests (about 150, no box or account needed: `box_fakes.py`
@@ -304,6 +304,11 @@ cookie to HTTPS. Then run `docker compose up -d`.
 
 ## Authentication and health
 
+FetchTVWeb generates its own client ID on first startup and reuses it for every Fetch login.
+It stores the ID in `DATA_DIR/device-id` (`/data/device-id` in Docker). Keep the data volume across
+rebuilds. Give each Web installation its own data directory, separate from FetchTV-PVR, so that
+Fetch can distinguish the clients and one login does not disconnect another.
+
 The server makes one login attempt at startup. On failure the UI shows an
 error code and the API returns HTTP 503. Resolve the cause before restarting.
 Recreate the container if the environment file changed. Do not configure an
@@ -317,6 +322,12 @@ pyfetchtv comes from [PyPI](https://pypi.org/project/pyfetchtv/): the first line
 install while `requirements.txt` is unchanged, so to take a newer pyfetchtv
 release, rebuild without the cache (`docker compose build --no-cache`), then run
 the tests. Review the other pins when you rebuild.
+
+To test a local pyfetchtv build, put one `pyfetchtv-*.whl` in `local-wheels/` and rebuild.
+Docker installs that wheel over the PyPI version, even when their version numbers match.
+The wheel is ignored by Git and stays in effect on subsequent local builds, including
+`--no-cache` builds. Move it out of the directory and rebuild to return to PyPI.
+
 The web client serves Bootstrap 5.3.9, Bootstrap Icons 1.13.2 and Vue 3.5.47
 from `www/js/ext/`.
 
