@@ -9,3 +9,5 @@
 !stream_check.py
 !www/
 **/.env*
+
+!local-wheels/
