@@ -16,6 +16,7 @@ from unittest.mock import MagicMock, Mock, patch
 import requests
 
 import app
+import release_version
 import box_reader
 import channel_scan
 import channels
@@ -225,7 +226,7 @@ class CrossSiteTests(AppTestCase):
 class ReadEndpointTests(AppTestCase):
     def test_health(self):
         self.assertEqual(self.get("/health").json, {"status": "authenticated", "version": app.VERSION})
-        self.assertRegex(app.VERSION, r"^\d+\.\d+\.\d+$")
+        self.assertTrue(app.VERSION)
 
     def test_boxes(self):
         result = self.get("/boxes").json
@@ -1430,6 +1431,24 @@ class ChannelEndpointTests(AppTestCase):
         with patch.object(app, "__first_box", return_value=None):
             self.assertEqual(self.get("/channels").status_code, 422)
             self.assertEqual(self.get("/start_channel_scan").status_code, 422)
+
+
+class ReleaseVersionTests(unittest.TestCase):
+    def test_build_version(self):
+        for tag, expected in [('v1.2.0', '1.2.0'), ('1.3.0', '1.3.0'),
+                              ('v1.2.0-2-gabc1234', '1.2.0-2-gabc1234'), ('invalid', 'unknown')]:
+            with patch.dict(os.environ, FETCHTVWEB_VERSION=tag):
+                self.assertEqual(release_version.release_version(), expected)
+
+
+    @patch.dict(os.environ, FETCHTVWEB_VERSION='')
+    @patch.object(Path, 'exists', return_value=True)
+    @patch.object(subprocess, 'check_output')
+    def test_checkout_version(self, describe, exists):
+        describe.return_value = 'v2.3.4\n'
+        self.assertEqual(release_version.release_version(), '2.3.4')
+        describe.side_effect = FileNotFoundError
+        self.assertEqual(release_version.release_version(), 'unknown')
 
 
 if __name__ == "__main__":

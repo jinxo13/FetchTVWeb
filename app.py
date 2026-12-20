@@ -30,6 +30,7 @@ import box_reader
 import channel_scan
 import channels
 import pvr_artwork
+from release_version import VERSION
 from box_reader import BoxReadError
 
 MAX_FILENAME = 255
@@ -38,7 +39,6 @@ NO_BOX = 'No Box is available'
 NOT_SENT = 'Not sent: reconnecting to Fetch, try again in a moment'
 COULD_NOT_READ = 'Could not read %s: %s'
 CANNOT_READ_BOX = 'The recording cannot be read from the box'
-VERSION = '1.1.0'  # raise it with each release
 BASE_DIR = 'www'
 LOGIN_PAGE = 'login.html'
 # Logging in: WEB_PASSWORD from .env (not the Fetch PIN). Wrong passwords from one address, or from

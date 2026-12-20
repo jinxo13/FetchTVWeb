@@ -1,6 +1,7 @@
 *
 !requirements.txt
 !app.py
+!release_version.py
 !box_reader.py
 !channels.py
 !channel_scan.py

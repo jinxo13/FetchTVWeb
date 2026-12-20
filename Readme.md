@@ -24,12 +24,19 @@ PIN=your_pin
 WEB_PASSWORD=a long passphrase of your own
 ```
 
+The startup log and `/health` show the checked-out release (for example,
+`v1.2.0` becomes `1.2.0`). Between releases Git adds the commit count and
+short hash. The Docker commands below pass this information into the image.
+For source copies without Git metadata, supply `--build-arg FETCHTVWEB_VERSION=1.2.0`
+using the actual release number. If no version is available the app shows `unknown`.
+
 ### Docker Compose
 
 With Docker and Compose installed, build the image and start the service.
 
 ```sh
-docker compose up -d --build
+docker compose build --build-arg FETCHTVWEB_VERSION="$(git describe --tags --match 'v[0-9]*' 2>/dev/null || true)"
+docker compose up -d
 docker compose ps
 ```
 
@@ -51,7 +58,7 @@ forward the port to the internet.
 ### Standalone Docker
 
 ```sh
-docker build -t fetchtvweb .
+docker build --build-arg FETCHTVWEB_VERSION="$(git describe --tags --match 'v[0-9]*' 2>/dev/null || true)" -t fetchtvweb .
 docker run --rm --env-file .env -p 5002:5001 -v fetchtvweb-data:/data fetchtvweb
 ```
 
