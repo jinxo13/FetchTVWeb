@@ -60,6 +60,18 @@ afterEach(() => { view?.unmount(); view = null; });
 const channelLabel = (item) => item.querySelector('span').textContent.trim() + ' ' + item.querySelector('img').getAttribute('title');
 const buttons = (label) => view.root.querySelector(`button[aria-label="${label}"]`);
 
+test('box versions are distinct from the account release', () => {
+    view = mount(boxElement, { box: addBox({ sui_version: '4.8', api_version: 2,
+        account_release: { software_version: '4.9 Jervis Bay', firmware_version: '3.7.12261' } }) });
+    assert.match(view.root.textContent, /Box · UI 4.8 · API 2/);
+    assert.match(view.root.textContent, /Account release · 4.9 Jervis Bay · Firmware 3.7.12261/);
+});
+
+test('missing box versions and release information leave no empty labels', () => {
+    view = mount(boxElement, { box: addBox() });
+    assert.doesNotMatch(view.root.textContent, /Box ·|Account release ·/);
+});
+
 test('the record button is red and the other remote buttons are not', async () => {
     stubFetch(() => ({}));
     view = mount(boxElement, { box: addBox() });

@@ -303,8 +303,18 @@ def messages():
 @app.get("/boxes")
 def boxes():
     result = {}
-    for v in fetchtv.get_boxes().values():
-        result[v.terminal_id] = v.to_dict()
+    account = fetchtv.account
+    release = {}
+    if account:
+        release = {key: value for key, value in (
+            ("software_version", account.software_version),
+            ("firmware_version", account.firmware_version),
+        ) if value}
+    for box in fetchtv.get_boxes().values():
+        data = box.to_dict()
+        if release:
+            data["account_release"] = release
+        result[box.terminal_id] = data
     return __valid_response(result)
 
 

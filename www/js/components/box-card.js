@@ -144,6 +144,14 @@ const { defineComponent } = Vue;
             }
             return false;
         },
+        boxVersions() {
+            const {sui_version, api_version} = this.box || {}
+            return [sui_version && 'UI ' + sui_version, api_version != null && 'API ' + api_version].filter(Boolean).join(' · ')
+        },
+        accountRelease() {
+            const {software_version, firmware_version} = this.box?.account_release || {}
+            return [software_version, firmware_version && 'Firmware ' + firmware_version].filter(Boolean).join(' · ')
+        },
         fetchBoxTitle() {
             if (this.box) {
                 return `${this.box.hardware.name} (${this.box.hardware.type}) - ${this.box.ip_address}`
@@ -238,6 +246,11 @@ const { defineComponent } = Vue;
                   :class="['btn', 'btn-sm', 'rounded-pill', 'd-inline-flex', 'align-items-center', 'gap-1', (this.isAlive) ? 'btn-outline-success' : 'btn-outline-danger']">
             <span :class="['rounded-circle', 'd-inline-block', (this.isAlive) ? 'bg-success' : 'bg-danger']" style="width: .5rem; height: .5rem;"></span>
             {{ (this.isAlive) ? 'Online' : 'Not responding' }}</button>
+        </div>
+
+        <div v-if="boxVersions || accountRelease" class="small text-body-secondary">
+          <div v-if="boxVersions">Box · {{ boxVersions }}</div>
+          <div v-if="accountRelease">Account release · {{ accountRelease }}</div>
         </div>
 
         <div class="d-flex justify-content-between small text-body-secondary mt-3 mb-1">

@@ -75,7 +75,7 @@ class AppTestCase(unittest.TestCase):
 
     def setUp(self):
         self.http = app.app.test_client()
-        self.client = Mock(is_connected=True, login_error=None, messages=[])
+        self.client = Mock(is_connected=True, login_error=None, messages=[], account=None)
         self.handler = MagicMock(fetchtv=self.client)
         self.box = FetchTvBox(self.handler, box_json())
         self.client.get_boxes.return_value = {TID: self.box}
@@ -265,6 +265,18 @@ class ReadEndpointTests(AppTestCase):
     def test_boxes(self):
         result = self.get("/boxes").json
         self.assertEqual(result[TID]["label"], "Lounge")
+        self.assertNotIn("account_release", result[TID])
+
+    def test_box_versions_and_account_release(self):
+        self.client.account = Mock(software_version="4.9 Jervis Bay", firmware_version="3.7.12261")
+        data = box_json()
+        data["sysInfo"].update(suiVersion="4.8", apiVersion=2)
+        self.client.get_boxes.return_value = {TID: FetchTvBox(self.handler, data)}
+        box = self.get("/boxes").json[TID]
+        self.assertEqual(box["sui_version"], "4.8")
+        self.assertEqual(box["api_version"], 2)
+        self.assertEqual(box["account_release"], {"software_version": "4.9 Jervis Bay",
+                                                  "firmware_version": "3.7.12261"})
 
     def test_dvb_channels(self):
         self.assertEqual(self.get("/dvb_channels").json["10"]["name"], "ABC")
