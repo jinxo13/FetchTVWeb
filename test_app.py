@@ -278,6 +278,15 @@ class ReadEndpointTests(AppTestCase):
         self.assertEqual(box["account_release"], {"software_version": "4.9 Jervis Bay",
                                                   "firmware_version": "3.7.12261"})
 
+    def test_box_serial_number(self):
+        self.assertEqual(self.get("/boxes").json[TID]["serial_number"], TID.split("|")[0])
+        for terminal_id in ("no-separator", "|AA:BB"):
+            with self.subTest(terminal_id=terminal_id):
+                data = box_json()
+                data["sysInfo"]["terminalId"] = terminal_id
+                self.client.get_boxes.return_value = {terminal_id: FetchTvBox(self.handler, data)}
+                self.assertNotIn("serial_number", self.get("/boxes").json[terminal_id])
+
     def test_dvb_channels(self):
         self.assertEqual(self.get("/dvb_channels").json["10"]["name"], "ABC")
 

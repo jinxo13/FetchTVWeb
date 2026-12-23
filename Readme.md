@@ -11,7 +11,7 @@ Connects to the FetchTV ecosystem allowing:
 - A TV guide that can pick out movies, series, news or sport, or one genre, and watch anything that is on now
 - A password login, separate from the Fetch PIN
 
-The box card shows the UI and API versions reported by each box. The account
+The box card shows each box's serial number and the UI and API versions it reports. The account
 release lists the software and firmware advertised by Fetch at login. The
 firmware running on a particular box may differ.
 

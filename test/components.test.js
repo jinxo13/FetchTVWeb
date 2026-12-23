@@ -67,9 +67,14 @@ test('box versions are distinct from the account release', () => {
     assert.match(view.root.textContent, /Account release · 4.9 Jervis Bay · Firmware 3.7.12261/);
 });
 
+test('the box card shows the serial number', () => {
+    view = mount(boxElement, { box: addBox({ serial_number: '100' }) });
+    assert.match(view.root.textContent, /Serial number · 100/);
+});
+
 test('missing box versions and release information leave no empty labels', () => {
     view = mount(boxElement, { box: addBox() });
-    assert.doesNotMatch(view.root.textContent, /Box ·|Account release ·/);
+    assert.doesNotMatch(view.root.textContent, /Serial number ·|Box ·|Account release ·/);
 });
 
 test('the record button is red and the other remote buttons are not', async () => {

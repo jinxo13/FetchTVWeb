@@ -248,7 +248,8 @@ const { defineComponent } = Vue;
             {{ (this.isAlive) ? 'Online' : 'Not responding' }}</button>
         </div>
 
-        <div v-if="boxVersions || accountRelease" class="small text-body-secondary">
+        <div v-if="box?.serial_number || boxVersions || accountRelease" class="small text-body-secondary">
+          <div v-if="box?.serial_number">Serial number · {{ box.serial_number }}</div>
           <div v-if="boxVersions">Box · {{ boxVersions }}</div>
           <div v-if="accountRelease">Account release · {{ accountRelease }}</div>
         </div>
