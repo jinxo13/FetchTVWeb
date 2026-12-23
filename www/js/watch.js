@@ -1,29 +1,31 @@
 import myStore from "./store.js";
 import myUtils from "./utils.js";
 
-export default ()=>({
-    streamUrl,
-    playlistUrl,
-    openInOwnPlayer,
-    seekUrl,
-    seekTo,
-    streamInfo,
-    findLiveRecording,
-    showPlayer,
-    closePlayer,
-    watchRecording,
-    watchLive,
-    watchProgram,
-    findProgramRecording,
-    idle,
-    latestMessageSequence,
-    recordingFailed,
-    LIVE_POLL_COUNT,
-    LIVE_POLL_MSEC,
-    READY_POLL_COUNT,
-    READY_POLL_MSEC,
-    NOT_RECORDING
-})
+export default function createWatch() {
+    return {
+        streamUrl,
+        playlistUrl,
+        openInOwnPlayer,
+        seekUrl,
+        seekTo,
+        streamInfo,
+        findLiveRecording,
+        showPlayer,
+        closePlayer,
+        watchRecording,
+        watchLive,
+        watchProgram,
+        findProgramRecording,
+        idle,
+        latestMessageSequence,
+        recordingFailed,
+        LIVE_POLL_COUNT,
+        LIVE_POLL_MSEC,
+        READY_POLL_COUNT,
+        READY_POLL_MSEC,
+        NOT_RECORDING
+    };
+}
 
 const store = myStore();
 const state = store.state;
@@ -185,6 +187,7 @@ async function errorOf(response) {
     try {
         return (await response.json()).error || ('Server returned ' + response.status);
     } catch (err) {
+        console.log('The error sent is not JSON: ' + err);
         return 'Server returned ' + response.status;
     }
 }
@@ -239,6 +242,7 @@ async function cancelLaterNow(request, terminalId, find, deps) {
         try {
             recording = find(await fetchActiveRecordings(request, terminalId), now());
         } catch (err) {
+            console.log('Could not look for the live recording to cancel: ' + err);
             return;
         }
         if (recording) {
@@ -254,6 +258,7 @@ async function fetchMessages(request, after) {
         const list = response.ok ? await response.json() : [];
         return Array.isArray(list) ? list : [];
     } catch (err) {
+        console.log('Could not fetch the messages: ' + err);
         return [];
     }
 }

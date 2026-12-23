@@ -1,26 +1,24 @@
-export default ()=>({
-    getTime,
-    getDateTime,
-    getDate,
-    getDay,
-    request,
-    getFileSize,
-    displayData,
-    escapeHtml,
-    sleep,
-    episodeLabel,
-    durationLabel,
-    dayLabel,
-    timeRange,
-    programKind,
-    PROGRAM_KINDS
-})
+export default function utils() {
+    return {
+        getTime,
+        getDateTime,
+        getDate,
+        getDay,
+        request,
+        getFileSize,
+        displayData,
+        escapeHtml,
+        sleep,
+        episodeLabel,
+        durationLabel,
+        dayLabel,
+        timeRange,
+        programKind,
+        PROGRAM_KINDS
+    };
+}
 
 const weekday = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
-
-function copy(obj) {
-    return JSON.parse(JSON.stringify(obj))
-}
 
 function sleep (time) {
   return new Promise((resolve) => setTimeout(resolve, time));
@@ -34,7 +32,7 @@ function displayData(data) {
 
 // Text from the guide or the box (programme and recording names) must never be treated as HTML
 function escapeHtml(text) {
-  return String(text ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+  return String(text ?? '').replaceAll(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 }
 
 function getFileSize(size) {
@@ -141,7 +139,7 @@ function request(path, params) {
     .then(response => {
         if (response.status === 401) {
             // The login has expired (or the server restarted): log in again
-            window.location.href = 'login';
+            globalThis.location.href = 'login';
         } else if (!response.ok) {
             console.log("Server returned " + response.status + " : " + response.statusText);
         }

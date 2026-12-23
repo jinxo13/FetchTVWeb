@@ -1,14 +1,16 @@
-export default ()=>({
-    state,
-    channelIcons,
-    getBox,
-    setBox,
-    getRecordingIds,
-    getSeriesLinks,
-    channelChoice,
-    setShowAllChannels,
-    setOwnPlayer
-})
+export default function createStore() {
+    return {
+        state,
+        channelIcons,
+        getBox,
+        setBox,
+        getRecordingIds,
+        getSeriesLinks,
+        channelChoice,
+        setShowAllChannels,
+        setOwnPlayer
+    };
+}
 
 const { reactive } = Vue
 // whether every channel id is shown (see channelChoice)

@@ -4,13 +4,15 @@ const { defineComponent } = Vue;
 
 let state = store().state;
 
-export default()=>({
-    showModalOk,
-    showModalYesNo,
-    confirmAction,
-    helpItems,
-    promptElement
-})
+export default function modalPrompt() {
+    return {
+        showModalOk,
+        showModalYesNo,
+        confirmAction,
+        helpItems,
+        promptElement
+    };
+}
 
 function showModalOk(title, text) {
     showModal(title, text, [{'label': 'Ok', 'primary': false}])

@@ -11,7 +11,20 @@ export default function programmeAbout() {
 
 // news and sport get no details (FetchTV-PVR does not match their generic titles)
 const SKIPPED_GENRES = ['news', 'sport']
-const ENDED = ['Ended', 'Canceled']
+const ENDED = new Set(['Ended', 'Canceled'])
+
+/** The years a show ran ("2018–2021", "2018" or, still running, "2018–"), or a movie's year; '' when not known */
+function yearsLabel(details) {
+    const first = String(details.first_aired || '').slice(0, 4)
+    if (details.media !== 'tv' || !first) {
+        return first
+    }
+    if (!ENDED.has(details.status)) {
+        return first + '–'
+    }
+    const last = String(details.last_aired || '').slice(0, 4)
+    return last && last !== first ? first + '–' + last : first
+}
 
 /**
  * What TMDB says about a programme's show or movie, from FetchTV-PVR (through /artwork_details): its score, genres,
@@ -41,13 +54,9 @@ const aboutElement = defineComponent({
         facts() {
             const d = this.details
             const parts = []
-            const first = String(d.first_aired || '').slice(0, 4)
-            if (d.media === 'tv' && first) {
-                const last = String(d.last_aired || '').slice(0, 4)
-                parts.push(ENDED.includes(d.status) && last && last !== first ? first + '–' + last :
-                    ENDED.includes(d.status) ? first : first + '–')
-            } else if (first) {
-                parts.push(first)
+            const years = yearsLabel(d)
+            if (years) {
+                parts.push(years)
             }
             if (d.seasons) {
                 parts.push(d.seasons + (d.seasons === 1 ? ' season' : ' seasons'))

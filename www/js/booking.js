@@ -43,6 +43,14 @@ function scanned(channelId) {
     return null;
 }
 
+/** How a measured picture is scanned, for its label and title; a progressive one ranks higher. Not always known. */
+function scanType(interlaced) {
+    if (interlaced === null || interlaced === undefined) {
+        return {suffix: ' lines', detail: '', bonus: 0};
+    }
+    return interlaced ? {suffix: 'i', detail: ', interlaced', bonus: 0} : {suffix: 'p', detail: ', progressive', bonus: 1};
+}
+
 /**
  * A box channel's picture: {label, title, rank}. The label is what a channel scan measured ('1080i', '576i'), or 'HD'
  * when the box lists it as high definition and it was not measured, else ''. A higher rank is a better picture.
@@ -50,12 +58,11 @@ function scanned(channelId) {
 function channelQuality(channel) {
     const result = scanned(channel?.id);
     if (result?.height) {
-        const progressive = result.interlaced === false;
-        const label = result.interlaced === null || result.interlaced === undefined ? result.height + ' lines' :
-            result.height + (progressive ? 'p' : 'i');
-        return {label, title: 'Picture measured in the channel scan: ' + (result.width ? result.width + ' × ' : '') +
-                result.height + (progressive ? ', progressive' : result.interlaced ? ', interlaced' : ''),
-            rank: result.height * 2 + (progressive ? 1 : 0)};
+        const scan = scanType(result.interlaced);
+        return {label: result.height + scan.suffix,
+            title: 'Picture measured in the channel scan: ' + (result.width ? result.width + ' × ' : '') +
+                result.height + scan.detail,
+            rank: result.height * 2 + scan.bonus};
     }
     if (channel?.high_definition) {
         return {label: 'HD', title: 'High definition, as the box lists it (not measured)', rank: 720 * 2};

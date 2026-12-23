@@ -7,9 +7,11 @@ import myChannelElement from "./modal-channels.js";
 import myWatch from "../watch.js";
 import myProgramPoster from "./program-poster.js";
 
-export default()=>({
-    boxElement
-})
+export default function boxCard() {
+    return {
+        boxElement
+    };
+}
 
 const utils = myUtils()
 const actions = myActions()
@@ -132,17 +134,10 @@ const { defineComponent } = Vue;
             return program.title ? utils.episodeLabel(program.series_no, program.episode_no, program.episode_title) : ''
         },
         channelsId() {
-            return 'channels' + this.box.ip_address.replace(/\./g ,'_')
+            return 'channels' + this.box.ip_address.replaceAll('.', '_')
         },
         current_channel() {
-            if (this.box && this.box.channels) {
-                let channel_id = Number(this.box.state.channel_id);
-                let channel = this.box.channels[channel_id]
-                if (channel) {
-                    return channel
-                }
-            }
-            return false;
+            return this.box?.channels?.[Number(this.box.state.channel_id)] || false
         },
         boxVersions() {
             const {sui_version, api_version} = this.box || {}
@@ -172,7 +167,7 @@ const { defineComponent } = Vue;
             return state.charAt(0).toUpperCase() + state.slice(1)
         },
         isAlive() {
-            return this.box.lastReceived >= new Date() - 1 * 60 * 1000 // 1 minute
+            return this.box.lastReceived >= Date.now() - 1 * 60 * 1000 // 1 minute
         },
         boxState() {
             if (!this.box) {

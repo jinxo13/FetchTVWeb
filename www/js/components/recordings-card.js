@@ -164,7 +164,6 @@ const recordingsElement = defineComponent({
             this.expanded[show.name] = !this.isExpanded(show)
         },
         showSummary(show) {
-            const count = show.recordings.length
             return 'Latest ' + utils.dayLabel(show.latest)
         },
         showCount(show) {

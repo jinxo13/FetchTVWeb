@@ -4,9 +4,11 @@ import myUtils from "../utils.js";
 
 const { defineComponent } = Vue;
 
-export default()=>({
-    channelElement
-})
+export default function modalChannels() {
+    return {
+        channelElement
+    };
+}
 
 const actions = myActions();
 const store = myStore();
@@ -33,7 +35,7 @@ const channelElement = defineComponent({
     },
     computed: {
         elementId() {
-            return 'channels' + this.box.ip_address.replace(/\./g ,'_')
+            return 'channels' + this.box.ip_address.replaceAll('.', '_')
         },
         filteredChannels() {
             const query = this.query.trim().toLowerCase()
