@@ -7,7 +7,9 @@ const booking = myBooking();
 const utils = myUtils();
 const prompt = myModalPrompt();
 
-export default () => ({cancelRecording, cancelSeries, timeDetails});
+export default function programmeActions() {
+    return {cancelRecording, cancelSeries, timeDetails};
+}
 
 /** "Today, 8:30 pm – 9:30 pm · 1 h" */
 function timeDetails(program) {

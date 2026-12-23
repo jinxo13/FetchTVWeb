@@ -846,3 +846,20 @@ test('a scan can be stopped, and its results forgotten', async () => {
     await wait();
     assert.ok(calls.some((c) => c.path === 'forget_channel_scan'));
 });
+
+test('a channel\'s picture is labelled by how it was scanned', () => {
+    const before = state.bestChannels;
+    const quality = (interlaced) => {
+        state.bestChannels = { channels: [{ channel_id: '1', height: 1080, interlaced }] };
+        return booking.channelQuality({ id: '1' });
+    };
+    const title = 'Picture measured in the channel scan: 1080';
+    try {
+        assert.deepEqual(quality(false), { label: '1080p', title: title + ', progressive', rank: 2161 });
+        assert.deepEqual(quality(true), { label: '1080i', title: title + ', interlaced', rank: 2160 });
+        assert.deepEqual(quality(null), { label: '1080 lines', title, rank: 2160 });
+        assert.deepEqual(quality(undefined), { label: '1080 lines', title, rank: 2160 });
+    } finally {
+        state.bestChannels = before;
+    }
+});

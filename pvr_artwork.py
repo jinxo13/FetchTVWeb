@@ -70,7 +70,7 @@ class PvrArtwork:
                 if content_type not in IMAGE_TYPES:
                     raise requests.HTTPError(f'sent {content_type or "no type"}, not a picture')
                 body = self._read(answer)
-        except (requests.RequestException, OSError) as err:
+        except OSError as err:  # requests' own errors are OSErrors too
             self._rest(err)
             return None
         return Picture(body, content_type) if body else None
@@ -90,7 +90,7 @@ class PvrArtwork:
                     raise requests.HTTPError(f'answered {answer.status_code}')
                 body = self._read(answer, MAX_DETAILS_BYTES)
             details = json.loads(body) if body else None
-        except (requests.RequestException, OSError) as err:
+        except OSError as err:  # requests' own errors are OSErrors too
             self._rest(err)
             return None
         except ValueError:
