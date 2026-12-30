@@ -1724,6 +1724,41 @@ class SettingsTests(unittest.TestCase):
             client.get_boxes.return_value = {"a": 1, "b": 2}
             self.assertEqual(getattr(app, "__file_url")(recording), "http://192.0.2.1:49152/web/7.mpg")
 
+    def test_a_fetch_connection_is_tried_without_disturbing_the_one_in_use(self):
+        def test(**given):
+            return self.http.post("/settings/test", json={"type": "fetch", **given}).json
+        box = SimpleNamespace(dvb_channels={1: 1, 2: 2}, ip_address="192.168.1.10")
+        client = MagicMock(is_connected=True, login_error=None)
+        client.get_boxes.return_value = {"a": box}
+        found = {"name": "STB"}
+        with patch.object(app, "fetchtv", client), patch.object(discovery, "probe_fetch", return_value=found), \
+                patch.dict(os.environ, {"ACTIVATION_CODE": "code", "PIN": "1"}):
+            answer = test()
+            self.assertEqual((answer["ok"], answer["channels"], answer["name"]), (True, 2, "STB"))
+            self.assertEqual(answer["steps"], {"login": True, "channels": True, "reached": True})
+            answer = test(pin="2")
+            self.assertEqual((answer["ok"], answer["steps"]), (False, {"reached": True}))  # the box, by its address
+            self.assertIn("Save to try", answer["message"])
+            client.login.assert_not_called()
+            client.close.assert_not_called()
+
+    def test_a_fetch_login_can_be_tried_while_it_is_not_in_use(self):
+        client = MagicMock(login_error="HTTP_401")
+        client.login.return_value = False
+        with patch.object(app, "fetchtv", None), patch.object(app, "create_client", return_value=client), \
+                patch.object(discovery, "probe_fetch", return_value=None):
+            answer = self.http.post("/settings/test", json={"type": "fetch", "activation_code": "c", "pin": "1",
+                                                            "address": "192.168.1.10"}).json
+        self.assertEqual((answer["ok"], answer["steps"]), (False, {"login": False, "reached": False}))
+        self.assertIn("HTTP_401", answer["message"])
+        client.close.assert_called_once_with()
+        client = MagicMock()
+        client.get_boxes.return_value = {}
+        with patch.object(app, "fetchtv", None), patch.object(app, "create_client", return_value=client), \
+                patch.object(app, "FETCH_TEST_SEC", 0.1), patch.object(discovery, "probe_fetch", return_value=None):
+            answer = self.http.post("/settings/test", json={"type": "fetch", "activation_code": "c", "pin": "1"}).json
+        self.assertEqual((answer["ok"], answer["steps"]["channels"]), (True, False))
+
     def test_find(self):
         def find(body, address="192.168.1.20"):
             return self.http.post("/settings/find", json=body, environ_base={"REMOTE_ADDR": address})

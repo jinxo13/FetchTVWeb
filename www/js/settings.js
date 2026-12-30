@@ -37,18 +37,45 @@ const settingsElement = {
     watch: {
         'form.type'() {
             this.found = null;  // those found were boxes of the other type
+            this.test = null;
+            this.error = '';
+            this.message = '';
         },
     },
     computed: {
         steps() {
-            return this.test ? STEPS.map(([key, label]) => ({key, label, done: !!this.test.steps[key]})) : [];
+            // only the steps that were tried: a Fetch test has no permission to record to check
+            return this.test ? STEPS.filter(([key]) => key in this.test.steps)
+                .map(([key, label]) => ({key, label, done: !!this.test.steps[key]})) : [];
         },
         passwordHint() {
             return this.saved?.has_password ? 'Saved: leave blank to keep it' : '';
         },
-        /** The address the box found is compared with */
+        /** Which of the form's address and port are those of the type of box chosen */
+        addressKey() {
+            return this.form.type === 'fetch' ? 'fetch_address' : 'address';
+        },
+        portKey() {
+            return this.form.type === 'fetch' ? 'fetch_port' : 'port';
+        },
         chosen() {
-            return this.form.type === 'fetch' ? this.form.fetch_address : this.form.address;
+            return this.form[this.addressKey];
+        },
+        addressHint() {
+            if (this.form.type !== 'fetch') {
+                return '';
+            }
+            return this.saved?.fetch_seen ? 'As Fetch says: ' + this.saved.fetch_seen : 'As Fetch says';
+        },
+        summary() {
+            if (!this.test?.ok) {
+                return '';
+            }
+            const {version, name, channels, listings} = this.test;
+            if (this.form.type === 'fetch') {
+                return (name ? name + ' · ' : '') + channels + ' channels';
+            }
+            return 'Tvheadend ' + version + ' · ' + channels + ' channels · ' + listings + ' guide listings';
         },
         fetchHint() {
             return this.saved?.has_fetch_login ? 'Set: leave blank to keep it' : '';
@@ -100,9 +127,8 @@ const settingsElement = {
             });
         },
         choose(server) {
-            const fetch = this.form.type === 'fetch';
-            this.form[fetch ? 'fetch_address' : 'address'] = server.address;
-            this.form[fetch ? 'fetch_port' : 'port'] = server.port;
+            this.form[this.addressKey] = server.address;
+            this.form[this.portKey] = server.port;
             this.test = null;
         },
         /** What the server is sent: the address and port are those of the type of box chosen */
@@ -115,7 +141,7 @@ const settingsElement = {
         runTest() {
             return this.run('test', async () => {
                 this.test = null;
-                const {ok, answer} = await send('settings/test', this.form);
+                const {ok, answer} = await send('settings/test', this.settings());
                 if (ok) {
                     this.test = answer;
                 } else {
@@ -173,37 +199,28 @@ const settingsElement = {
           </div>
         </div>
       </div>
+        <div class="row g-2 mb-3">
+          <div class="col-8">
+            <label class="form-label" for="address">Address</label>
+            <input class="form-control" id="address" v-model="form[addressKey]" :required="form.type !== 'fetch'"
+                   :placeholder="addressHint" autocomplete="off">
+          </div>
+          <div class="col-4">
+            <label class="form-label" for="port">Port</label>
+            <input class="form-control" id="port" type="number" min="1" max="65535" v-model="form[portKey]" required>
+          </div>
+        </div>
+
       <template v-if="form.type === 'fetch'">
         <label class="form-label" for="code">Activation code</label>
         <input class="form-control mb-3" id="code" v-model="form.activation_code" :placeholder="fetchHint" autocomplete="off">
         <label class="form-label" for="pin">PIN</label>
         <input class="form-control mb-3" id="pin" type="password" v-model="form.pin" :placeholder="fetchHint" autocomplete="off">
-        <div class="row g-2">
-          <div class="col-8">
-            <label class="form-label" for="fetchAddress">Box address (optional)</label>
-            <input class="form-control" id="fetchAddress" v-model="form.fetch_address" autocomplete="off"
-                   :placeholder="saved?.fetch_seen ? 'As Fetch says: ' + saved.fetch_seen : 'As Fetch says'">
-          </div>
-          <div class="col-4">
-            <label class="form-label" for="fetchPort">Port</label>
-            <input class="form-control" id="fetchPort" type="number" min="1" max="65535" v-model="form.fetch_port">
-          </div>
-        </div>
-        <div class="form-text mb-3">Fetch's service normally says where the box is. An address here is used instead
-          to play its recordings.</div>
+        <div class="form-text mb-3">Leave the address blank to use the one Fetch's service gives. One given here is used
+          instead to play recordings.</div>
       </template>
 
       <template v-else>
-        <div class="row g-2 mb-3">
-          <div class="col-8">
-            <label class="form-label" for="address">Address</label>
-            <input class="form-control" id="address" v-model="form.address" required autocomplete="off">
-          </div>
-          <div class="col-4">
-            <label class="form-label" for="port">Port</label>
-            <input class="form-control" id="port" type="number" min="1" max="65535" v-model="form.port" required>
-          </div>
-        </div>
         <label class="form-label" for="username">Tvheadend username</label>
         <input class="form-control mb-3" id="username" v-model="form.username" required autocomplete="off">
         <label class="form-label" for="password">Tvheadend password</label>
@@ -215,15 +232,14 @@ const settingsElement = {
         <li v-for="step in steps" :key="step.key" :class="step.done ? 'text-success' : 'text-danger'">
           <i :class="['bi', 'me-2', step.done ? 'bi-check-circle-fill' : 'bi-x-circle-fill']" aria-hidden="true"></i>
           {{ step.label }}: {{ step.done ? 'yes' : 'no' }}</li>
-        <li v-if="test.ok" class="small text-body-secondary mt-1">Tvheadend {{ test.version }} · {{ test.channels }} channels ·
-          {{ test.listings }} guide listings</li>
+        <li v-if="summary" class="small text-body-secondary mt-1">{{ summary }}</li>
         <li v-if="test.message" class="small mt-1">{{ test.message }}</li>
       </ul>
       <div v-if="error" class="alert alert-danger py-2" role="alert">{{ error }}</div>
       <div v-if="message" class="alert alert-success py-2" role="status">{{ message }}</div>
 
       <div class="d-flex gap-2">
-        <button v-if="form.type === 'phoenix'" type="button" class="btn btn-outline-secondary" id="test" @click="runTest"
+        <button type="button" class="btn btn-outline-secondary" id="test" @click="runTest"
                 :disabled="!!busy">
           <span v-if="busy === 'test'" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Test connection</button>
         <button type="submit" class="btn btn-primary" :disabled="!!busy">

@@ -93,7 +93,9 @@ test('says why something failed', async () => {
 test('a Fetch box asks for its own login', async () => {
     const page = await open({'GET settings': {...SAVED, type: 'fetch'}});
     assert.ok(page.root.querySelector('#code'));
-    assert.equal(page.root.querySelector('#address'), null);
+    assert.equal(page.root.querySelector('#username'), null);
+    assert.equal(page.root.querySelector('#address').required, false);
+    assert.ok(page.root.querySelector('#test'), 'can be tested, as a Phoenix box can');
     page.unmount();
 });
 
@@ -106,11 +108,24 @@ test('finds a Fetch box and saves its address and port', async () => {
     await Vue.nextTick();
     assert.equal(page.calls.at(-1).body.type, 'fetch');
     assert.equal(page.vm.form.fetch_address, '192.0.2.20');
-    assert.equal(page.root.querySelector('#fetchAddress').value, '192.0.2.20');
+    assert.equal(page.root.querySelector('#address').value, '192.0.2.20');
     assert.match(page.root.querySelector('.found').textContent, /STB 192\.0\.2\.20/);
     await page.vm.save();
     assert.deepEqual([page.calls.at(-1).body.address, page.calls.at(-1).body.port], ['192.0.2.20', 49152]);
     page.vm.form.type = 'phoenix';
     await Vue.nextTick();
     assert.equal(page.vm.found, null);
+});
+
+test('a Fetch connection is tested, showing the steps tried', async () => {
+    const test = {ok: true, steps: {login: true, channels: true, reached: false}, name: '', channels: 12,
+        message: 'No Fetch box answered at 192.0.2.9'};
+    const page = await open({'GET settings': {type: 'fetch', fetch_address: '', fetch_port: 49152},
+        'POST settings/test': {ok: true, json: test}});
+    await page.vm.runTest();
+    await Vue.nextTick();
+    assert.equal(page.calls.at(-1).body.type, 'fetch');
+    assert.equal(page.root.querySelectorAll('ul li.text-success, ul li.text-danger').length, 3);
+    assert.match(page.root.textContent, /12 channels/);
+    page.unmount();
 });

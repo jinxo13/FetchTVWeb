@@ -1424,6 +1424,7 @@ def artwork_details():
 
 # One change of box at a time, and one search of the network
 switch_lock = threading.Lock()
+FETCH_TEST_SEC = 15  # how long a connection test waits for a Fetch box's channels
 find_lock = threading.Lock()
 
 
@@ -1457,6 +1458,58 @@ def __phoenix_test(settings: dict) -> dict:
         server.close()
 
 
+def __fetch_login(settings: dict) -> list:
+    """The activation code and PIN that `settings` come to"""
+    return [(settings.get(name) or os.getenv(name.upper()) or '') for name in ('activation_code', 'pin')]
+
+
+def __fetch_test(settings: dict, saved: dict) -> dict:
+    """Tries a Fetch connection a step at a time, as __phoenix_test does"""
+    result = {'ok': False, 'message': '', 'name': '', 'channels': 0, 'steps': {}}
+    boxes = __try_fetch_login(__fetch_login(settings), __fetch_login(saved), result)
+    address = settings.get('address') or next((box.ip_address for box in boxes if box.ip_address), '') \
+        or connection.last_box(__last_box_file())
+    if address:
+        found = discovery.probe_fetch(address, settings.get('port') or discovery.FETCH_PORT)
+        result['steps']['reached'] = bool(found)
+        result['name'] = found['name'] if found else ''
+        if not found and not result['message']:
+            result['message'] = f'No Fetch box answered at {address}'
+    return result
+
+
+def __try_fetch_login(login: list, in_use: list, result: dict) -> list:
+    """Notes in `result` whether the login works and has channels, and returns its boxes. A second login would
+    disconnect the one in use, so while connected to Fetch only that one can be tried."""
+    connected = fetchtv is not None and not isinstance(fetchtv, phoenix.PhoenixClient) and fetchtv.is_connected
+    if connected and login != in_use:
+        result['message'] = 'Save to try a different login while FetchTV is connected'
+        return list(fetchtv.get_boxes().values())
+    client = fetchtv if connected else create_client()
+    try:
+        result['ok'] = result['steps']['login'] = connected or bool(all(login) and client.login(*login))
+        if not result['ok']:
+            result['message'] = f'Fetch login failed: {client.login_error or "MISSING_CONFIGURATION"}'
+            return []
+        boxes = __wait_for_channels(client)
+        result['channels'] = max((len(box.dvb_channels) for box in boxes), default=0)
+        result['steps']['channels'] = result['channels'] > 0
+        return boxes
+    finally:
+        if not connected:
+            client.close()
+
+
+def __wait_for_channels(client) -> list:
+    """The boxes of a login, once their channels have arrived, or when they have had long enough"""
+    deadline = time.monotonic() + FETCH_TEST_SEC
+    while True:
+        boxes = list(client.get_boxes().values())
+        if any(box.dvb_channels for box in boxes) or time.monotonic() > deadline:
+            return boxes
+        time.sleep(0.5)
+
+
 @app.get("/settings")
 def get_settings():
     return __settings_response(connection.public(connection.load(__connection_file()),
@@ -1468,12 +1521,21 @@ def test_settings():
     given = __posted()
     if given is None:
         return __settings_response({'error': 'Send the settings as JSON'}, 400)
+    saved = connection.load(__connection_file())
     try:
-        settings = connection.phoenix_settings(
-            given, connection.of_type(connection.load(__connection_file()), connection.PHOENIX))
+        if given.get('type') != connection.FETCH:
+            settings = connection.phoenix_settings(given, connection.of_type(saved, connection.PHOENIX))
+            return __settings_response(__phoenix_test(settings))
+        kept = connection.of_type(saved, connection.FETCH)
+        settings = connection.fetch_settings(given, kept)
     except connection.SettingsError as err:
         return __settings_response({'error': str(err)}, 400)
-    return __settings_response(__phoenix_test(settings))
+    if not switch_lock.acquire(blocking=False):
+        return __settings_response({'error': 'The settings are being changed'}, 409)
+    try:
+        return __settings_response(__fetch_test(settings, kept))
+    finally:
+        switch_lock.release()
 
 
 @app.post("/settings/find")
