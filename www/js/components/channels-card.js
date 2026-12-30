@@ -56,10 +56,10 @@ const channelsElement = defineComponent({
         },
         /** A Phoenix box: its channels need no scan or region, and can be watched live */
         canScan() {
-            return Object.values(state.boxes).every((box) => box.capabilities?.scan !== false);
+            return Object.values(state.boxes).every((box) => store.can(box, 'scan'));
         },
         canWatch() {
-            return Object.values(state.boxes).some((box) => box.capabilities?.live);
+            return Object.values(state.boxes).some((box) => store.can(box, 'live'));
         },
         scanning() {
             return !!(this.scan?.running || this.best?.scanning);

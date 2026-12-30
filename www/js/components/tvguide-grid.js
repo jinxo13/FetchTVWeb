@@ -84,7 +84,7 @@ const guideElement = defineComponent({
         },
         /** A Phoenix box's channels can be watched as they are broadcast */
         canWatch() {
-            return Object.values(state.boxes).some((box) => box.capabilities?.live)
+            return Object.values(state.boxes).some((box) => store.can(box, 'live'))
         },
         filteredChannels() {
             let result = state.epg || []

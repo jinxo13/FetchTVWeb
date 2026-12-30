@@ -29,7 +29,9 @@ class FetchSystem:
     """A pyfetchtv client, with the box's address as the Settings page gives it, if it does"""
 
     # what the pages offer for a box of this kind
-    capabilities = {'remote': True, 'scan': True, 'live': False}
+    # (www/js/store.js has the same, for a box that says nothing)
+    capabilities = {'remote': True, 'scan': True, 'live': False, 'pending_delete': True, 'storage': True,
+                    'series_one_channel': False, 'hd_listed': True}
     terminal_id = None  # a Fetch box is always named
 
     def __init__(self, client, address: tuple | None = None):
@@ -54,6 +56,12 @@ class FetchSystem:
         """Seconds since a box last sent anything, if that is known. pyfetchtv keeps a box that has gone quiet."""
         heard = [m.time for m in self.client.messages if m.terminal_id == terminal_id]
         return max(0, int(time.time()) - max(heard)) if heard else None
+
+    def about(self, box) -> dict:
+        """What the pages show of a box, and may offer for it"""
+        return {'kind': connection.FETCH, 'capabilities': self.capabilities,
+                'link': {'url': 'https://www.fetchtv.com.au/', 'title': "Open Fetch's website"},
+                'about': f'{box.hardware.name} ({box.hardware.type}) - {box.ip_address}'}
 
     @staticmethod
     def live_url(_channel_id: int):

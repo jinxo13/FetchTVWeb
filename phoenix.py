@@ -405,7 +405,14 @@ class PhoenixClient:
     # ---- connecting and keeping up to date ----
     # ---- what the app asks of either kind of box (see fetch_system.py) ----
     terminal_id = TERMINAL_ID
-    capabilities = {'remote': False, 'scan': False, 'live': True}
+    capabilities = {'remote': False, 'scan': False, 'live': True, 'pending_delete': False, 'storage': False,
+                    'series_one_channel': True, 'hd_listed': False}
+
+    def about(self, box) -> dict:
+        """What the pages show of the box, and may offer for it"""
+        return {'kind': 'phoenix', 'capabilities': self.capabilities,
+                'link': {'url': box.web_url, 'title': "Open the box's Tvheadend page"},
+                'about': f'Tvheadend on {box.ip_address}'}
 
     @staticmethod
     def sources(box) -> dict:

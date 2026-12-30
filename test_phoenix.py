@@ -106,7 +106,7 @@ class ClientTests(PhoenixTestCase):
         data = box.to_dict()
         self.assertEqual((data['terminal_id'], data['ip_address'], data['server_version']),
                          ('phoenix', '127.0.0.1', '4.3-test'))
-        self.assertEqual(data['capabilities'], {'remote': False, 'scan': False, 'live': True})
+        self.assertEqual(data['capabilities'], phoenix.PhoenixClient.capabilities)
         self.assertEqual((box.storage.free_space, box.storage.recordings_space), (3, 4))
         self.assertEqual((client.get_epg(), client.find_program('x'), client.messages), ({}, [], []))
         self.assertIsNone(box.get_current_program())
@@ -213,6 +213,12 @@ class LibraryTests(PhoenixTestCase):
         self.fake.answers['api/dvr/entry/grid_finished'] = {'entries': [{'uuid': FILM, 'disp_title': 'A Film'}]}
         self.box_client.check()
         self.assertIn('RECORDING_UPDATED', [m.command.name for m in self.box_client.messages])
+
+    def test_the_box_says_what_it_offers(self):
+        about = self.box_client.about(self.box)
+        self.assertEqual((about['kind'], about['link']['url']), ('phoenix', self.box.web_url))
+        self.assertEqual((about['capabilities']['live'], about['capabilities']['remote']), (True, False))
+        self.assertIn(self.box.ip_address, about['about'])
 
     def test_how_long_a_box_has_not_answered(self):
         self.box_client.check()

@@ -24,11 +24,14 @@ const TID = '100|AA:BB';
 const HOUR_MSEC = 60 * 60 * 1000;
 const boxData = (over = {}) => ({
     terminal_id: TID, label: 'Lounge', ip_address: '192.0.2.10',
-    hardware: { name: 'Gen4', type: 'PVR' }, storage: { free_space: 100, recordings_space: 400 },
+    hardware: { name: 'Gen4', type: 'PVR' }, about: 'Gen4 (PVR) - 192.0.2.10', storage: { free_space: 100, recordings_space: 400 },
     recordings: { items: 3, pending_delete: [] },
     state: { play_state: 'LIVE', channel_id: '10' },
     ...over,
 });
+// what a Phoenix box says it offers (phoenix.PhoenixClient.capabilities)
+const PHOENIX_CAN = { remote: false, scan: false, live: true, pending_delete: false, storage: false,
+    series_one_channel: true, hd_listed: false };
 const addBox = (over = {}) => {
     store.setBox(TID, boxData(over));
     // the box's channels arrive after it does
@@ -1100,7 +1103,7 @@ test('each box shows which kind it is', () => {
     assert.equal(fetchBox.root.querySelector('.box-link').getAttribute('href'), 'https://www.fetchtv.com.au/');
     fetchBox.unmount();
     const phoenixBox = mount(boxElement, { box: addBox({ hardware: { name: 'Phoenix', type: 'Tvheadend' },
-        capabilities: { remote: false }, tuners: { total: 3, in_use: 1, busy: [{ channels: ['Example One'], use: 'Recording' }] }, web_url: 'http://192.0.2.10:9981/',
+        kind: 'phoenix', capabilities: PHOENIX_CAN, link: { url: 'http://192.0.2.10:9981/', title: 'Tvheadend' }, tuners: { total: 3, in_use: 1, busy: [{ channels: ['Example One'], use: 'Recording' }] }, web_url: 'http://192.0.2.10:9981/',
         latest_release: { version: '2026.01.31 build 7', url: 'https://example.com/releases' } }) });
     assert.equal(phoenixBox.root.querySelector('.box-link').getAttribute('href'), 'http://192.0.2.10:9981/');
     assert.equal(phoenixBox.root.querySelector('.box-release a').textContent.trim(), '2026.01.31 build 7');
@@ -1152,7 +1155,7 @@ test('a box that is not scanned does not call its channels untested', async () =
 
 test('a Phoenix series marks only the channel it is recorded on', async () => {
     const booking = (await import('../www/js/booking.js')).default();
-    addBox({ capabilities: { remote: false } });
+    addBox({ capabilities: PHOENIX_CAN });
     const [terminalId] = Object.keys(state.boxes);
     state.seriesRecordings = [{ id: 'T:Show', terminal_id: terminalId, channel_id: '7' }];
     const show = (channel) => booking.status({ series_link: 'T:Show', program_id: 1, epg_channel_id: channel }).kind;
@@ -1163,12 +1166,15 @@ test('a Phoenix series marks only the channel it is recorded on', async () => {
     state.seriesRecordings = null;
 });
 
-test('on a Phoenix box each channel says HD, SD or IPTV', async () => {
+test('an internet channel says IPTV, and HD is taken only from a box whose word for it counts', async () => {
     const booking = (await import('../www/js/booking.js')).default();
-    addBox({ capabilities: { live: true } });
-    const label = (channel) => booking.channelQuality({ id: '1', ...channel }).label;
-    assert.deepEqual([label({ name: 'One HD', high_definition: true }), label({ name: 'One' }), label({ name: 'One IPTV' })],
-        ['HD', 'SD', 'IPTV']);
+    addBox({ capabilities: PHOENIX_CAN });
+    state.bestChannels = { sources: { 2: 'IPTV' } };
+    const label = (id) => booking.channelQuality({ id, name: 'One', high_definition: true }).label;
+    assert.deepEqual([label('1'), label('2')], ['', 'IPTV']);
+    delete state.boxes[TID].capabilities;
+    assert.equal(label('1'), 'HD', 'a Fetch box');
+    state.bestChannels = null;
 });
 
 test('a Phoenix box card shows what is on a chosen channel and watches it here, leaving the TV alone', async () => {

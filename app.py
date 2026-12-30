@@ -342,7 +342,7 @@ def boxes():
             ("firmware_version", account.firmware_version),
         ) if value}
     for box in fetchtv.get_boxes().values():
-        data = box.to_dict()
+        data = dict(box.to_dict(), **__system().about(box))
         serial, separator, _ = box.terminal_id.partition('|')  # a terminal id is "serial|MAC address"
         if separator and serial:
             data["serial_number"] = serial

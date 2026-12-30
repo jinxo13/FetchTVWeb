@@ -158,23 +158,26 @@ const { defineComponent } = Vue;
             const {software_version, firmware_version} = this.box?.account_release || {}
             return [software_version, firmware_version && 'Firmware ' + firmware_version].filter(Boolean).join(' · ')
         },
-        // what this kind of box does not offer is left out (a Fetch box sends no capabilities: everything)
+        // what a box does not offer is left out
         hasRemote() {
-            return this.box?.capabilities?.remote !== false
+            return store.can(this.box, 'remote')
         },
-        isPhoenix() {
-            return this.box?.hardware?.name === 'Phoenix'
+        canLive() {
+            return store.can(this.box, 'live')
+        },
+        countsDeletes() {
+            return store.can(this.box, 'pending_delete')
+        },
+        showsStorage() {
+            return this.box?.storage?.recordings_space > 0 || store.can(this.box, 'storage')
         },
         /** {total, in_use} where the box says: the latest message's, or what the box was loaded with */
         tuners() {
             return this.box?.state?.tuners || this.box?.tuners || null
         },
-        /** Where the icon leads: Tvheadend's pages on a Phoenix box, else Fetch's website */
+        /** Where the icon leads */
         boxLink() {
-            if (this.isPhoenix) {
-                return {url: this.box.web_url, title: "Open the box's Tvheadend page"}
-            }
-            return {url: 'https://www.fetchtv.com.au/', title: "Open Fetch's website"}
+            return this.box?.link || {url: 'https://www.fetchtv.com.au/', title: "Open Fetch's website"}
         },
         /** One entry per tuner: what is using it, or null while it is free */
         tunerSlots() {
@@ -182,13 +185,7 @@ const { defineComponent } = Vue;
             return Array.from({length: total}, (_, index) => busy[index] || null)
         },
         fetchBoxTitle() {
-            if (this.isPhoenix) {
-                return `Tvheadend on ${this.box.ip_address}`
-            }
-            if (this.box) {
-                return `${this.box.hardware.name} (${this.box.hardware.type}) - ${this.box.ip_address}`
-            }
-            return 'Unknown'
+            return this.box?.about || 'Unknown'
         },
         statusClass() {
             if (!this.box) {
@@ -278,7 +275,7 @@ const { defineComponent } = Vue;
         <div class="d-flex align-items-start gap-2 mb-1">
           <a class="flex-none box-link" :href="boxLink.url" :title="boxLink.title" :aria-label="boxLink.title" target="_blank"
              rel="noopener noreferrer">
-            <i v-if="isPhoenix" class="bi bi-fire text-warning fs-3 lh-1 box-icon" role="img" aria-label="Phoenix box"
+            <i v-if="box?.kind === 'phoenix'" class="bi bi-fire text-warning fs-3 lh-1 box-icon" role="img" aria-label="Phoenix box"
                title="Phoenix box"></i>
             <img v-else class="box-icon" src="img/fetchtv.png" alt="Fetch box" title="Fetch box" width="28" height="28"></a>
           <div class="flex-grow-1 min-w-0">
@@ -314,17 +311,17 @@ const { defineComponent } = Vue;
           </div>
         </div>
 
-        <div v-if="box?.storage?.recordings_space > 0 || !box?.capabilities" class="d-flex justify-content-between small text-body-secondary mt-3 mb-1">
+        <div v-if="showsStorage" class="d-flex justify-content-between small text-body-secondary mt-3 mb-1">
           <span><i class="bi bi-hdd me-1" aria-hidden="true"></i>{{ usedText }}% used</span>
           <span>{{ usedSpaceLabel }}</span>
         </div>
-        <div v-if="box?.storage?.recordings_space > 0 || !box?.capabilities" class="progress" style="height: .5rem;" role="progressbar" :aria-valuenow="usedSpace" aria-valuemin="0" aria-valuemax="100"
+        <div v-if="showsStorage" class="progress" style="height: .5rem;" role="progressbar" :aria-valuenow="usedSpace" aria-valuemin="0" aria-valuemax="100"
              aria-label="Recording space used">
           <div :class="['progress-bar', spaceClass]" :style="{width: usedSpace + '%'}"></div>
         </div>
         <div class="box-counts small text-body-secondary mt-2">
           <span class="me-3"><strong class="text-body">{{ (this.box) ? this.recordingCount : 'Unknown' }}</strong> recordings</span>
-          <span v-if="!box?.capabilities"><strong class="text-body">{{ (this.box) ? this.pendingDeleteCount : 'Unknown' }}</strong> waiting to be deleted</span>
+          <span v-if="countsDeletes"><strong class="text-body">{{ (this.box) ? this.pendingDeleteCount : 'Unknown' }}</strong> waiting to be deleted</span>
         </div>
 
         <div v-if="box?.server_version || box?.latest_release" class="box-versions small text-body-secondary border-top mt-3 pt-2">
@@ -334,7 +331,7 @@ const { defineComponent } = Vue;
         </div>
 
         <modal-channels v-if="hasRemote && box.channels" :boxId="box.terminal_id"/>
-        <live-now v-else-if="box.capabilities?.live && box.channels" :box="box"/>
+        <live-now v-else-if="canLive && box.channels" :box="box"/>
 
         <div v-if="hasRemote" class="now-playing d-flex align-items-start gap-3 p-2 mt-3 rounded-3 bg-body-tertiary">
           <program-poster :title="box.current_program?.title" :genre="box.current_program?.genre" large/>

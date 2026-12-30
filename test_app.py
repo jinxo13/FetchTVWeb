@@ -274,6 +274,8 @@ class ReadEndpointTests(AppTestCase):
         result = self.get("/boxes").json
         self.assertEqual(result[TID]["label"], "Lounge")
         self.assertNotIn("account_release", result[TID])
+        self.assertEqual((result[TID]["kind"], result[TID]["capabilities"]), ("fetch", fetch_system.FetchSystem.capabilities))
+        self.assertIn(result[TID]["ip_address"], result[TID]["about"])
 
     def test_box_versions_and_account_release(self):
         self.client.account = Mock(software_version="4.9 Jervis Bay", firmware_version="3.7.12261")

@@ -3,6 +3,7 @@ export default function createStore() {
         state,
         channelIcons,
         getBox,
+        can,
         setBox,
         getRecordingIds,
         getSeriesLinks,
@@ -118,6 +119,15 @@ function channelChoice() {
         number: (epgId) => chosenEpg.get(String(epgId)),
         chosen: (id) => chosenIds.has(String(id))
     }
+}
+
+// what a box can do if it does not say: what a Fetch box can (as fetch_system.py says of one)
+const FETCH_ABILITIES = {remote: true, scan: true, live: false, pending_delete: true, storage: true,
+    series_one_channel: false, hd_listed: true}
+
+/** Whether a box offers `ability`; the pages ask this, not which kind of box it is */
+function can(box, ability) {
+    return box?.capabilities?.[ability] ?? FETCH_ABILITIES[ability]
 }
 
 function getBox(terminal_id) {

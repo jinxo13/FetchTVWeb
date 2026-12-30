@@ -372,7 +372,7 @@ async function watchProgram(program, option, deps = {}) {
         return false;
     }
     const channelId = option.channel?.id;
-    if (box.capabilities?.live && channelId) {
+    if (store.can(box, 'live') && channelId) {
         return watchChannel(channelId, title, deps);  // no recording needed to watch it
     }
     return recordAndPlay({

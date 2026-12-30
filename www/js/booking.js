@@ -66,15 +66,12 @@ function channelQuality(channel) {
                 result.height + scan.detail,
             rank: result.height * 2 + scan.bonus};
     }
-    const onPhoenix = Object.values(state.boxes).some((box) => box.capabilities?.live);
-    if (onPhoenix && channel?.name?.endsWith(' IPTV')) {
+    if (channel && state.bestChannels?.sources?.[channel.id] === 'IPTV') {
         return {label: 'IPTV', title: 'Streamed over the internet: picture quality varies', rank: 0};
     }
-    if (channel?.high_definition) {
+    // some boxes call channels HD by their name, so it says nothing
+    if (channel?.high_definition && Object.values(state.boxes).every((box) => store.can(box, 'hd_listed'))) {
         return {label: 'HD', title: 'High definition, as the box lists it (not measured)', rank: 720 * 2};
-    }
-    if (onPhoenix && channel) {
-        return {label: 'SD', title: 'Standard definition, going by the channel\'s name', rank: 0};
     }
     return {label: '', title: '', rank: 0};
 }
@@ -112,7 +109,7 @@ function channelsOnBox(programIds, epgChannels) {
  * and its channels are the guide's; other boxes go by the series alone.
  */
 function records(series, epgChannels) {
-    const oneChannel = state.boxes[series.terminal_id]?.capabilities && series.channel_id;
+    const oneChannel = store.can(state.boxes[series.terminal_id], 'series_one_channel') && series.channel_id;
     return !oneChannel || (epgChannels || []).map(String).includes(String(series.channel_id));
 }
 
@@ -123,7 +120,7 @@ function status(program, programIds = [program.program_id], epgChannels = [progr
     const series = (state.seriesRecordings || []).find((s) => program.series_link && s.id === program.series_link &&
         records(s, epgChannels));
     if (series) {
-        const oneChannel = state.boxes[series.terminal_id]?.capabilities && series.channel_id;
+        const oneChannel = store.can(state.boxes[series.terminal_id], 'series_one_channel') && series.channel_id;
         return {kind: 'S', terminalId: series.terminal_id, ...(oneChannel ? {channelId: String(series.channel_id)} : {})};
     }
     const ids = new Set((programIds || []).map(Number));
