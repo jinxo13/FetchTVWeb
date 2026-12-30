@@ -16,6 +16,8 @@ const watch = myWatch();
 const MAX_RETRIES = 5;
 const RETRY_MSEC = 3000;
 const SKIP_SEC = 30;
+const MAX_RESUMES = 3;  // of a recording that stops with an error, each a little further on
+const RESUME_SKIP_SEC = 5;
 const AD_END_SEC = 2;  // nothing worth skipping is left of a break
 const BEHIND_SEC = 5;  // closer than this to the broadcast counts as live
 // The player is a window drawn on the page: it can be moved, resized, maximised to fill the tab, and
@@ -110,6 +112,7 @@ const playerElement = defineComponent({
             castAvailable: false,
             fullscreenSupported: false,
             retries: 0,
+            resumes: 0,
             position: 0,      // seconds into the recording
             dragging: null,   // where the seek bar is being dragged to
             skipSec: SKIP_SEC,
@@ -155,6 +158,9 @@ const playerElement = defineComponent({
         }
     },
     watch: {
+        'state.player.seek.url'() {
+            this.resumes = 0
+        },
         'state.player.open'(open) {
             if (open) {
                 this.$nextTick(() => this.$refs.panel?.focus({preventScroll: true}))
@@ -203,8 +209,23 @@ const playerElement = defineComponent({
                 }, RETRY_MSEC)
                 return
             }
+            if (this.resume()) {
+                return
+            }
             this.waiting = false
-            this.state.player.error = 'The video could not be played. The server log has the details.'
+            const at = this.state.player.seek ? ' It stopped at ' + formatTime(this.position) + '.' : ''
+            const why = this.$refs.video?.error?.message
+            this.state.player.error = 'The video could not be played.' + at + (why ? ' The browser said: ' + why : '')
+        },
+        /** Carries on past a damaged part, or a dropped connection, in a recording that can be seeked */
+        resume() {
+            if (!this.state.player.seek || this.resumes >= MAX_RESUMES) {
+                return false
+            }
+            this.resumes++
+            console.log('Playback failed at ' + formatTime(this.position) + ': ' + this.$refs.video?.error?.message)
+            this.skip(this.resumes * RESUME_SKIP_SEC)
+            return true
         },
         onTimeUpdate() {
             const seek = this.state.player.seek

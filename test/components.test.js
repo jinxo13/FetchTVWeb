@@ -1281,6 +1281,26 @@ test('an advertisement break offers to skip to its end', async () => {
     view.unmount();
 });
 
+test('a recording that fails part way carries on a little further, a few times', async () => {
+    const view = mount(playerElement);
+    Object.assign(state.player, { open: true, external: false, live: false, channel: false, error: '', title: 'Show',
+        src: 'stream?recording_id=2', seek: { url: 'stream?recording_id=2', duration: 1000, offset: 100 } });
+    await tick();
+    const video = view.root.querySelector('video');
+    for (const offset of [105, 115, 130]) {
+        video.dispatchEvent(new window.Event('error'));
+        await tick();
+        assert.equal(state.player.seek.offset, offset);
+        assert.equal(state.player.error, '');
+    }
+    video.dispatchEvent(new window.Event('error'));
+    await tick();
+    assert.match(state.player.error, /could not be played\. It stopped at 2:10\./);
+    Object.assign(state.player, { open: false, src: '', seek: null, error: '' });
+    await tick();
+    view.unmount();
+});
+
 test('a Fetch box keeps its remote and now-playing panel, and gains nothing meant for Phoenix', async () => {
     const booking = (await import('../www/js/booking.js')).default();
     const card = mount(boxElement, { box: addBox() });
