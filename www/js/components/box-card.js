@@ -234,6 +234,11 @@ const { defineComponent } = Vue;
             }
             return 0
         },
+        /** The figure shown: a little in use on a big drive must not read as none */
+        usedText() {
+            const {recordings_space: total, free_space: free} = this.box?.storage || {}
+            return !this.usedSpace && total > 0 && free < total ? '<1' : String(this.usedSpace)
+        },
         usedSpaceLabel() {
             if (this.box) {
               // the box gives its space in GB
@@ -308,7 +313,7 @@ const { defineComponent } = Vue;
         </div>
 
         <div v-if="box?.storage?.recordings_space > 0 || !box?.capabilities" class="d-flex justify-content-between small text-body-secondary mt-3 mb-1">
-          <span><i class="bi bi-hdd me-1" aria-hidden="true"></i>{{ usedSpace }}% used</span>
+          <span><i class="bi bi-hdd me-1" aria-hidden="true"></i>{{ usedText }}% used</span>
           <span>{{ usedSpaceLabel }}</span>
         </div>
         <div v-if="box?.storage?.recordings_space > 0 || !box?.capabilities" class="progress" style="height: .5rem;" role="progressbar" :aria-valuenow="usedSpace" aria-valuemin="0" aria-valuemax="100"

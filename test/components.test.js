@@ -1110,3 +1110,11 @@ test('each box shows which kind it is', () => {
     assert.equal(phoenixBox.root.querySelector('.box-icon').getAttribute('title'), 'Phoenix box');
     phoenixBox.unmount();
 });
+
+test('a little space in use on a big drive does not read as none', () => {
+    for (const [free, expected] of [[999, '<1% used'], [1000, '0% used'], [500, '50% used']]) {
+        const view = mount(boxElement, { box: addBox({ storage: { recordings_space: 1000, free_space: free } }) });
+        assert.ok(view.root.textContent.includes(expected), `${free} free: ${expected}`);
+        view.unmount();
+    }
+});
