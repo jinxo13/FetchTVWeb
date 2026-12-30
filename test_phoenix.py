@@ -206,6 +206,14 @@ class LibraryTests(PhoenixTestCase):
         self.assertIsNone(self.box_client.logo(int(self.radio)))
         self.assertIsNone(self.box_client.logo(1))
 
+    def test_logos_are_fetched_ahead(self):
+        self.fake.files['imagecache/1'] = b'\x89PNG...'
+        self.box_client.read_logos()
+        del self.fake.files['imagecache/1']
+        self.assertIsNotNone(self.box_client.logo(int(self.news)))
+        self.box_client.close()
+        self.box_client.read_logos()
+
     def test_live_channels(self):
         url = self.box_client.live_url(int(self.news))
         self.assertTrue(url.endswith('stream/channel/' + NEWS + '?profile=pass'))

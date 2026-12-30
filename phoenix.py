@@ -368,6 +368,13 @@ class PhoenixClient:
         self._guide_read = time.monotonic()
         logger.info('Phoenix --> guide read, %d listings', len(synopses))
 
+    def read_logos(self) -> None:
+        """Fetches the logos ahead of the pages, which ask for all of them at once"""
+        for key in list(self._channels):
+            if self._stop.is_set():
+                return
+            self.logo(key)
+
     def check(self) -> None:
         """Keeps up with the box, saying it is still there as a Fetch box's messages do; connects if it has not yet.
         A BOX message makes the pages load everything again."""
@@ -380,6 +387,7 @@ class PhoenixClient:
             if time.monotonic() - self._guide_read >= GUIDE_SEC or not self._guide_read:
                 self._read_channels(box)
                 self.read_guide()
+                self.read_logos()
                 changed = True
             changed = self._read_recordings(box) or changed
         except (tvheadend.TvheadendError, requests.RequestException) as error:

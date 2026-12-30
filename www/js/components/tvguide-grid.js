@@ -415,9 +415,9 @@ const guideElement = defineComponent({
         </div>
         <div v-for="channel in filteredChannels" :key="channel.channel.id" class="guide-row">
           <div class="channel">
-            <img v-if="boxLogos[channel.channel.id]" class="channel-logo channel-logo-md" :src="boxLogos[channel.channel.id]"
+            <img loading="lazy" v-if="boxLogos[channel.channel.id]" class="channel-logo channel-logo-md" :src="boxLogos[channel.channel.id]"
                  :alt="channel.channel.description" :title="channel.channel.description"/>
-            <img v-else class="channel-logo channel-logo-md channel-logo-plain" :src="channel.channel.image_url" :alt="channel.channel.description"
+            <img loading="lazy" v-else class="channel-logo channel-logo-md channel-logo-plain" :src="channel.channel.image_url" :alt="channel.channel.description"
                  :title="channel.channel.description"/>
             <button v-if="canWatch" type="button" class="btn btn-sm btn-link p-0 ms-1 watch-channel" title="Watch live"
                     :aria-label="'watch ' + channel.channel.name" @click="watchChannel(channel.channel)">

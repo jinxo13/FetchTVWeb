@@ -320,7 +320,7 @@ const channelsElement = defineComponent({
           <div v-else class="list-group list-group-flush">
             <div v-for="channel in chosen" :key="channel.channel_id" class="list-group-item item-row align-items-center py-2">
               <span class="text-body-secondary small text-end" style="width: 2rem;">{{ channel.number }}</span>
-              <img class="channel-logo channel-logo-md" :src="logo(channel.channel_id)" alt="">
+              <img loading="lazy" class="channel-logo channel-logo-md" :src="logo(channel.channel_id)" alt="">
               <div class="flex-grow-1 min-w-0">
                 <div class="fw-semibold text-truncate">{{ channel.name }}
                   <span v-if="picture(channel)" class="badge text-bg-secondary ms-1" :title="pictureTitle(channel)">{{ picture(channel) }}</span></div>
