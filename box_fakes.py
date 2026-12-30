@@ -189,11 +189,8 @@ class FakeTvheadend(_FakeServer):
         wanted = re.match(r'bytes=(\d+)-', handler.headers.get('Range', ''))
         self.ranges.append(handler.headers.get('Range'))
         start = int(wanted[1]) if wanted else 0
-        if wanted and start >= len(data) > 0:
-            handler.send_response(416)
-            handler.send_header('Content-Length', '0')
-            handler.end_headers()
-            return
+        if start >= len(data):
+            wanted, start = None, 0  # as Tvheadend: a range from the end on is ignored
         handler.send_response(206 if wanted else 200)
         if wanted:
             handler.send_header('Content-Range', f'bytes {start}-{len(data) - 1}/{len(data)}')

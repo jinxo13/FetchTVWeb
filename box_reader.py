@@ -184,7 +184,8 @@ def _added(url: str, position: int, first=None) -> Iterator[bytes]:
     try:
         response, skip = first if first is not None else open_at(url, position)
     except BoxReadError as err:
-        if err.status != 416:  # "nothing from there yet"
+        # "nothing from there yet": Tvheadend ignores a range that starts at the end and answers 200
+        if err.status not in (200, 416):
             raise
         return
     try:
