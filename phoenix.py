@@ -55,6 +55,10 @@ NOT_BOOKED = 'That recording is not booked'
 NOT_ON_BOX = 'That is no longer on the box'
 SEASON = re.compile(r'Season (\d+)')
 EPISODE = re.compile(r'Episode (\d+)')
+# some guides end the title with the episode: "Name S3 Ep. 4" or "Name: Season 3 Episode 4"
+NUMBERED = (re.compile(r' S(\d{1,4}) Ep\. (\d{1,5})$'), re.compile(r': Season (\d{1,4}) Episode (\d{1,5})$'))
+# the same two, as the end of a Tvheadend rule's pattern
+ANY_EPISODE = '( S[0-9]+ Ep[.] [0-9]+|: Season [0-9]+ Episode [0-9]+)?'
 
 
 def number(uuid: str) -> int:
@@ -75,8 +79,18 @@ def numbered(entries: list) -> dict:
     return result
 
 
+def split_title(title: str) -> tuple:
+    """(the programme's name, season, episode): the last two are '' when the title does not end with them"""
+    for pattern in NUMBERED:
+        found = pattern.search(title)
+        if found and found.start():
+            return title[:found.start()], found[1], found[2]
+    return title, '', ''
+
+
 def title_pattern(title: str) -> str:
-    return '^' + SPECIAL.sub(lambda found: '\\' + found[0], title) + '$'
+    """Matches that programme, whichever episode its title names"""
+    return '^' + SPECIAL.sub(lambda found: '\\' + found[0], title) + ANY_EPISODE + '$'
 
 
 def series_link(title: str) -> str:
@@ -86,7 +100,7 @@ def series_link(title: str) -> str:
 
 def rule_link(key: int, rule: dict) -> str:
     """The series link of a rule, made here or on the box; its number when it has no title to go by"""
-    pattern = str(rule.get('title') or '').removeprefix('^').removesuffix('$')
+    pattern = str(rule.get('title') or '').removeprefix('^').removesuffix('$').removesuffix(ANY_EPISODE)
     title = re.sub(r'\\(.)', r'\1', pattern)
     return series_link(title) if title else str(key)
 
@@ -159,16 +173,17 @@ def recording_json(key: int, entry: dict, links: dict) -> dict:
     """`links` are the series links of the rules, by number"""
     episode = str(entry.get('episode_disp') or '')
     season, part = SEASON.search(episode), EPISODE.search(episode)
+    name, title_season, title_part = split_title(entry.get('disp_title', ''))
     start, stop = entry.get('start', 0), entry.get('stop', 0)
     channel = entry.get('channel')
     autorec = entry.get('autorec')
     return {
-        'id': key, 'diskId': key, 'name': entry.get('disp_title', ''),
+        'id': key, 'diskId': key, 'name': name,
         'channelId': str(number(channel)) if channel else '', 'channelName': entry.get('channelname', ''),
         # one booked by time alone has no listing: its own number stands for it
         'programId': entry.get('broadcast') or key, 'epgProgramId': entry.get('broadcast') or key,
         'description': entry.get('disp_description', ''), 'episodeTitle': entry.get('disp_subtitle', ''),
-        'seriesNumber': season[1] if season else '', 'episodeNumber': part[1] if part else '',
+        'seriesNumber': season[1] if season else title_season, 'episodeNumber': part[1] if part else title_part,
         'seriesLinkId': links.get(number(autorec), '') if autorec else '',
         'programStartDate': start * 1000, 'programEndDate': stop * 1000,
         'startDate': entry.get('start_real', start) * 1000, 'endDate': entry.get('stop_real', stop) * 1000,
@@ -189,15 +204,16 @@ def series_json(key: int, rule: dict, channels: dict) -> dict:
 def guide_row(event: dict) -> list:
     """A listing as a row of Fetch's guide, in DEFAULT_PROGRAM_FIELDS order"""
     genres = event.get('genre') or []
-    episode = event.get('seasonNumber') or event.get('episodeNumber') or event.get('subtitle')
+    name, season, part = split_title(event.get('title', ''))
+    season, part = str(event.get('seasonNumber') or season), str(event.get('episodeNumber') or part)
+    episode = season or part or event.get('subtitle')
     values = {
         'id': event['eventId'], 'program_id': event['eventId'], 'synopsis_id': event['eventId'],
-        'title': event.get('title', ''), 'start': event['start'] * 1000, 'end': event['stop'] * 1000,
+        'title': name, 'start': event['start'] * 1000, 'end': event['stop'] * 1000,
         'rating': str(event.get('ageRating') or ''), 'warnings': '', 'flags': 0,
         'genre': GENRES.get(genres[0] >> 4, '') if genres else '',
-        'series_link': series_link(event.get('title', '')) if episode and event.get('title') else '',
-        'episode_title': event.get('subtitle', ''), 'series_no': str(event.get('seasonNumber') or ''),
-        'episode_no': str(event.get('episodeNumber') or ''), 'series_id': '',
+        'series_link': series_link(name) if episode and name else '',
+        'episode_title': event.get('subtitle', ''), 'series_no': season, 'episode_no': part, 'series_id': '',
     }
     return [values.get(name, '') for name in DEFAULT_PROGRAM_FIELDS]
 

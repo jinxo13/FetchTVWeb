@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import time
 import unittest
 from datetime import datetime
@@ -226,6 +227,22 @@ class LibraryTests(PhoenixTestCase):
         self.assertFalse(box.cancel_recording('999'))
         self.assertEqual(self.box_client.last_error, phoenix.NOT_BOOKED)
 
+    def test_an_episode_named_in_the_title(self):
+        self.assertEqual(phoenix.split_title('The Team S3 Ep. 304'), ('The Team', '3', '304'))
+        self.assertEqual(phoenix.split_title('A Show: Season 11 Episode 7'), ('A Show', '11', '7'))
+        for title in ('Episode 18', 'Channel S4', ''):
+            self.assertEqual(phoenix.split_title(title), (title, '', ''))
+        row = phoenix.guide_row({'eventId': 1, 'title': 'The Team S3 Ep. 304', 'start': 1, 'stop': 2})
+        for value in ('The Team', 'T:The Team', '3', '304'):
+            self.assertIn(value, row)
+        recorded = phoenix.recording_json(1, {'disp_title': 'The Team S3 Ep. 305'}, {})
+        self.assertEqual((recorded['name'], recorded['seriesNumber'], recorded['episodeNumber']), ('The Team', '3', '305'))
+        pattern = phoenix.title_pattern('The Team')
+        for title, matched in (('The Team', True), ('The Team S3 Ep. 4', True), ('A Show', False),
+                               ('The Team: Season 1 Episode 2', True), ('The Team Reunion', False)):
+            self.assertEqual(bool(re.match(pattern, title)), matched, title)
+        self.assertEqual(phoenix.rule_link(1, {'title': pattern}), 'T:The Team')
+
     def test_series(self):
         box, posts = self.box, self.fake.posts
         link = 'T:What? (Part 2)'
@@ -233,7 +250,7 @@ class LibraryTests(PhoenixTestCase):
         path, data = posts[-1]
         rule = json.loads(data['conf'])
         self.assertEqual((path, rule['title'], rule['channel'], rule['config_name']),
-                         ('api/dvr/autorec/create', r'^What\? \(Part 2\)$', NEWS, 'config1'))
+                         ('api/dvr/autorec/create', r'^What\? \(Part 2\)' + phoenix.ANY_EPISODE + '$', NEWS, 'config1'))
         self.assertEqual(phoenix.rule_link(1, rule), link)
         self.assertFalse(box.record_series(SimpleNamespace(series_link=link, channel_id='1')))
         self.assertTrue(box.cancel_series('', 'T:A Film'))
