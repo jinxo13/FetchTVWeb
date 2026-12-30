@@ -1275,3 +1275,64 @@ test('a Fetch box keeps its remote and now-playing panel, and gains nothing mean
     await tick();
     player.unmount();
 });
+
+test('a channel is recorded while watched, so it can be rewound; the recording goes when the player closes', async () => {
+    const watch = (await import('../www/js/watch.js')).default();
+    const now = Date.now();
+    const recordings = [];
+    const calls = stubFetch((path) => {
+        if (path === 'on_now') {
+            return { 7: { title: 'News', program_id: 70, epg_program_id: 70, start: now - 1000, end: now + 60000 } };
+        }
+        if (path === 'record_program') {
+            recordings.push({ id: '5', program_id: 70, channel_id: '7', terminal_id: state.boxes[tid].terminal_id,
+                record_start: now - 1000, record_end: now + 60000 });
+            state.activeRecordings = recordings;
+        }
+        if (path === 'active_recordings') {
+            return recordings;
+        }
+        if (path === 'stream_info') {
+            return { url: 'stream?recording_id=5', duration: 100, seekable: true };
+        }
+        return {};
+    });
+    addBox({ capabilities: { live: true, remote: false } });
+    const [tid] = Object.keys(state.boxes);
+    const settled = async () => {
+        for (let i = 0; i < 4; i++) {
+            await new Promise((done) => setTimeout(done, 0));
+        }
+        await tick();
+    };
+    const view = mount(playerElement);
+    const find = (selector) => view.root.querySelector(selector);
+    watch.showPlayer('One', '', { live: true, channel: true });
+    state.player.channelId = '7';
+    await settled();
+    assert.equal(find('.player-rewind').disabled, true, 'nothing to go back to until the stream starts');
+    state.player.src = 'live?channel_id=7';
+    await new Promise((done) => setTimeout(done, watch.LIVE_POLL_MSEC + 200));
+    await settled();
+    assert.equal(find('.player-rewind').disabled, false);
+    assert.equal(find('.player-record').textContent.trim(), 'Record', 'the recording to rewind in is not one kept');
+    find('.player-rewind').click();
+    await settled();
+    assert.equal(state.player.seek.offset, 70);
+    assert.match(state.player.src, /recording_id=5/);
+    find('.player-back-live').click();
+    await settled();
+    assert.equal(state.player.src, 'live?channel_id=7');
+    assert.equal(state.player.seek, null);
+    find('.player-record').click();
+    await settled();
+    assert.equal(state.player.keep, true);
+    assert.equal(find('.player-record').textContent.trim(), 'Stop recording');
+    find('.player-record').click();
+    await settled();
+    watch.closePlayer();
+    await watch.idle();
+    assert.ok(calls.some((c) => c.path === 'delete_recording' && c.params.recording_id === '5'));
+    state.activeRecordings = null;
+    view.unmount();
+});
