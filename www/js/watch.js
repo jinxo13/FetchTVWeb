@@ -12,6 +12,8 @@ export default function createWatch() {
         findLiveRecording,
         showPlayer,
         closePlayer,
+        savePosition,
+        startAt,
         watchRecording,
         watchLive,
         watchProgram,
@@ -119,7 +121,36 @@ function findLiveRecording(recordings, terminalId, channelId, now) {
 // was closed (or reopened for something else) does not start playing
 let playerSession = 0;
 
+/** Tells the server how far the recording in the player has been watched */
+function savePosition(request = utils.request) {
+    const {recording, seek, watched} = state.player;
+    if (!recording || !seek || watched === null) {
+        return;
+    }
+    const params = {terminal_id: recording.terminalId, recording_id: recording.recordingId,
+        position: Math.round(watched), duration: Math.round(seek.duration)};
+    Promise.resolve(request('save_position', params))
+        .catch((err) => console.log('Could not save how far this was watched: ' + err));
+}
+
+/** Answers the offer to resume: plays from `seconds`, 0 for the start */
+function startAt(seconds) {
+    const seek = state.player.seek;
+    state.player.resume = null;
+    if (seek) {
+        seekTo(seconds);
+    }
+}
+
+function forgetRecording() {
+    state.player.recording = null;
+    state.player.watched = null;
+    state.player.resume = null;
+}
+
 function showPlayer(title, src, options = {}) {
+    savePosition()
+    forgetRecording()
     cleanUpRecording()
     playerSession++;
     state.player.title = title;
@@ -152,6 +183,8 @@ function cleanUpRecording(request = utils.request) {
 }
 
 function closePlayer(request) {
+    savePosition(request);
+    forgetRecording();
     cleanUpRecording(request);
     playerSession++;
     // Dropping the source closes the connection, which stops the server's ffmpeg
@@ -184,6 +217,13 @@ async function watchRecording(recording, deps = {}) {
     const url = info?.url || streamUrl(recording.terminal_id, recording.id);
     state.player.seek = info?.seekable && info.duration > 0 ?
         {url, duration: info.duration, offset: 0, breaks: info.breaks || []} : null;
+    if (state.player.seek) {
+        state.player.recording = {terminalId: recording.terminal_id, recordingId: recording.id};
+        if (info.resume > 0 && info.resume < info.duration) {
+            state.player.resume = info.resume;  // play nothing until it is chosen where from
+            return;
+        }
+    }
     state.player.src = url;
 }
 

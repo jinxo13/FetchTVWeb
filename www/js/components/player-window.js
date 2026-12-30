@@ -16,6 +16,7 @@ const watch = myWatch();
 const MAX_RETRIES = 5;
 const RETRY_MSEC = 3000;
 const SKIP_SEC = 30;
+const SAVE_EVERY_SEC = 10;  // how often the position is saved while playing
 const MAX_RESUMES = 3;  // of a recording that stops with an error, each a little further on
 const RESUME_SKIP_SEC = 5;
 const AD_END_SEC = 2;  // nothing worth skipping is left of a break
@@ -49,6 +50,8 @@ const STYLE = `
   transparent 70%, var(--bs-secondary-color) 70%, transparent 80%); }
 .player-window.player-maximised .player-grip, .player-window:fullscreen .player-grip { display: none; }
 .player-window video { cursor: pointer; }
+.player-window .player-resume { position: absolute; inset: 0; z-index: 2; display: flex; flex-wrap: wrap;
+  align-content: center; justify-content: center; gap: .5rem; padding: 1rem; }
 .player-window .player-skip-ad { position: absolute; right: 1rem; bottom: 1rem; z-index: 2; }
 .player-window .player-controls .btn { line-height: 1; }
 .player-window .player-volume { width: 5rem; }
@@ -230,13 +233,33 @@ const playerElement = defineComponent({
         onTimeUpdate() {
             const seek = this.state.player.seek
             if (seek) {
-                this.position = Math.min(seek.duration, seek.offset + this.$refs.video.currentTime)
+                const played = this.$refs.video.currentTime
+                this.position = Math.min(seek.duration, seek.offset + played)
+                if (played > 0 && this.state.player.recording) {
+                    const last = this.state.player.watched
+                    this.state.player.watched = this.position
+                    if (last === null || Math.floor(last / SAVE_EVERY_SEC) !== Math.floor(this.position / SAVE_EVERY_SEC)) {
+                        watch.savePosition()
+                    }
+                }
             }
         },
         seek(seconds) {
             this.dragging = null
             this.position = Number(seconds)
             watch.seekTo(seconds)
+        },
+        startAt(seconds) {
+            this.position = seconds
+            watch.startAt(seconds)
+        },
+        onPause() {
+            this.playing = false
+            watch.savePosition()
+        },
+        onPageHide() {
+            watch.savePosition((path, params) =>
+                fetch(path + '?' + new URLSearchParams(params), {keepalive: true}))
         },
         skipAd() {
             if (this.adBreak) {
@@ -428,6 +451,7 @@ const playerElement = defineComponent({
             }
         }
         document.addEventListener('fullscreenchange', this.onFullscreenChange)
+        globalThis.addEventListener('pagehide', this.onPageHide)
         document.addEventListener('webkitfullscreenchange', this.onFullscreenChange)
         globalThis.addEventListener('resize', this.onViewResize)
     },
@@ -435,6 +459,7 @@ const playerElement = defineComponent({
         document.removeEventListener('fullscreenchange', this.onFullscreenChange)
         document.removeEventListener('webkitfullscreenchange', this.onFullscreenChange)
         globalThis.removeEventListener('resize', this.onViewResize)
+        globalThis.removeEventListener('pagehide', this.onPageHide)
     },
     template: `
     <div v-if="state.player.open && state.player.external" class="own-player-panel card shadow-lg" role="dialog"
@@ -477,10 +502,15 @@ const playerElement = defineComponent({
       <div class="player-screen">
         <video ref="video" autoplay playsinline disablepictureinpicture
                @click="togglePlay()" @dblclick="fullscreenSupported && toggleFullscreen()"
-               @play="playing = true" @pause="playing = false" @emptied="playing = false" @volumechange="onVolumeChange"
+               @play="playing = true" @pause="onPause" @emptied="playing = false" @volumechange="onVolumeChange"
                @waiting="waiting = !!state.player.src" @canplay="waiting = false" @error="onError" @playing="onPlaying" @timeupdate="onTimeUpdate"></video>
         <button v-if="adBreak" type="button" class="btn btn-light player-skip-ad" @click="skipAd()">Skip ad
           <i class="bi bi-skip-forward-fill" aria-hidden="true"></i></button>
+        <div v-if="state.player.resume" class="player-resume" role="group" aria-label="Where to play from">
+          <button type="button" class="btn btn-light player-resume-on" @click="startAt(state.player.resume)">
+            <i class="bi bi-play-fill" aria-hidden="true"></i> Resume from {{ formatTime(state.player.resume) }}</button>
+          <button type="button" class="btn btn-outline-light player-from-start" @click="startAt(0)">Start from the beginning</button>
+        </div>
         <div v-if="loadingText" class="player-loading" role="status">
           <span class="spinner-border" aria-hidden="true"></span>
           <span class="small">{{ loadingText }}</span>

@@ -1301,6 +1301,45 @@ test('a recording that fails part way carries on a little further, a few times',
     view.unmount();
 });
 
+test('a partly watched recording offers to resume, and the position is saved as it plays', async () => {
+    const calls = stubFetch(() => ({ url: 'stream?recording_id=2', duration: 1000, seekable: true, resume: 300 }));
+    const watch = (await import('../www/js/watch.js')).default();
+    const view = mount(playerElement);
+    const video = view.root.querySelector('video');
+    let current = 0;
+    Object.defineProperty(video, 'currentTime', { get: () => current, set: (v) => { current = v; }, configurable: true });
+    const saved = () => calls.filter((c) => c.path === 'save_position').map((c) => c.params.position);
+    for (const [button, src] of [['.player-resume-on', 'stream?recording_id=2&start=300'],
+        ['.player-from-start', 'stream?recording_id=2']]) {
+        await watch.watchRecording({ id: 2, terminal_id: 't1', name: 'Show' });
+        await tick();
+        assert.equal(state.player.src, '', 'nothing plays until it is chosen');
+        assert.match(view.root.querySelector('.player-resume-on').textContent, /Resume from 5:00/);
+        view.root.querySelector(button).click();
+        await tick();
+        assert.equal(state.player.src, src);
+        assert.equal(view.root.querySelector('.player-resume'), null);
+    }
+    calls.length = 0;
+    watch.closePlayer();
+    assert.deepEqual(saved(), [], 'closed before anything played: what was saved is kept');
+
+    await watch.watchRecording({ id: 2, terminal_id: 't1', name: 'Show' });
+    view.root.querySelector('.player-resume-on') || await tick();
+    watch.startAt(300);
+    await tick();
+    calls.length = 0;
+    for (const at of [1, 2, 12]) {
+        current = at;
+        video.dispatchEvent(new window.Event('timeupdate'));
+    }
+    video.dispatchEvent(new window.Event('pause'));
+    window.dispatchEvent(new window.Event('pagehide'));
+    watch.closePlayer();
+    assert.deepEqual(saved(), ['301', '312', '312', '312', '312']);
+    view.unmount();
+});
+
 test('a Fetch box keeps its remote and now-playing panel, and gains nothing meant for Phoenix', async () => {
     const booking = (await import('../www/js/booking.js')).default();
     const card = mount(boxElement, { box: addBox() });

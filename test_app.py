@@ -1421,6 +1421,19 @@ class StreamInfoTests(BoxFolderTestCase):
             (Path(folder) / "adbreaks" / "1.edl").mkdir()  # cannot be read
             self.assertEqual(self.get("/stream_info", terminal_id=TID, recording_id="1").json["breaks"], [])
 
+    def test_how_far_it_was_watched_is_remembered(self):
+        self.add_recording("7", clocked_stream(30))
+        query = {"terminal_id": TID, "recording_id": "1"}
+        with TemporaryDirectory() as folder, patch.object(app, "DATA_DIR", Path(folder)):
+            self.assertIsNone(self.get("/stream_info", **query).json["resume"])
+            self.assertEqual(self.get("/save_position", position="300", duration="3000", **query).status_code, 200)
+            self.assertEqual(self.get("/stream_info", **query).json["resume"], 300)
+            for bad in ({}, {"position": "x", "duration": "1"}, {"position": "nan", "duration": "1"}):
+                self.assertEqual(self.get("/save_position", **query, **bad).status_code, 400, bad)
+            self.assertEqual(self.get("/save_position", terminal_id=TID, recording_id="9").status_code, 422)
+            (Path(folder) / "positions.tmp").mkdir()  # cannot be written
+            self.assertEqual(self.get("/save_position", position="400", duration="3000", **query).status_code, 500)
+
     def test_a_recording_still_being_made_plays_from_the_start(self):
         self.add_recording("7", clocked_stream(30))
         self.fake.growing.add("7")

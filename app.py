@@ -32,6 +32,7 @@ import channels
 import connection
 import discovery
 import phoenix
+import positions
 import pvr_artwork
 import tvheadend
 from release_version import VERSION
@@ -80,7 +81,7 @@ stream_slots = threading.BoundedSemaphore(MAX_STREAMS)
 STREAM_WAIT_SEC = 5
 SERVER_THREADS = MAX_STREAMS * 2 + 6
 ACTION_ENDPOINTS = frozenset({
-    'stream', 'stream_info', 'login', 'logout',
+    'stream', 'stream_info', 'save_position', 'login', 'logout',
     'send_remote_key', 'set_standby', 'change_channel', 'cancel_recording', 'cancel_series', 'record_series',
     'record_program', 'delete_recording', 'delete_recordings', 'download',
     'start_channel_scan', 'stop_channel_scan', 'set_channel_region', 'forget_channel_scan',
@@ -882,7 +883,36 @@ def stream_info():
         'duration': round(timeline.duration, 1) if timeline else None,
         'seekable': timeline is not None,
         'breaks': __ad_breaks(recording),
+        'resume': positions.get(__positions_file(), __position_key()),
     })
+
+
+def __positions_file() -> Path:
+    return DATA_DIR / 'positions.json'
+
+
+def __position_key() -> str:
+    return f"{request.args['terminal_id']}/{request.args['recording_id']}"
+
+
+@app.route('/save_position', methods=['GET'])
+def save_position():
+    """How far a recording has been watched"""
+    _, error = __recording_arg()
+    if error:
+        return error
+    try:
+        position, duration = float(request.args['position']), float(request.args['duration'])
+    except (KeyError, ValueError):
+        position = duration = math.nan
+    if not (math.isfinite(position) and math.isfinite(duration) and position >= 0):
+        return __error_response('position and duration must be numbers of seconds', 400)
+    try:
+        positions.save(__positions_file(), __position_key(), position, duration)
+    except OSError as err:
+        logger.warning('Could not save %s: %s', __positions_file(), err)
+        return __error_response('The position could not be saved', 500)
+    return __valid_response({})
 
 
 def __ad_breaks(recording):

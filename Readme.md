@@ -120,6 +120,9 @@ the binaries.
 - **Which video is played**: a recording lists many services, but only the recorded service's
   streams are present. The player picks the first service that has video, with its own first audio.
   A recording that has only just started may not be readable for a few seconds, the player retries.
+- **Resume**: how far you have watched a recording is saved on the server, so playing it again in any browser
+  offers to resume or start from the beginning. Nothing is kept for less than a minute in, or once the last two
+  minutes are reached. It does not apply to your own player.
 - **Seeking**: a finished recording has a seek bar under the video, with buttons to skip back and
   forward 30 seconds. The browser cannot seek in a stream that is converted as it plays, so the
   server starts a new one from the chosen time: it finds that time in the recording from the
