@@ -7,6 +7,7 @@ import re
 import socketserver
 import struct
 import threading
+import urllib.parse
 
 from box_reader import IN_PROGRESS_SIZE, PACKET
 
@@ -147,6 +148,7 @@ class FakeTvheadend(_FakeServer):
         self.username, self.password = username, password
         self.files: dict[str, bytes] = {}  # recordings, channels and logos, served as they are
         self.ranges: list = []
+        self.posts: list = []  # (path, form sent)
         self.forbidden: set[str] = set()
         self.paths: list[str] = []
         self.answers = {
@@ -156,7 +158,7 @@ class FakeTvheadend(_FakeServer):
             'api/dvr/config/grid': {'entries': []},
             **{f'api/{path}': {'entries': []} for path in (
                 'channeltag/grid', 'dvr/entry/grid_finished', 'dvr/entry/grid_upcoming', 'dvr/autorec/grid',
-                'mpegts/mux/grid', 'mpegts/network/grid', 'status/inputs')},
+                'mpegts/mux/grid', 'mpegts/network/grid', 'status/inputs', 'status/subscriptions')},
             'comet/poll': {'messages': [{'notificationClass': 'accessUpdate', 'freediskspace': 3 * 1024 ** 3,
                                          'totaldiskspace': 4 * 1024 ** 3}]},
         }
@@ -211,6 +213,9 @@ class FakeTvheadend(_FakeServer):
             status, body = 404, b''
         else:
             self.paths.append(path)
+            sent = handler.rfile.read(int(handler.headers.get('Content-Length') or 0)).decode()
+            if sent:
+                self.posts.append((path, dict(urllib.parse.parse_qsl(sent))))
             answer = self.answers[path]
             status, body = 200, answer if isinstance(answer, bytes) else json.dumps(answer).encode()
         handler.send_response(status)

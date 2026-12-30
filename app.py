@@ -72,7 +72,7 @@ PROBE_TIMEOUT_SEC = 20
 STREAM_CHUNK_SIZE = 64 * 1024
 # How much of a recording or channel ffprobe is given when it cannot fetch it itself (it needs a login)
 PROBE_SIZE = 2 * 1024 * 1024
-NOT_ON_PHOENIX = 'Not available on a Phoenix box yet'
+NOT_ON_PHOENIX = 'Not available on a Phoenix box'
 MAX_ENCODED_HEIGHT = 720  # converted video is scaled down to this many lines
 stream_slots = threading.BoundedSemaphore(MAX_STREAMS)
 # Seeking starts a new stream before the server notices that the browser dropped the old one, so a new
@@ -281,6 +281,8 @@ def __error_response(err: str, status_code: int):
 def __not_sent():
     """pyfetchtv sends nothing while its connection to Fetch is down, and does not send it later"""
     if isinstance(fetchtv, phoenix.PhoenixClient):
+        if fetchtv.last_error:
+            return __error_response(fetchtv.last_error, 502)
         return __error_response(NOT_ON_PHOENIX, 501)
     return __error_response(NOT_SENT, 503)
 

@@ -45,6 +45,15 @@ const { defineComponent } = Vue;
         'program-poster': myProgramPoster().posterElement
     },
     methods: {
+        tunerIcon(tuner) {
+            if (!tuner) {
+                return 'bi-check-circle text-success'
+            }
+            return tuner.use === 'Recording' ? 'bi-record-circle text-danger' : 'bi-play-circle text-primary'
+        },
+        tunerTitle(tuner) {
+            return tuner ? [tuner.use || 'In use', tuner.channels?.join(', ')].filter(Boolean).join(': ') : 'Free'
+        },
         getTime: utils.getTime,
         getData: utils.getData,
         displayData: utils.displayData,
@@ -165,7 +174,15 @@ const { defineComponent } = Vue;
             }
             return {url: 'https://www.fetchtv.com.au/', title: "Open Fetch's website"}
         },
+        /** One entry per tuner: what is using it, or null while it is free */
+        tunerSlots() {
+            const {total = 0, busy = []} = this.tuners || {}
+            return Array.from({length: total}, (_, index) => busy[index] || null)
+        },
         fetchBoxTitle() {
+            if (this.isPhoenix) {
+                return `Tvheadend on ${this.box.ip_address}`
+            }
             if (this.box) {
                 return `${this.box.hardware.name} (${this.box.hardware.type}) - ${this.box.ip_address}`
             }
@@ -273,13 +290,22 @@ const { defineComponent } = Vue;
           <div v-if="accountRelease">Account release · {{ accountRelease }}</div>
         </div>
 
-        <div v-if="box?.server_version" class="small text-body-secondary">Tvheadend · {{ box.server_version }}</div>
-        <div v-if="box?.latest_release" class="small text-body-secondary box-release">
-          Latest Phoenix release: <a :href="box.latest_release.url" target="_blank" rel="noopener noreferrer">{{
-            box.latest_release.version }}</a></div>
-        <div v-if="tuners" class="small text-body-secondary box-tuners">
-          <i class="bi bi-broadcast-pin me-1" aria-hidden="true"></i>Aerial tuners: {{ tuners.in_use }} in use,
-          {{ tuners.total - tuners.in_use }} free</div>
+
+        <div v-if="tuners" class="box-tuners mt-3">
+          <div class="d-flex justify-content-between small text-body-secondary mb-1">
+            <span><i class="bi bi-broadcast-pin me-1" aria-hidden="true"></i>Aerial tuners</span>
+            <span class="tuners-free">{{ tuners.total - tuners.in_use }} of {{ tuners.total }} free</span>
+          </div>
+          <div class="d-flex gap-2">
+            <div v-for="(tuner, index) in tunerSlots" :key="index" :title="tunerTitle(tuner)"
+                 :class="['tuner', 'flex-fill', 'min-w-0', 'rounded-3', 'border', 'px-2', 'py-1', 'text-center', 'small',
+                          tuner ? 'border-primary bg-primary-subtle' : 'border-success-subtle']">
+              <div class="fw-semibold text-truncate">
+                <i :class="['bi', 'me-1', tunerIcon(tuner)]" aria-hidden="true"></i>{{ tuner ? tuner.use || 'In use' : 'Free' }}</div>
+              <div class="text-truncate text-body-secondary">{{ tuner?.channels?.join(', ') || (tuner ? '' : 'Ready') }}</div>
+            </div>
+          </div>
+        </div>
 
         <div v-if="box?.storage?.recordings_space > 0 || !box?.capabilities" class="d-flex justify-content-between small text-body-secondary mt-3 mb-1">
           <span><i class="bi bi-hdd me-1" aria-hidden="true"></i>{{ usedSpace }}% used</span>
@@ -289,11 +315,15 @@ const { defineComponent } = Vue;
              aria-label="Recording space used">
           <div :class="['progress-bar', spaceClass]" :style="{width: usedSpace + '%'}"></div>
         </div>
-        <div v-if="box?.capabilities?.booking === false" class="small text-body-secondary mt-3" role="note">
-          Recordings are booked, cancelled and deleted on the box itself for now.</div>
         <div class="box-counts small text-body-secondary mt-2">
           <span class="me-3"><strong class="text-body">{{ (this.box) ? this.recordingCount : 'Unknown' }}</strong> recordings</span>
           <span v-if="!box?.capabilities"><strong class="text-body">{{ (this.box) ? this.pendingDeleteCount : 'Unknown' }}</strong> waiting to be deleted</span>
+        </div>
+
+        <div v-if="box?.server_version || box?.latest_release" class="box-versions small text-body-secondary border-top mt-3 pt-2">
+          <div v-if="box.server_version">Tvheadend {{ box.server_version.split('~')[0] }}</div>
+          <div v-if="box.latest_release" class="box-release">Latest Phoenix release:
+            <a :href="box.latest_release.url" target="_blank" rel="noopener noreferrer">{{ box.latest_release.version }}</a></div>
         </div>
 
         <modal-channels v-if="this.box.channels" :boxId="this.box.terminal_id"/>

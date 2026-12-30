@@ -1,7 +1,9 @@
+import json
 import logging
 import time
 import unittest
 from datetime import datetime
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import box_reader
@@ -46,6 +48,10 @@ def library(fake: FakeTvheadend) -> None:
     fake.answers['api/dvr/entry/grid_upcoming'] = {'entries': [
         entry(NEWS, 'Evening Bulletin', 'recording', broadcast=11), entry(SPORT, 'Later', 'scheduled')]}
     fake.answers['api/dvr/autorec/grid'] = {'entries': [{'uuid': SPECIAL, 'title': 'A Film', 'channel': NEWS}]}
+    fake.answers['api/dvr/config/grid'] = {'entries': [{'uuid': 'config1', 'name': ''}]}
+    for path in ('entry/create_by_event', 'entry/stop', 'entry/cancel', 'entry/remove', 'autorec/create'):
+        fake.answers['api/dvr/' + path] = {}
+    fake.answers['api/idnode/delete'] = {}
 
 
 class PhoenixTestCase(unittest.TestCase):
@@ -99,12 +105,11 @@ class ClientTests(PhoenixTestCase):
         data = box.to_dict()
         self.assertEqual((data['terminal_id'], data['ip_address'], data['server_version']),
                          ('phoenix', '127.0.0.1', '4.3-test'))
-        self.assertEqual(data['capabilities'],
-                         {'remote': False, 'booking': False, 'delete': False, 'scan': False, 'live': True})
+        self.assertEqual(data['capabilities'], {'remote': False, 'scan': False, 'live': True})
         self.assertEqual((box.storage.free_space, box.storage.recordings_space), (3, 4))
         self.assertEqual((client.get_epg(), client.find_program('x'), client.messages), ({}, [], []))
         self.assertIsNone(box.get_current_program())
-        self.assertFalse(box.send_key('Power') or box.record_program(None) or box.is_alive())
+        self.assertFalse(box.send_key('Power') or box.play_channel('1') or box.is_alive())
 
     def test_each_check_says_the_box_is_there(self):
         client = self.client()
@@ -194,12 +199,61 @@ class LibraryTests(PhoenixTestCase):
         series = self.box.recordings.series[0]
         self.assertEqual((series.name, series.channel_name, series.id), ('A Film', 'Example One HD', film.series_id))
 
-    def test_a_change_makes_the_pages_reload(self):
+    def test_a_change_is_told_as_a_fetch_box_tells_it(self):
         self.box_client.check()
         self.box_client.check()
         self.fake.answers['api/dvr/entry/grid_finished'] = {'entries': []}
+        before = len(self.box_client.messages)
         self.box_client.check()
-        self.assertEqual([m.group.name for m in self.box_client.messages][-2:], ['STATE', 'BOX'])
+        told = self.box_client.messages[before:]
+        self.assertEqual([m.command.name for m in told],
+                         ['RECORDINGS_DELETE', 'FUTURE_RECORDINGS_LIST', 'SERIES_TAG_LIST', 'I_AM_ALIVE'])
+        self.assertEqual(told[0].message, [{'id': phoenix.number(FILM)}])
+        self.fake.answers['api/dvr/entry/grid_finished'] = {'entries': [{'uuid': FILM, 'disp_title': 'A Film'}]}
+        self.box_client.check()
+        self.assertIn('RECORDING_UPDATED', [m.command.name for m in self.box_client.messages])
+
+    def test_booking_and_cancelling(self):
+        box, posts = self.box, self.fake.posts
+        self.assertTrue(box.record_program(SimpleNamespace(program_id='11')))  # booked already
+        self.assertEqual(posts, [])
+        self.assertTrue(box.record_program(SimpleNamespace(program_id='12')))
+        self.assertEqual(posts[-1], ('api/dvr/entry/create_by_event', {'event_id': '12', 'config_uuid': 'config1'}))
+        self.assertTrue(box.cancel_recording('11'))  # being recorded: stopped, not thrown away
+        self.assertEqual(posts[-1], ('api/dvr/entry/stop', {'uuid': NEWS}))
+        self.assertTrue(box.cancel_recording(str(phoenix.number(SPORT))))  # booked by time, so by its number
+        self.assertEqual(posts[-1], ('api/dvr/entry/cancel', {'uuid': SPORT}))
+        self.assertFalse(box.cancel_recording('999'))
+        self.assertEqual(self.box_client.last_error, phoenix.NOT_BOOKED)
+
+    def test_series(self):
+        box, posts = self.box, self.fake.posts
+        link = 'T:What? (Part 2)'
+        self.assertTrue(box.record_series(SimpleNamespace(series_link=link, channel_id=self.news)))
+        path, data = posts[-1]
+        rule = json.loads(data['conf'])
+        self.assertEqual((path, rule['title'], rule['channel'], rule['config_name']),
+                         ('api/dvr/autorec/create', r'^What\? \(Part 2\)$', NEWS, 'config1'))
+        self.assertEqual(phoenix.rule_link(1, rule), link)
+        self.assertFalse(box.record_series(SimpleNamespace(series_link=link, channel_id='1')))
+        self.assertTrue(box.cancel_series('', 'T:A Film'))
+        self.assertEqual(posts[-1], ('api/idnode/delete', {'uuid': SPECIAL}))
+        self.assertFalse(box.cancel_series('', 'T:Nothing'))
+        self.assertEqual(phoenix.rule_link(7, {'name': 'by time'}), '7')
+
+    def test_deleting(self):
+        self.assertFalse(self.box.delete_recordings([123]))
+        self.assertEqual((self.box_client.last_error, self.fake.posts), (phoenix.NOT_ON_BOX, []))
+        self.assertTrue(self.box.delete_recordings([phoenix.number(FILM), phoenix.number(NEWS)]))
+        self.assertEqual(self.fake.posts, [('api/dvr/entry/remove', {'uuid': FILM}),
+                                           ('api/dvr/entry/remove', {'uuid': NEWS})])
+
+    def test_a_user_who_may_not_record_is_told_so(self):
+        self.fake.forbidden.add('api/dvr/config/grid')
+        self.assertFalse(self.box.record_program(SimpleNamespace(program_id='12')))
+        self.assertIn('not allowed', self.box_client.last_error)
+        self.fake.forbidden.add('api/dvr/entry/remove')
+        self.assertFalse(self.box.delete_recordings([phoenix.number(FILM)]))
 
     def test_two_ids_with_one_number(self):
         first, second = {'uuid': 'a' * 32}, {'uuid': 'a' * 13 + 'b' * 19}
@@ -243,12 +297,15 @@ class LibraryTests(PhoenixTestCase):
             {'networkname': 'Aerial', 'max_streams': 3}, {'networkname': 'Internet', 'max_streams': 4}]}
         self.fake.answers['api/status/inputs'] = {'entries': [
             {'stream': 'UHF 41 in Aerial'}, {'stream': 'Channel 7 in Internet'}]}
+        self.fake.answers['api/status/subscriptions'] = {'entries': [
+            {'service': 'IPTV #1/Aerial/UHF 41 in Aerial/Example', 'channel': 'Example One', 'title': 'DVR: A Film'}]}
         self.box_client._guide_read = 0.0
         self.box_client.check()
-        self.assertEqual(self.box.tuners, {'total': 3, 'in_use': 1})
-        self.assertEqual(self.box.to_dict()['tuners'], {'total': 3, 'in_use': 1})
+        busy = [{'channels': ['Example One'], 'use': 'Recording'}]
+        self.assertEqual(self.box.tuners, {'total': 3, 'in_use': 1, 'busy': busy})
+        self.assertEqual(self.box.to_dict()['tuners']['busy'], busy)
         self.box_client.check()
-        self.assertEqual(self.box_client.messages[-1].message['tuners'], {'total': 3, 'in_use': 1})
+        self.assertEqual(self.box_client.messages[-1].message['tuners']['in_use'], 1)
         self.fake.forbidden.add('api/status/inputs')
         self.box_client.check()
         self.assertIsNone(self.box.tuners)

@@ -1,13 +1,14 @@
 """A Phoenix box (a Fetch box running Tvheadend) in the shape pyfetchtv gives a Fetch box, so the rest of the app
 works with either.
 
-It reads the guide, channels and recordings, and gives the recordings and live channels to play. Booking, cancelling
-and deleting are not there yet: those calls send nothing.
+It reads the guide, channels and recordings, gives the recordings and live channels to play, and books, cancels and
+deletes recordings. A series is a Tvheadend rule for one title on one channel.
 
 The app and its pages use numbers for ids, Tvheadend 32-character ones: see number().
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 import threading
@@ -46,6 +47,12 @@ IMAGE_TYPES = ((b'\x89PNG', 'image/png'), (b'\xff\xd8\xff', 'image/jpeg'), (b'GI
 # the first half of a DVB content type
 GENRES = {1: 'Movie', 2: 'News', 3: 'Entertainment', 4: 'Sport', 5: 'Children', 6: 'Music', 7: 'Arts',
           8: 'Current affairs', 9: 'Education', 10: 'Lifestyle'}
+# what a title must have escaped to be matched as it is (Tvheadend rules are regular expressions)
+SPECIAL = re.compile(r'[.^$*+?{}\[\]\\|()]')
+# who is using a tuner, by what its subscription is called
+RECORDING_USE, WATCHING_USE = 'Recording', 'Watching'
+NOT_BOOKED = 'That recording is not booked'
+NOT_ON_BOX = 'That is no longer on the box'
 SEASON = re.compile(r'Season (\d+)')
 EPISODE = re.compile(r'Episode (\d+)')
 
@@ -66,6 +73,22 @@ def numbered(entries: list) -> dict:
         if result.setdefault(key, entry) is not entry:
             logger.warning('Phoenix --> two ids start the same way, leaving out %s', entry['uuid'])
     return result
+
+
+def title_pattern(title: str) -> str:
+    return '^' + SPECIAL.sub(lambda found: '\\' + found[0], title) + '$'
+
+
+def series_link(title: str) -> str:
+    """What ties a programme to the series rule for its title"""
+    return 'T:' + title
+
+
+def rule_link(key: int, rule: dict) -> str:
+    """The series link of a rule, made here or on the box; its number when it has no title to go by"""
+    pattern = str(rule.get('title') or '').removeprefix('^').removesuffix('$')
+    title = re.sub(r'\\(.)', r'\1', pattern)
+    return series_link(title) if title else str(key)
 
 
 def probe(client: tvheadend.Tvheadend) -> dict:
@@ -95,6 +118,15 @@ def probe(client: tvheadend.Tvheadend) -> dict:
     return result
 
 
+def tuner_use(stream: str, subscriptions: list) -> dict:
+    """What is using the tuner that receives `stream`: {channels, use}"""
+    users = [item for item in subscriptions if stream in str(item.get('service', ''))]
+    use = WATCHING_USE if users else ''
+    if any(str(item.get('title', '')).startswith('DVR') for item in users):
+        use = RECORDING_USE
+    return {'channels': sorted({str(item['channel']) for item in users if item.get('channel')}), 'use': use}
+
+
 class PhoenixGuideChannel(EpgChannel):
     """A guide channel whose logo comes through the app, not from Fetch"""
 
@@ -121,7 +153,8 @@ def channel_json(key: int, channel: dict, radio: bool) -> dict:
             'isAudio': radio, 'isVideo': not radio}
 
 
-def recording_json(key: int, entry: dict) -> dict:
+def recording_json(key: int, entry: dict, links: dict) -> dict:
+    """`links` are the series links of the rules, by number"""
     episode = str(entry.get('episode_disp') or '')
     season, part = SEASON.search(episode), EPISODE.search(episode)
     start, stop = entry.get('start', 0), entry.get('stop', 0)
@@ -130,10 +163,11 @@ def recording_json(key: int, entry: dict) -> dict:
     return {
         'id': key, 'diskId': key, 'name': entry.get('disp_title', ''),
         'channelId': str(number(channel)) if channel else '', 'channelName': entry.get('channelname', ''),
-        'programId': entry.get('broadcast', 0), 'epgProgramId': entry.get('broadcast', 0),
+        # one booked by time alone has no listing: its own number stands for it
+        'programId': entry.get('broadcast') or key, 'epgProgramId': entry.get('broadcast') or key,
         'description': entry.get('disp_description', ''), 'episodeTitle': entry.get('disp_subtitle', ''),
         'seriesNumber': season[1] if season else '', 'episodeNumber': part[1] if part else '',
-        'seriesLinkId': str(number(autorec)) if autorec else '',
+        'seriesLinkId': links.get(number(autorec), '') if autorec else '',
         'programStartDate': start * 1000, 'programEndDate': stop * 1000,
         'startDate': entry.get('start_real', start) * 1000, 'endDate': entry.get('stop_real', stop) * 1000,
         # in KB, as a Fetch box gives it; one only just started counts, so that it is listed
@@ -143,7 +177,8 @@ def recording_json(key: int, entry: dict) -> dict:
 
 def series_json(key: int, rule: dict, channels: dict) -> dict:
     channel = channels.get(number(rule['channel'])) if rule.get('channel') else None
-    return {'id': str(key), 'name': rule.get('title') or rule.get('name', ''),
+    link = rule_link(key, rule)
+    return {'id': link, 'name': link[2:] if link.startswith('T:') else rule.get('name', ''),
             'channelId': str(number(rule['channel'])) if channel else '',
             'channelName': channel.get('name', '') if channel else '',
             'channelNumber': channel.get('number', 0) if channel else 0}
@@ -152,11 +187,13 @@ def series_json(key: int, rule: dict, channels: dict) -> dict:
 def guide_row(event: dict) -> list:
     """A listing as a row of Fetch's guide, in DEFAULT_PROGRAM_FIELDS order"""
     genres = event.get('genre') or []
+    episode = event.get('seasonNumber') or event.get('episodeNumber') or event.get('subtitle')
     values = {
         'id': event['eventId'], 'program_id': event['eventId'], 'synopsis_id': event['eventId'],
         'title': event.get('title', ''), 'start': event['start'] * 1000, 'end': event['stop'] * 1000,
         'rating': str(event.get('ageRating') or ''), 'warnings': '', 'flags': 0,
-        'genre': GENRES.get(genres[0] >> 4, '') if genres else '', 'series_link': '',
+        'genre': GENRES.get(genres[0] >> 4, '') if genres else '',
+        'series_link': series_link(event.get('title', '')) if episode and event.get('title') else '',
         'episode_title': event.get('subtitle', ''), 'series_no': str(event.get('seasonNumber') or ''),
         'episode_no': str(event.get('episodeNumber') or ''), 'series_id': '',
     }
@@ -164,17 +201,18 @@ def guide_row(event: dict) -> list:
 
 
 class PhoenixBox(SetTopBox):
-    def __init__(self, ip_address: str, version: str):
+    def __init__(self, client: 'PhoenixClient', ip_address: str, version: str):
         super().__init__({
             'sysInfo': {'terminalId': TERMINAL_ID, 'label': 'Phoenix', 'hardwareName': 'Phoenix',
                         'hardwareType': 'Tvheadend'},
             'ipAddress': ip_address,
             'state': {'playBackState': 'IDLE'},
         })
+        self._client = client
         # these go to the pages with the rest of the box: what they should not offer
-        self.capabilities = {'remote': False, 'booking': False, 'delete': False, 'scan': False, 'live': True}
+        self.capabilities = {'remote': False, 'scan': False, 'live': True}
         self.server_version = version
-        self.tuners = None  # {'total', 'in_use'}, when the box says
+        self.tuners = None  # {'total', 'in_use', 'busy': [{'channels', 'use'}]}, when the box says
         self.web_url = ''  # Tvheadend's own pages
         self.latest_release = None  # {'version', 'url'} of the newest Phoenix
 
@@ -194,11 +232,26 @@ class PhoenixBox(SetTopBox):
     def get_current_program(self):
         return None
 
-    # Nothing on the network controls a Phoenix box, and booking is not there yet: nothing is sent
+    # Nothing on the network works a Phoenix box's remote: nothing is sent
     def send_key(self, *_args) -> bool:
         return False
 
-    play_channel = record_program = record_series = cancel_recording = cancel_series = delete_recordings = send_key
+    play_channel = send_key
+
+    def record_program(self, params) -> bool:
+        return self._client.record(params.program_id)
+
+    def record_series(self, params) -> bool:
+        return self._client.record_series(params.series_link, params.channel_id)
+
+    def cancel_recording(self, program_id) -> bool:
+        return self._client.cancel(program_id)
+
+    def cancel_series(self, _program_id, link: str) -> bool:
+        return self._client.cancel_series(link)
+
+    def delete_recordings(self, recording_ids: list) -> bool:
+        return self._client.delete(recording_ids)
 
     def is_alive(self) -> bool:
         return False
@@ -220,6 +273,11 @@ class PhoenixClient:
         self._synopses: dict = {}
         self._guide_read = 0.0
         self._shown = None  # what the recordings looked like last time
+        self._upcoming: dict = {}  # Tvheadend's entries and rules, by number
+        self._finished: dict = {}
+        self._rules: dict = {}
+        self._lock = threading.RLock()  # reading and changing the recordings
+        self.last_error = ''  # why the box did not do the last thing asked
         self._logos: dict = {}
         self._tuner_networks: dict = {}  # name: how many of its multiplexes can be received at once
         self._messages: deque = deque(maxlen=MAX_MESSAGES)
@@ -305,7 +363,7 @@ class PhoenixClient:
     def _connect(self) -> bool:
         try:
             info = self.server.server_info()
-            box = PhoenixBox(tvheadend.resolve_home(self.server.address), str(info.get('sw_version', '')))
+            box = PhoenixBox(self, tvheadend.resolve_home(self.server.address), str(info.get('sw_version', '')))
             box.web_url = self.server.url('')
             self._read_channels(box)
             self._read_recordings(box)
@@ -342,18 +400,21 @@ class PhoenixClient:
         box.dvb_channels.update(boxes)
         self.epg_channels = guide
 
-    def _read_recordings(self, box: PhoenixBox) -> bool:
-        """Takes the recordings, scheduled ones and series rules. True if they differ from last time."""
+    def _read_recordings(self, box: PhoenixBox) -> None:
+        """Takes the recordings, scheduled ones and series rules, and tells the pages what changed"""
         finished = numbered(self._list('dvr/entry/grid_finished'))
         upcoming = numbered(self._list('dvr/entry/grid_upcoming'))
         rules = numbered(self._list('dvr/autorec/grid'))
+        links = {key: rule_link(key, rule) for key, rule in rules.items()}
 
         def recording(key, entry):
             url = self.server.file_url(f"dvrfile/{entry['uuid']}", entry.get('sched_status') == 'recording')
-            return PhoenixRecording(box, recording_json(key, entry), url)
+            return PhoenixRecording(box, recording_json(key, entry, links), url)
 
         running = {key: entry for key, entry in upcoming.items() if entry.get('sched_status') == 'recording'}
         items = {key: recording(key, entry) for key, entry in {**finished, **running}.items()}
+        self._finished, self._upcoming, self._rules = finished, upcoming, rules
+        before = set(box.recordings.items)
         box.recordings.items.clear()
         box.recordings.items.update(items)
         box.recordings.future.clear()
@@ -365,8 +426,95 @@ class PhoenixClient:
             box.set_space(None)
         shown = (sorted(items), sorted((key, e.get('sched_status'), e.get('start')) for key, e in upcoming.items()),
                  sorted(rules))
-        changed, self._shown = shown != self._shown, shown
-        return changed
+        if self._shown not in (None, shown):
+            self._publish_recordings(box, before)
+        self._shown = shown
+
+    def _publish_recordings(self, box: PhoenixBox, before: set) -> None:
+        """The messages a Fetch box sends when its recordings change"""
+        items = box.recordings.items
+        gone = [{'id': key} for key in before - set(items)]
+        if gone:
+            self._publish(MessageType.RECORDINGS, MessageTypeIn.RECORDINGS_DELETE, gone)
+        for key in set(items) - before:
+            self._publish(MessageType.RECORDING, MessageTypeIn.RECORDING_UPDATED, items[key].to_dict())
+        self._publish(MessageType.FUTURE_RECORDINGS, MessageTypeIn.FUTURE_RECORDINGS_LIST,
+                      [item.to_dict() for item in box.recordings.future.values()])
+        self._publish(MessageType.SERIES, MessageTypeIn.SERIES_TAG_LIST, {})
+
+    # ---- changing what is recorded ----
+    def _change(self, work) -> bool:
+        """Does `work`, which returns why it cannot be done or None, then reads the recordings again"""
+        with self._lock:
+            self.last_error = ''
+            try:
+                self.last_error = work() or ''
+                if not self.last_error:
+                    self._read_recordings(self._boxes[TERMINAL_ID])
+            except (tvheadend.TvheadendError, requests.RequestException) as error:
+                logger.warning('Phoenix --> %s', error)
+                self.last_error = str(error)
+            return not self.last_error
+
+    def _recording_config(self) -> str:
+        """The box's own recording settings (folder, padding): its unnamed ones, else the first"""
+        configs = [c for c in self._list('dvr/config/grid') if c.get('enabled', True)]
+        if not configs:
+            raise tvheadend.NotAllowed('This user is not allowed to record')
+        return next((c for c in configs if not c.get('name')), configs[0])['uuid']
+
+    def record(self, program_id) -> bool:
+        def work():
+            if any(str(entry.get('broadcast')) == str(program_id) for entry in self._upcoming.values()):
+                return None  # booked already
+            self.server.post('dvr/entry/create_by_event', event_id=int(program_id),
+                             config_uuid=self._recording_config())
+        return self._change(work)
+
+    def cancel(self, program_id) -> bool:
+        """Stops a recording being made (keeping what there is of it), or removes a booking"""
+        def work():
+            found = [entry for key, entry in self._upcoming.items()
+                     if str(program_id) in (str(entry.get('broadcast')), str(key))]
+            for entry in found:
+                action = 'stop' if entry.get('sched_status') == 'recording' else 'cancel'
+                self.server.post('dvr/entry/' + action, uuid=entry['uuid'])
+            return None if found else NOT_BOOKED
+        return self._change(work)
+
+    def record_series(self, link: str, channel_id) -> bool:
+        def work():
+            if any(rule_link(key, rule) == link for key, rule in self._rules.items()):
+                return None
+            channel = self._channels.get(int(channel_id))
+            if not channel or not link.startswith('T:'):
+                return 'That series cannot be recorded'
+            title = link[2:]
+            self.server.post('dvr/autorec/create', conf=json.dumps({
+                'enabled': True, 'name': title, 'title': title_pattern(title), 'channel': channel['uuid'],
+                'config_name': self._recording_config(), 'record': 15,  # repeats as the recording settings say
+                'comment': 'Made by FetchTVWeb'}))
+        return self._change(work)
+
+    def cancel_series(self, link: str) -> bool:
+        """Removes the rule; recordings already made stay"""
+        def work():
+            found = [rule for key, rule in self._rules.items() if rule_link(key, rule) == link]
+            for rule in found:
+                self.server.post('idnode/delete', uuid=rule['uuid'])
+            return None if found else 'That series is not being recorded'
+        return self._change(work)
+
+    def delete(self, recording_ids: list) -> bool:
+        """Deletes recordings and their files: only ones the box lists as made or being made"""
+        def work():
+            items = self._boxes[TERMINAL_ID].recordings.items
+            if not all(key in items for key in recording_ids):
+                return NOT_ON_BOX
+            for key in recording_ids:
+                entry = self._finished.get(key) or self._upcoming[key]
+                self.server.post('dvr/entry/remove', uuid=entry['uuid'])
+        return self._change(work)
 
     def _read_tuner_networks(self) -> None:
         """The networks that use a tuner. Phoenix gives Tvheadend its aerial multiplexes as streams from the box
@@ -385,11 +533,13 @@ class PhoenixClient:
         suffixes = tuple(f' in {name}' for name in self._tuner_networks)
         try:
             inputs = self.server.get('status/inputs').get('entries', [])
+            subscriptions = self.server.get('status/subscriptions').get('entries', [])
         except tvheadend.NotAllowed:
             return
-        used = sum(str(item.get('stream', '')).endswith(suffixes) for item in inputs)
+        streams = [stream for stream in (str(item.get('stream', '')) for item in inputs) if stream.endswith(suffixes)]
         total = sum(self._tuner_networks.values())
-        box.tuners = {'total': total, 'in_use': min(used, total)}
+        busy = [tuner_use(stream, subscriptions) for stream in streams[:total]]
+        box.tuners = {'total': total, 'in_use': len(busy), 'busy': busy}
 
     def read_guide(self) -> None:
         rows, synopses = {}, {}
@@ -429,7 +579,8 @@ class PhoenixClient:
                 self.read_logos()
                 self._read_tuner_networks()
                 changed = True
-            changed = self._read_recordings(box) or changed
+            with self._lock:
+                self._read_recordings(box)
             self._read_tuners(box)
         except (tvheadend.TvheadendError, requests.RequestException) as error:
             logger.warning('Phoenix --> %s', error)

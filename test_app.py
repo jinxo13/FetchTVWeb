@@ -1649,9 +1649,14 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual(self.http.get("/live", query_string={"channel_id": news}).status_code, 502)
         self.assertEqual(self.http.get("/live_info?channel_id=x").status_code, 422)
 
-        for path, more in (("/delete_recording", {"recording_id": film}), ("/cancel_recording", {"program_id": 11})):
+        for path, more in (("/cancel_recording", {"program_id": 11}), ("/delete_recording", {"recording_id": film})):
             response = self.http.get(path, query_string={"terminal_id": "phoenix", **more})
-            self.assertEqual((response.status_code, response.json["error"]), (501, app.NOT_ON_PHOENIX))
+            self.assertEqual(response.status_code, 200, path)
+        self.assertEqual([path for path, _ in self.fake.posts], ["api/dvr/entry/stop", "api/dvr/entry/remove"])
+        refused = self.http.get("/delete_recording", query_string={"terminal_id": "phoenix", "recording_id": 1})
+        self.assertEqual((refused.status_code, refused.json["error"]), (502, phoenix.NOT_ON_BOX))
+        key = self.http.get("/send_remote_key?terminal_id=phoenix&remote_key=Power")
+        self.assertEqual(key.status_code, 502)
         self.assertEqual(self.http.get("/start_channel_scan").status_code, 501)
 
     def test_ffprobe_is_given_the_start_of_a_file_that_needs_a_login(self):

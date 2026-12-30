@@ -98,9 +98,6 @@ const recordingsElement = defineComponent({
         groupByShow() { this.saveSettings() }
     },
     computed: {
-        canDelete() {
-            return Object.values(state.boxes).every((box) => box.capabilities?.delete !== false)
-        },
         available() {
             return (state.recordings || []).filter((r) => !r.pending_delete)
         },
@@ -282,7 +279,7 @@ const recordingsElement = defineComponent({
             <div class="show-stats">
               <span class="badge rounded-pill text-bg-primary">{{ showCount(show) }}</span>
               <span class="small fw-semibold">{{ showSize(show) }}</span>
-              <button v-if="canDelete" type="button" class="btn btn-sm btn-outline-danger show-delete" @click="deleteShow(show)"
+              <button type="button" class="btn btn-sm btn-outline-danger show-delete" @click="deleteShow(show)"
                       :disabled="!!ui.busy[deleteKey(show)] || !!ui.pending[deleteKey(show)]"
                       :aria-label="show.recordings.length === 1 ? 'delete the recording of ' + show.name : 'delete all ' + showCount(show) + ' of ' + show.name"
                       :title="show.recordings.length === 1 ? 'Delete this recording' : 'Delete all ' + showCount(show)">

@@ -541,3 +541,16 @@ test('a channel of a Phoenix box is played from its link, or says why not', asyn
     assert.equal(await watch.watchChannel(5, 'Example One', {request: async () => { throw new Error('offline'); }}), false);
     watch.closePlayer();
 });
+
+test('on a Phoenix box, watching what is on now tunes to the channel and records nothing', async () => {
+    const asked = [];
+    const request = async (path) => {
+        asked.push(path);
+        return {ok: true, status: 200, json: async () => ({url: 'live?channel_id=5'})};
+    };
+    const phoenixBox = {terminal_id: 'phoenix', capabilities: {live: true}};
+    await watch.watchProgram({title: 'News'}, {channel: {id: 5}}, {box: phoenixBox, request});
+    assert.deepEqual(asked, ['live_info']);
+    assert.equal(state.player.src, 'live?channel_id=5');
+    watch.closePlayer();
+});

@@ -72,10 +72,6 @@ const recordingElement = defineComponent({
         box() {
             return store.getBox(this.recording.terminal_id)
         },
-        // a Phoenix box cannot yet be told to cancel or delete
-        canDelete() {
-            return this.box?.capabilities?.delete !== false
-        },
         channel() {
             return this.box?.channels?.[this.recording.channel_id] || null
         },
@@ -173,11 +169,11 @@ const recordingElement = defineComponent({
                      class="btn btn-sm btn-outline-secondary"></stream-link>
         <a v-if="type === 'stored'" :href="downloadUrl" class="btn btn-sm btn-outline-secondary" aria-label="download"
            title="Download"><i class="bi bi-download" aria-hidden="true"></i></a>
-        <button v-if="type === 'record' && canDelete" @click="cancel_clicked()" type="button" class="btn btn-sm btn-outline-danger"
+        <button v-if="type === 'record'" @click="cancel_clicked()" type="button" class="btn btn-sm btn-outline-danger"
                 :disabled="busy || !!pending" aria-label="cancel" title="Cancel this recording">
           <span v-if="busy" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
           <i v-else class="bi bi-x-lg" aria-hidden="true"></i></button>
-        <button v-if="type === 'stored' && canDelete" @click="delete_clicked($event)" type="button" class="btn btn-sm btn-outline-danger"
+        <button v-if="type === 'stored'" @click="delete_clicked($event)" type="button" class="btn btn-sm btn-outline-danger"
                 :disabled="busy || !!pending" aria-label="delete" title="Delete this recording">
           <span v-if="busy" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
           <i v-else class="bi bi-trash" aria-hidden="true"></i></button>

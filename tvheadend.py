@@ -91,11 +91,13 @@ class Tvheadend:
             raise NotAllowed(f'The server answered {response.status_code}')
         return response.content
 
-    def request(self, method: str, path: str, params: dict | None = None, signing_in: bool = False) -> dict:
+    def request(self, method: str, path: str, params: dict | None = None, signing_in: bool = False,
+                data: dict | None = None) -> dict:
         """A JSON answer. With signing_in, a refusal means the login is wrong, not that it is not allowed."""
         url = self.url(path)
         try:
-            response = self.session.request(method, url, params=params, timeout=TIMEOUT, allow_redirects=False)
+            response = self.session.request(method, url, params=params, data=data, timeout=TIMEOUT,
+                                            allow_redirects=False)
         except requests.RequestException as error:
             raise Unreachable(f'No answer from {self.address} port {self.port}') from error
         if response.status_code in (401, 403):
@@ -115,6 +117,10 @@ class Tvheadend:
 
     def get(self, path: str, **params) -> dict:
         return self.request('GET', 'api/' + path, params or None)
+
+    def post(self, path: str, **data) -> dict:
+        """Asks Tvheadend to change something"""
+        return self.request('POST', 'api/' + path, data=data)
 
     def server_info(self) -> dict:
         info = self.request('GET', 'api/serverinfo', signing_in=True)
