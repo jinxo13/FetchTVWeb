@@ -77,7 +77,7 @@ const programElement = defineComponent({
             return booking.channelsOnBox(this.program_ids, this.epg_channels)
         },
         booked() {
-            return booking.status(this.program, this.program_ids)
+            return booking.status(this.program, this.program_ids, this.epg_channels)
         },
         /** The channel it records on: the one booked, else the user's pick, else the best picture */
         chosen() {
@@ -87,7 +87,9 @@ const programElement = defineComponent({
                     return booked
                 }
             }
-            return this.onBox[this.choice ?? 0] || this.onBox[0] || null
+            // a series on one channel shows that one
+            const booked = this.onBox.find((o) => o.epgChannelId === this.booked.channelId)
+            return booked || this.onBox[this.choice ?? 0] || this.onBox[0] || null
         },
         key() {
             return booking.programKey(this.booked.programId ?? this.chosen?.programId ?? this.program.program_id)
@@ -166,7 +168,7 @@ const programElement = defineComponent({
         <div class="small text-body-secondary">{{ when }}</div>
         <p v-if="program.synopsis" :class="['mb-0', 'mt-1', dialog ? '' : 'small text-body-secondary line-clamp-2']">{{ program.synopsis }}</p>
         <div v-if="onBox.length" class="d-flex flex-wrap gap-1 mt-2" role="radiogroup" aria-label="Record on">
-          <button v-for="(option, i) in onBox" :key="option.epgChannelId" type="button" role="radio"
+          <button v-for="(option, i) in onBox" :key="option.epgChannelId + ':' + option.programId" type="button" role="radio"
                   :aria-checked="option === chosen" :disabled="!canChoose && option !== chosen"
                   :class="['btn', 'btn-sm', 'p-1', 'channel-option', option === chosen ? 'btn-primary' : 'btn-outline-secondary']"
                   @click="choose(i)" :title="channelTitle(option)">

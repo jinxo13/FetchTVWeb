@@ -64,8 +64,15 @@ function channelQuality(channel) {
                 result.height + scan.detail,
             rank: result.height * 2 + scan.bonus};
     }
+    const onPhoenix = Object.values(state.boxes).some((box) => box.capabilities?.live);
+    if (onPhoenix && channel?.name?.endsWith(' IPTV')) {
+        return {label: 'IPTV', title: 'Streamed over the internet: picture quality varies', rank: 0};
+    }
     if (channel?.high_definition) {
         return {label: 'HD', title: 'High definition, as the box lists it (not measured)', rank: 720 * 2};
+    }
+    if (onPhoenix && channel) {
+        return {label: 'SD', title: 'Standard definition, going by the channel\'s name', rank: 0};
     }
     return {label: '', title: '', rank: 0};
 }
@@ -99,12 +106,23 @@ function channelsOnBox(programIds, epgChannels) {
 }
 
 /**
+ * Whether a series recording covers any of these guide channels. A Phoenix box records a series on one channel only,
+ * and its channels are the guide's; other boxes go by the series alone.
+ */
+function records(series, epgChannels) {
+    const oneChannel = state.boxes[series.terminal_id]?.capabilities && series.channel_id;
+    return !oneChannel || (epgChannels || []).map(String).includes(String(series.channel_id));
+}
+
+/**
  * Whether a programme is booked: 'S' (its series is), 'P' (this programme is), or ''. Also gives the box it is on.
  */
-function status(program, programIds = [program.program_id]) {
-    const series = (state.seriesRecordings || []).find((s) => program.series_link && s.id === program.series_link);
+function status(program, programIds = [program.program_id], epgChannels = [program.epg_channel_id]) {
+    const series = (state.seriesRecordings || []).find((s) => program.series_link && s.id === program.series_link &&
+        records(s, epgChannels));
     if (series) {
-        return {kind: 'S', terminalId: series.terminal_id};
+        const oneChannel = state.boxes[series.terminal_id]?.capabilities && series.channel_id;
+        return {kind: 'S', terminalId: series.terminal_id, ...(oneChannel ? {channelId: String(series.channel_id)} : {})};
     }
     const ids = new Set((programIds || []).map(Number));
     const booked = (state.activeRecordings || []).find((r) => ids.has(Number(r.program_id)));

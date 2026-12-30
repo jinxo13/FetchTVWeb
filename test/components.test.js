@@ -1149,3 +1149,24 @@ test('a box that is not scanned does not call its channels untested', async () =
     assert.equal(label(true), 'Not tested');
     assert.equal(label(false), '');
 });
+
+test('a Phoenix series marks only the channel it is recorded on', async () => {
+    const booking = (await import('../www/js/booking.js')).default();
+    addBox({ capabilities: { remote: false } });
+    const [terminalId] = Object.keys(state.boxes);
+    state.seriesRecordings = [{ id: 'T:Show', terminal_id: terminalId, channel_id: '7' }];
+    const show = (channel) => booking.status({ series_link: 'T:Show', program_id: 1, epg_channel_id: channel }).kind;
+    assert.deepEqual([show(7), show(8)], ['S', '']);
+    assert.equal(booking.status({ series_link: 'T:Show', program_id: 1 }, [1], ['8', '7']).kind, 'S');
+    delete state.boxes[terminalId].capabilities;
+    assert.equal(show(8), 'S', 'a Fetch box goes by the series alone');
+    state.seriesRecordings = null;
+});
+
+test('on a Phoenix box each channel says HD, SD or IPTV', async () => {
+    const booking = (await import('../www/js/booking.js')).default();
+    addBox({ capabilities: { live: true } });
+    const label = (channel) => booking.channelQuality({ id: '1', ...channel }).label;
+    assert.deepEqual([label({ name: 'One HD', high_definition: true }), label({ name: 'One' }), label({ name: 'One IPTV' })],
+        ['HD', 'SD', 'IPTV']);
+});

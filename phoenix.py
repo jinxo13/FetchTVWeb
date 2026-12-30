@@ -143,6 +143,19 @@ def tuner_use(stream: str, subscriptions: list) -> dict:
     return {'channels': sorted({str(item['channel']) for item in users if item.get('channel')}), 'use': use}
 
 
+def add_listing(results: dict, match: float, program: Program, epg_id: str, channel_name: str) -> None:
+    """Joins a listing to the result for its programme and time, one for each channel name (a box may have a
+    channel twice)"""
+    key = (str(program.title).casefold(), str(program.episode_title).casefold(), program.series_no,
+           program.episode_no, program.start)
+    found = results.setdefault(key, {'match': match, 'program': program, 'program_ids': [], 'epg_channels': [],
+                                     'names': set()})
+    if channel_name not in found['names']:
+        found['names'].add(channel_name)
+        found['epg_channels'].append(epg_id)
+        found['program_ids'].append(program.program_id)
+
+
 class PhoenixGuideChannel(EpgChannel):
     """A guide channel whose logo comes through the app, not from Fetch"""
 
@@ -328,19 +341,27 @@ class PhoenixClient:
                 for key, rows in guide.items()}
 
     def find_program(self, name: str) -> list:
+        """One result for each time a programme is on, with each channel showing it then. A repeat is another
+        listing to record, not another channel; feeds differ in their capitals."""
         guide, synopses = self._guide, self._synopses
-        results = {}
-        for epg_id, rows in guide.items():
-            for row in rows:
-                program = Program(row, synopses)
+        recorded = {number(rule['channel']) for rule in self._rules.values() if rule.get('channel')}
+
+        def preferred(item):
+            """Of two channels of one name, the one with a series recording, else the first on the box"""
+            key = int(item[0])
+            return key not in recorded, self._channels.get(key, {}).get('number') or 0
+
+        results: dict = {}
+        for epg_id, rows in sorted(guide.items(), key=preferred):
+            channel_name = self._channels.get(int(epg_id), {}).get('name') or epg_id
+            for program in (Program(row, synopses) for row in rows):
                 match = max(trigram_similarity(program.title or '', name),
                             trigram_similarity(program.episode_title or '', name))
                 if match > FIND_MIN_MATCH:
-                    found = results.setdefault(hash(program), {'match': match, 'program': program,
-                                                               'program_ids': [], 'epg_channels': []})
-                    found['epg_channels'].append(epg_id)
-                    found['program_ids'].append(program.program_id)
-        return sorted(results.values(), reverse=True, key=lambda item: item['match'])
+                    add_listing(results, match, program, epg_id, channel_name)
+        for found in results.values():
+            del found['names']
+        return sorted(results.values(), key=lambda item: (-item['match'], item['program'].start))
 
     # ---- logos and live channels ----
     def logo(self, channel_id: int) -> tuple | None:
@@ -502,9 +523,10 @@ class PhoenixClient:
 
     def record_series(self, link: str, channel_id) -> bool:
         def work():
-            if any(rule_link(key, rule) == link for key, rule in self._rules.items()):
-                return None
             channel = self._channels.get(int(channel_id))
+            rules = [rule for key, rule in self._rules.items() if rule_link(key, rule) == link]
+            if rules:
+                return self._recorded_elsewhere(rules[0], channel)
             if not channel or not link.startswith('T:'):
                 return 'That series cannot be recorded'
             title = link[2:]
@@ -513,6 +535,13 @@ class PhoenixClient:
                 'config_name': self._recording_config(), 'record': 15,  # repeats as the recording settings say
                 'comment': 'Made by FetchTVWeb'}))
         return self._change(work)
+
+    def _recorded_elsewhere(self, rule: dict, channel: dict | None) -> str | None:
+        """Why a series with a rule cannot be recorded on `channel`; None when that rule already does"""
+        on = self._channels.get(number(rule['channel'])) if rule.get('channel') else None
+        if not on or on is channel:
+            return None
+        return f"That series is already being recorded on {on.get('name', 'another channel')}"
 
     def cancel_series(self, link: str) -> bool:
         """Removes the rule; recordings already made stay"""
@@ -564,6 +593,8 @@ class PhoenixClient:
         for event in self._list('epg/events/grid'):
             try:
                 key = str(number(event['channelUuid']))
+                if number(event['channelUuid']) not in self._channels:
+                    continue  # a channel switched off on the box
                 rows.setdefault(key, []).append(guide_row(event))
             except (KeyError, ValueError, TypeError):
                 continue

@@ -227,6 +227,24 @@ class LibraryTests(PhoenixTestCase):
         self.assertFalse(box.cancel_recording('999'))
         self.assertEqual(self.box_client.last_error, phoenix.NOT_BOOKED)
 
+    def test_each_time_a_programme_is_on_is_a_result_of_its_own(self):
+        later = int(time.time()) + 7200
+        events = self.fake.answers['api/epg/events/grid']['entries']
+        events.append({**events[0], 'eventId': 21, 'start': later, 'stop': later + 600})
+        events.append({**events[0], 'eventId': 22, 'channelUuid': '0' * 32})  # a channel switched off
+        self.box_client.read_guide()
+        found = self.box_client.find_program('Evening Bulletin')
+        self.assertEqual([result['program_ids'] for result in found], [[11], [21]])
+        # the same listing in other capitals on another channel joins it; a second channel of one name does not
+        channels = self.fake.answers['api/channel/grid']['entries']
+        channels.append({**channels[0], 'uuid': 'e' * 32, 'number': 90})
+        events.append({**events[0], 'eventId': 23, 'channelUuid': 'e' * 32})
+        events.append({**events[0], 'eventId': 24, 'channelUuid': SPORT, 'title': 'EVENING BULLETIN'})
+        self.box_client._guide_read = 0.0
+        self.box_client.check()
+        now_on = self.box_client.find_program('Evening Bulletin')[0]
+        self.assertEqual(sorted(now_on['program_ids']), [11, 24])
+
     def test_an_episode_named_in_the_title(self):
         self.assertEqual(phoenix.split_title('The Team S3 Ep. 304'), ('The Team', '3', '304'))
         self.assertEqual(phoenix.split_title('A Show: Season 11 Episode 7'), ('A Show', '11', '7'))
@@ -252,6 +270,9 @@ class LibraryTests(PhoenixTestCase):
         self.assertEqual((path, rule['title'], rule['channel'], rule['config_name']),
                          ('api/dvr/autorec/create', r'^What\? \(Part 2\)' + phoenix.ANY_EPISODE + '$', NEWS, 'config1'))
         self.assertEqual(phoenix.rule_link(1, rule), link)
+        self.assertTrue(box.record_series(SimpleNamespace(series_link='T:A Film', channel_id=self.news)))
+        self.assertFalse(box.record_series(SimpleNamespace(series_link='T:A Film', channel_id='1')))
+        self.assertEqual(self.box_client.last_error, 'That series is already being recorded on Example One HD')
         self.assertFalse(box.record_series(SimpleNamespace(series_link=link, channel_id='1')))
         self.assertTrue(box.cancel_series('', 'T:A Film'))
         self.assertEqual(posts[-1], ('api/idnode/delete', {'uuid': SPECIAL}))
