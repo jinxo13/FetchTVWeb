@@ -130,7 +130,8 @@ function getBox(terminal_id) {
 function setBox(terminal_id, box) {
     box.channels = []
     box.current_program = {}
-    box.lastReceived = new Date()
+    // loading the page is not hearing from the box: a silent one stays silent
+    box.lastReceived = new Date(Date.now() - (box.silent_for || 0) * 1000)
     state.boxes[terminal_id] = box
 }
 

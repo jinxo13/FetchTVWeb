@@ -33,3 +33,9 @@ test('recording and series lookups', () => {
 test('the player starts closed', () => {
     assert.deepEqual(store.state.player, { external: false, playlist: '', link: '', open: false, title: '', src: '', status: '', error: '', live: false, channel: false, channelId: '', cleanup: null, keep: false, seek: null, recording: null, watched: null, resume: null });
 });
+
+test('a box that has gone quiet is not counted as just heard from', () => {
+    store.setBox('quiet', { silent_for: 600 });
+    assert.ok(Date.now() - store.getBox('quiet').lastReceived >= 600000);
+    delete store.state.boxes.quiet;
+});

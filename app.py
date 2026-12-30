@@ -330,6 +330,15 @@ def messages():
     return __valid_response(result)
 
 
+def __silent_for(terminal_id: str) -> int | None:
+    """Seconds since a Fetch box last sent anything, if that is known. pyfetchtv keeps a box that has gone quiet, so
+    the pages need this to show that it has. A Phoenix box says for itself whether it can be reached."""
+    if isinstance(fetchtv, phoenix.PhoenixClient):
+        return None
+    heard = [m.time for m in fetchtv.messages if m.terminal_id == terminal_id]
+    return max(0, int(time.time()) - max(heard)) if heard else None
+
+
 @app.get("/boxes")
 def boxes():
     result = {}
@@ -347,6 +356,9 @@ def boxes():
             data["serial_number"] = serial
         if release:
             data["account_release"] = release
+        silent_for = __silent_for(box.terminal_id)
+        if silent_for is not None:
+            data["silent_for"] = silent_for
         result[box.terminal_id] = data
     return __valid_response(result)
 

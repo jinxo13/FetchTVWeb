@@ -1724,6 +1724,18 @@ class SettingsTests(unittest.TestCase):
             client.get_boxes.return_value = {"a": 1, "b": 2}
             self.assertEqual(getattr(app, "__file_url")(recording), "http://192.0.2.1:49152/web/7.mpg")
 
+    def test_how_long_a_fetch_box_has_been_silent(self):
+        silent_for = getattr(app, "__silent_for")
+        now = int(time.time())
+        client = MagicMock(messages=[SimpleNamespace(terminal_id="a", time=now - 300),
+                                     SimpleNamespace(terminal_id="a", time=now - 100),
+                                     SimpleNamespace(terminal_id="b", time=now)])
+        with patch.object(app, "fetchtv", client):
+            self.assertAlmostEqual(silent_for("a"), 100, delta=2)
+            self.assertIsNone(silent_for("c"))
+        with patch.object(app, "fetchtv", MagicMock(spec=phoenix.PhoenixClient)):
+            self.assertIsNone(silent_for("a"))
+
     def test_a_fetch_connection_is_tried_without_disturbing_the_one_in_use(self):
         def test(**given):
             return self.http.post("/settings/test", json={"type": "fetch", **given}).json
