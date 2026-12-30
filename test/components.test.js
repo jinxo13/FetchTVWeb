@@ -1253,6 +1253,34 @@ test('a paused channel shows how far behind it is, and can skip back to live', a
     view.unmount();
 });
 
+test('an advertisement break offers to skip to its end', async () => {
+    const view = mount(playerElement);
+    Object.assign(state.player, { open: true, external: false, title: 'Show', src: 'stream?recording_id=1',
+        seek: { url: 'stream?recording_id=1', duration: 1000, offset: 0, breaks: [[100, 200]] } });
+    await tick();
+    const video = view.root.querySelector('video');
+    let current = 50;
+    Object.defineProperty(video, 'currentTime', { get: () => current, set: (v) => { current = v; }, configurable: true });
+    const at = async (seconds) => {
+        current = seconds;
+        video.dispatchEvent(new window.Event('timeupdate'));
+        await tick();
+        return view.root.querySelector('.player-skip-ad');
+    };
+    assert.equal(await at(50), null);
+    assert.equal(await at(199), null, 'nearly over');
+    const button = await at(120);
+    assert.match(button.textContent, /Skip ad/);
+    button.click();
+    await tick();
+    assert.equal(state.player.seek.offset, 200);
+    assert.equal(state.player.src, 'stream?recording_id=1&start=200');
+    assert.equal(view.root.querySelector('.player-skip-ad'), null);
+    Object.assign(state.player, { open: false, src: '', seek: null });
+    await tick();
+    view.unmount();
+});
+
 test('a Fetch box keeps its remote and now-playing panel, and gains nothing meant for Phoenix', async () => {
     const booking = (await import('../www/js/booking.js')).default();
     const card = mount(boxElement, { box: addBox() });

@@ -89,6 +89,8 @@ ACTION_ENDPOINTS = frozenset({
 # These work with no box connected: they are how one is set up
 SETTINGS_ENDPOINTS = frozenset({'get_settings', 'save_settings', 'test_settings', 'find_box'})
 
+MIN_AD_BREAK_SEC = 20  # anything shorter that is marked is noise, such as the last second of a recording
+
 # Persistent Fetch identity and channel settings (DATA_DIR is /data in Docker)
 DATA_DIR = Path(os.getenv('DATA_DIR', 'data'))
 channel_settings: channels.ChannelSettings | None = None
@@ -879,7 +881,30 @@ def stream_info():
         if isinstance(__file_url(recording), box_reader.LoginUrl) else __file_url(recording),
         'duration': round(timeline.duration, 1) if timeline else None,
         'seekable': timeline is not None,
+        'breaks': __ad_breaks(recording),
     })
+
+
+def __ad_breaks(recording):
+    """The advertisement breaks in a recording as [start, end] in seconds, from the marker file Comskip made for
+    it (DATA_DIR/adbreaks/<recording id>.edl), if there is one. A line is "start end type"."""
+    path = DATA_DIR / 'adbreaks' / f'{int(recording.id)}.edl'
+    try:
+        lines = path.read_text(encoding='utf-8', errors='replace').splitlines()
+    except FileNotFoundError:
+        return []
+    except OSError as err:
+        logger.warning('Could not read %s: %s', path, err)
+        return []
+    breaks = []
+    for line in lines:
+        try:
+            start, end = (float(value) for value in line.split()[:2])
+        except ValueError:
+            continue
+        if math.isfinite(end) and 0 <= start <= end - MIN_AD_BREAK_SEC:
+            breaks.append([start, end])
+    return sorted(breaks)
 
 
 def __start_arg():

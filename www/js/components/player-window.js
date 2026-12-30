@@ -16,6 +16,7 @@ const watch = myWatch();
 const MAX_RETRIES = 5;
 const RETRY_MSEC = 3000;
 const SKIP_SEC = 30;
+const AD_END_SEC = 2;  // nothing worth skipping is left of a break
 const BEHIND_SEC = 5;  // closer than this to the broadcast counts as live
 // The player is a window drawn on the page: it can be moved, resized, maximised to fill the tab, and
 // made full screen. It works the same in every browser, and nothing can block it.
@@ -46,6 +47,7 @@ const STYLE = `
   transparent 70%, var(--bs-secondary-color) 70%, transparent 80%); }
 .player-window.player-maximised .player-grip, .player-window:fullscreen .player-grip { display: none; }
 .player-window video { cursor: pointer; }
+.player-window .player-skip-ad { position: absolute; right: 1rem; bottom: 1rem; z-index: 2; }
 .player-window .player-controls .btn { line-height: 1; }
 .player-window .player-volume { width: 5rem; }
 @container player (max-width: 480px) { .player-window .player-volume { display: none; } }
@@ -124,6 +126,11 @@ const playerElement = defineComponent({
         }
     },
     computed: {
+        /** The advertisement break being watched, as [start, end]; undefined outside one */
+        adBreak() {
+            return this.state.player.seek?.breaks?.find(([start, end]) =>
+                this.position >= start && this.position < end - AD_END_SEC)
+        },
         behindText() {
             return this.behind >= BEHIND_SEC ? formatTime(this.behind) + ' behind live' : ''
         },
@@ -209,6 +216,11 @@ const playerElement = defineComponent({
             this.dragging = null
             this.position = Number(seconds)
             watch.seekTo(seconds)
+        },
+        skipAd() {
+            if (this.adBreak) {
+                this.seek(this.adBreak[1])
+            }
         },
         skip(seconds) {
             this.seek(this.position + seconds)
@@ -446,6 +458,8 @@ const playerElement = defineComponent({
                @click="togglePlay()" @dblclick="fullscreenSupported && toggleFullscreen()"
                @play="playing = true" @pause="playing = false" @emptied="playing = false" @volumechange="onVolumeChange"
                @waiting="waiting = !!state.player.src" @canplay="waiting = false" @error="onError" @playing="onPlaying" @timeupdate="onTimeUpdate"></video>
+        <button v-if="adBreak" type="button" class="btn btn-light player-skip-ad" @click="skipAd()">Skip ad
+          <i class="bi bi-skip-forward-fill" aria-hidden="true"></i></button>
         <div v-if="loadingText" class="player-loading" role="status">
           <span class="spinner-border" aria-hidden="true"></span>
           <span class="small">{{ loadingText }}</span>

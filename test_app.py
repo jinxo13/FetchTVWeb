@@ -8,6 +8,7 @@ import tempfile
 import threading
 import time
 import unittest
+from tempfile import TemporaryDirectory
 import urllib.parse
 from pathlib import Path
 from types import SimpleNamespace
@@ -1406,6 +1407,19 @@ class StreamInfoTests(BoxFolderTestCase):
         with requests.get(link, timeout=5, stream=True) as answer:  # it never ends: read its start only
             self.assertEqual(answer.status_code, 200, "plays while it is still being recorded")
             self.assertEqual(answer.raw.read(188)[0], 0x47)
+
+    def test_advertisement_breaks_come_from_the_marker_file(self):
+        self.add_recording("7", clocked_stream(30))
+        self.assertEqual(self.get("/stream_info", terminal_id=TID, recording_id="1").json["breaks"], [])
+        with TemporaryDirectory() as folder, patch.object(app, "DATA_DIR", Path(folder)):
+            (Path(folder) / "adbreaks").mkdir()
+            (Path(folder) / "adbreaks" / "1.edl").write_text(
+                "700.5\t900.25\t0\n100 160 3\nnot a line\n10\n1085.72 1087.16 0\n50 inf 0\n", encoding="utf-8")
+            self.assertEqual(self.get("/stream_info", terminal_id=TID, recording_id="1").json["breaks"],
+                             [[100.0, 160.0], [700.5, 900.25]])
+            (Path(folder) / "adbreaks" / "1.edl").unlink()
+            (Path(folder) / "adbreaks" / "1.edl").mkdir()  # cannot be read
+            self.assertEqual(self.get("/stream_info", terminal_id=TID, recording_id="1").json["breaks"], [])
 
     def test_a_recording_still_being_made_plays_from_the_start(self):
         self.add_recording("7", clocked_stream(30))

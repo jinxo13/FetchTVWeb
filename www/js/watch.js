@@ -182,7 +182,8 @@ async function watchRecording(recording, deps = {}) {
     }
     state.player.status = '';
     const url = info?.url || streamUrl(recording.terminal_id, recording.id);
-    state.player.seek = info?.seekable && info.duration > 0 ? {url, duration: info.duration, offset: 0} : null;
+    state.player.seek = info?.seekable && info.duration > 0 ?
+        {url, duration: info.duration, offset: 0, breaks: info.breaks || []} : null;
     state.player.src = url;
 }
 

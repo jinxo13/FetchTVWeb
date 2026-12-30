@@ -46,7 +46,7 @@ test('watching a recording opens the player on its signed stream, which can be s
     assert.equal(state.player.open, true);
     await opening;
     assert.equal(state.player.src, SIGNED);
-    assert.deepEqual(state.player.seek, { url: SIGNED, duration: 600, offset: 0 });
+    assert.deepEqual(state.player.seek, { url: SIGNED, duration: 600, offset: 0, breaks: [] });
     assert.equal(state.player.live, false);
     assert.equal(state.player.status, '');
     assert.deepEqual(calls[0], { path: 'stream_info', params: { terminal_id: 't1', recording_id: '3' } });
