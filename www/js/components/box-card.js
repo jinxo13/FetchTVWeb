@@ -204,7 +204,7 @@ const { defineComponent } = Vue;
             return state.charAt(0).toUpperCase() + state.slice(1)
         },
         isAlive() {
-            return this.box.reachable !== false && this.box.lastReceived >= Date.now() - 1 * 60 * 1000 // 1 minute
+            return this.box.lastReceived >= Date.now() - 1 * 60 * 1000 // 1 minute
         },
         boxState() {
             if (!this.box) {
@@ -298,7 +298,7 @@ const { defineComponent } = Vue;
         </div>
 
 
-        <div v-if="tuners" class="box-tuners mt-3">
+        <div v-if="tuners && isAlive" class="box-tuners mt-3">
           <div class="d-flex justify-content-between small text-body-secondary mb-1">
             <span><i class="bi bi-broadcast-pin me-1" aria-hidden="true"></i>Aerial tuners</span>
             <span class="tuners-free">{{ tuners.total - tuners.in_use }} of {{ tuners.total }} free</span>

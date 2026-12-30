@@ -121,8 +121,7 @@ class ClientTests(PhoenixTestCase):
         self.assertEqual([(m.sequence, m.group.name) for m in client.messages], [(1, 'BOX'), (2, 'STATE')])
         self.fake.password = 'changed'
         client.check()
-        self.assertEqual(len(client.messages), 3)
-        self.assertFalse(client.messages[-1].message['reachable'], 'not said to be there')
+        self.assertEqual(len(client.messages), 2, 'not said to be there')
 
     def test_disk_space_that_is_not_told(self):
         self.fake.forbidden.add('comet/poll')
@@ -215,16 +214,16 @@ class LibraryTests(PhoenixTestCase):
         self.box_client.check()
         self.assertIn('RECORDING_UPDATED', [m.command.name for m in self.box_client.messages])
 
-    def test_a_box_that_stops_answering_is_said_to_be_unreachable(self):
+    def test_how_long_a_box_has_not_answered(self):
         self.box_client.check()
+        self.box.heard -= 100
         answer = self.fake.answers.pop('api/serverinfo')
         self.box_client.check()
-        told = self.box_client.messages[-1]
-        self.assertEqual((told.command.name, told.message['reachable']), ('I_AM_ALIVE', False))
-        self.assertEqual((self.box.reachable, 'tuners' in told.message), (False, False))
+        self.assertGreaterEqual(self.box_client.silent_for(phoenix.TERMINAL_ID), 100)
         self.fake.answers['api/serverinfo'] = answer
         self.box_client.check()
-        self.assertEqual((self.box.reachable, self.box_client.messages[-1].message['reachable']), (True, True))
+        self.assertLess(self.box_client.silent_for(phoenix.TERMINAL_ID), 5)
+        self.assertIsNone(self.box_client.silent_for('another'))
 
     def test_booking_and_cancelling(self):
         box, posts = self.box, self.fake.posts

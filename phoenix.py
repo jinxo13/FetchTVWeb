@@ -248,13 +248,12 @@ class PhoenixBox(SetTopBox):
         self.server_version = version
         self.tuners = None  # {'total', 'in_use', 'busy': [{'channels', 'use'}]}, when the box says
         self.web_url = ''  # Tvheadend's own pages
-        self.reachable = True  # whether it answered when last asked
+        self.heard = time.monotonic()  # when it last answered
         self.latest_release = None  # {'version', 'url'} of the newest Phoenix
 
     def state_message(self) -> dict:
         """What the pages are told of the box every so often"""
         state = self.state.to_dict()
-        state['reachable'] = self.reachable
         if self.tuners:
             state['tuners'] = self.tuners
         return state
@@ -420,8 +419,10 @@ class PhoenixClient:
         """Why a request was not sent, and the status to answer with"""
         return (self.last_error, 502) if self.last_error else (NOT_AVAILABLE, 501)
 
-    def silent_for(self, _terminal_id: str) -> int | None:
-        return None
+    def silent_for(self, terminal_id: str) -> int | None:
+        """Seconds since the box last answered; None for a box not known"""
+        box = self._boxes.get(terminal_id)
+        return None if box is None else int(time.monotonic() - box.heard)
 
     @staticmethod
     def moved(url: str) -> str:
@@ -680,13 +681,7 @@ class PhoenixClient:
         box = self._boxes[TERMINAL_ID]
         try:
             self.server.server_info()
-        except (tvheadend.TvheadendError, requests.RequestException) as error:
-            logger.warning(PROBLEM, error)
-            box.reachable, box.tuners = False, None
-            self._publish(MessageType.STATE, MessageTypeIn.I_AM_ALIVE, box.state_message())
-            return
-        box.reachable = True
-        try:
+            box.heard = time.monotonic()  # nothing is said while it does not answer, as with a Fetch box
             changed = False
             if time.monotonic() - self._guide_read >= GUIDE_SEC or not self._guide_read:
                 self._read_channels(box)
