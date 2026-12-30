@@ -52,25 +52,22 @@ function scanType(interlaced) {
 }
 
 /**
- * A box channel's picture: {label, title, rank}. The label is what a channel scan measured ('1080i', '576i'), or 'HD'
- * when the box lists it as high definition and it was not measured, else ''. A higher rank is a better picture.
+ * A box channel's picture: {label, title, rank}. The label is what a channel scan measured ('1080i', '576i'), 'IPTV' or
+ * 'HD' as the box lists it when it was not measured, else ''. A higher rank is a better picture.
  */
 function channelQuality(channel) {
-    // as a Fetch box's channel scan measured it, or as a Phoenix box's channels were measured
-    const fromScan = scanned(channel?.id);
-    const result = fromScan?.height ? fromScan : state.bestChannels?.pictures?.[channel?.id];
+    const result = scanned(channel?.id);  // as the channel scan measured it
     if (result?.height) {
         const scan = scanType(result.interlaced);
         return {label: result.height + scan.suffix,
-            title: (result === fromScan ? 'Picture measured in the channel scan: ' : 'Picture as measured: ') + (result.width ? result.width + ' × ' : '') +
+            title: 'Picture measured in the channel scan: ' + (result.width ? result.width + ' × ' : '') +
                 result.height + scan.detail,
             rank: result.height * 2 + scan.bonus};
     }
     if (channel && state.bestChannels?.sources?.[channel.id] === 'IPTV') {
         return {label: 'IPTV', title: 'Streamed over the internet: picture quality varies', rank: 0};
     }
-    // some boxes call channels HD by their name, so it says nothing
-    if (channel?.high_definition && Object.values(state.boxes).every((box) => store.can(box, 'hd_listed'))) {
+    if (channel?.high_definition) {
         return {label: 'HD', title: 'High definition, as the box lists it (not measured)', rank: 720 * 2};
     }
     return {label: '', title: '', rank: 0};

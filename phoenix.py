@@ -28,6 +28,7 @@ from pyfetchtv.api.json_objects.series import Series
 from pyfetchtv.api.json_objects.set_top_box import SetTopBox
 
 import phoenix_release
+import picture_scan
 import tvheadend
 
 logger = logging.getLogger(__name__)
@@ -405,8 +406,12 @@ class PhoenixClient:
     # ---- connecting and keeping up to date ----
     # ---- what the app asks of either kind of box (see fetch_system.py) ----
     terminal_id = TERMINAL_ID
-    capabilities = {'remote': False, 'scan': False, 'live': True, 'pending_delete': False, 'storage': False,
-                    'series_one_channel': True, 'hd_listed': False}
+    capabilities = {'remote': False, 'live': True, 'pending_delete': False, 'storage': False,
+                    'series_one_channel': True, 'regions': False, 'scan_records': False}
+
+    def scanner(self, settings, data_dir):
+        """The channel scan for this kind of box"""
+        return picture_scan.LiveScan(self, settings, data_dir)
 
     def about(self, box) -> dict:
         """What the pages show of the box, and may offer for it"""

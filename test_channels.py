@@ -416,14 +416,26 @@ class JudgeTests(unittest.TestCase):
 
 class MeasuredPictureTests(unittest.TestCase):
     def test_the_higher_resolution_is_the_better_of_two_listings(self):
-        def listed(channel_id):
-            return channels.Result(channel_id, channel_id, 'News', 0, channel_id == '1', [], None)
-        self.assertTrue(channels.with_picture(listed('1'), {}).high_definition, 'nothing measured: as listed')
-        pictures = {'2': {'width': 1920, 'height': 1080, 'interlaced': True},
-                    '3': {'width': 1920, 'height': 1080, 'interlaced': False}, '4': {'audio': True}}
-        results = [channels.with_picture(listed(c), pictures) for c in '1234']
+        def measured(channel_id, interlaced=None, status=channels.WORKING):
+            found = channels.Result(channel_id, channel_id, 'News', 0, False, [], None, status=status)
+            if interlaced is not None:
+                found.width, found.height, found.interlaced = 1920, 1080, interlaced
+            return found
+
+        results = [measured('1', status=channels.NO_ANSWER), measured('2', True), measured('3', False),
+                   measured('4', status=channels.LISTED), measured('5', status=channels.NO_SIGNAL)]
         choice = channels.choose(results, None)[0]
-        self.assertEqual([choice.chosen.channel_id] + [r.channel_id for r in choice.alternatives], ['3', '2', '1', '4'])
+        self.assertEqual([choice.chosen.channel_id] + [r.channel_id for r in choice.alternatives],
+                         ['3', '2', '4', '1'], 'one that did not answer is kept, after those that might')
+
+    def test_one_boxs_results_are_forgotten_without_the_others(self):
+        with tempfile.TemporaryDirectory() as folder:
+            settings = channels.ChannelSettings(Path(folder) / 'channels.json')
+            settings.set_results([channels.Result(c, c, c, 0, False) for c in '12'], True)
+            settings.forget_scan({'1'})
+            self.assertEqual(([r.channel_id for r in settings.results], settings.scan_time is None), (['2'], False))
+            settings.forget_scan({'2'})
+            self.assertEqual((settings.results, settings.scan_time), ([], None))
 
 
 if __name__ == '__main__':

@@ -20,6 +20,8 @@ const POLL_MSEC = 2000;
 const SCAN_SECONDS = 20;
 // What a test costs on top of its recording: booking, waiting for it to play, cancelling and deleting
 const OVERHEAD_SECONDS = 20;
+// What opening a channel and seeing its picture takes, more or less
+const LIVE_SECONDS = 6;
 
 /** The best id of each channel, how it was chosen, and the channel scan that checks which ids work here */
 const channelsElement = defineComponent({
@@ -27,7 +29,7 @@ const channelsElement = defineComponent({
         return {state, ui: actions.ui};
     },
     data() {
-        return {scan: null, showLog: false, measuring: null};
+        return {scan: null, showLog: false};
     },
     computed: {
         best() {
@@ -39,24 +41,21 @@ const channelsElement = defineComponent({
         favourites() {
             return store.favourites();
         },
-        /** What pressing the button measures: the channels not yet done, if only some are */
-        measureLabel() {
-            const {left, measured} = this.measuring || {};
-            if (!measured) {
-                return 'Measure picture quality';
-            }
-            if (!left) {
-                return 'Measure them all again';
-            }
-            return 'Measure the ' + left + ' not yet measured';
+        /** A box whose ids are tagged by region, with more than one for a channel */
+        hasRegions() {
+            return Object.values(state.boxes).every((box) => store.can(box, 'regions'));
         },
-        measuringText() {
-            const {waiting, index, total} = this.measuring;
-            return waiting ? 'Waiting: ' + waiting : 'Measuring ' + index + ' of ' + total + '…';
+        /** Whether a test is a short recording, rather than the channel opened as it is broadcast */
+        scanRecords() {
+            return Object.values(state.boxes).every((box) => store.can(box, 'scan_records'));
         },
-        /** A Phoenix box: its channels need no scan or region, and can be watched live */
-        canScan() {
-            return Object.values(state.boxes).every((box) => store.can(box, 'scan'));
+        /** How many a scan has not tested, or got no answer from */
+        leftToTest() {
+            if (!this.best?.scan) {
+                return 0;
+            }
+            const silent = (this.best.not_working || []).filter((channel) => channel.status === 'no answer');
+            return (this.best.untested?.length || 0) + silent.length;
         },
         canWatch() {
             return Object.values(state.boxes).some((box) => store.can(box, 'live'));
@@ -88,7 +87,8 @@ const channelsElement = defineComponent({
             return total ? Math.round(Math.max(0, (this.scan.index - 1)) / total * 100) : 0;
         },
         minutes() {
-            return Math.max(1, Math.round((this.best?.ids || 0) * (SCAN_SECONDS + OVERHEAD_SECONDS) / 60));
+            const each = this.scanRecords ? SCAN_SECONDS + OVERHEAD_SECONDS : LIVE_SECONDS;
+            return Math.max(1, Math.round((this.best?.ids || 0) * each / 60));
         },
         scanSummary() {
             const scan = this.best?.scan;
@@ -99,7 +99,8 @@ const channelsElement = defineComponent({
             const failed = Object.entries(counts).filter(([status]) => !['working', 'listed'].includes(status))
                 .reduce((sum, [, n]) => sum + n, 0);
             const when = scan.time ? utils.dayLabel(new Date(scan.time).getTime()) + ', ' + utils.getTime(new Date(scan.time).getTime()) : '';
-            return 'Scanned ' + when + ': ' + (counts.working || 0) + ' ids work here, ' + failed + ' do not' +
+            return 'Scanned ' + when + ': ' + (counts.working || 0) + (this.hasRegions ? ' ids work here, ' : ' channels answered, ') +
+                failed + (this.hasRegions ? ' do not' : ' did not') +
                 (this.best.untested?.length ? ', ' + this.best.untested.length + ' not tested' : '') + '.';
         },
         log() {
@@ -116,7 +117,10 @@ const channelsElement = defineComponent({
         stream(channel) {
             if (channel.status === 'listed') {
                 // a box that is not scanned has nothing to test, whatever was saved from another box
-                return this.canScan && this.best?.source === 'scan' ? 'Not tested' : '';
+                return this.best?.source === 'scan' ? 'Not tested' : '';
+            }
+            if (!channel.megabits) {
+                return '';  // opened as broadcast: there is only its picture to say, which its label does
             }
             const parts = [channel.video || '?', channel.megabits ? channel.megabits.toFixed(1) + ' Mb/s' : ''];
             parts.push(channel.errors ? channel.errors + ' stream errors' : 'clean');
@@ -124,68 +128,24 @@ const channelsElement = defineComponent({
         },
         /** The picture a scan measured: '1080i', '720p', '576i', or '' if it was not measured */
         picture(channel) {
+            if (channel.detail === 'audio only') {
+                return 'Audio only';
+            }
             if (!channel.height || channel.interlaced === null || channel.interlaced === undefined) {
                 return '';
             }
             return channel.height + (channel.interlaced ? 'i' : 'p');
         },
         pictureTitle(channel) {
+            if (channel.detail === 'audio only') {
+                return 'A radio station: no picture';
+            }
             return channel.width + ' × ' + channel.height + ', ' + (channel.interlaced ? 'interlaced' : 'progressive') +
                 ' (measured in the scan)';
         },
         /** 'Aerial' or 'IPTV', on a box that says */
         source(channel) {
             return this.best?.sources?.[channel.channel_id] || '';
-        },
-        /** The picture measured on a Phoenix box, such as '1080i', or '' */
-        measured(channel) {
-            const found = this.best?.pictures?.[channel.channel_id];
-            if (!found) {
-                return '';
-            }
-            if (found.audio) {
-                return 'Audio only';
-            }
-            return found.height + (found.interlaced ? 'i' : 'p');
-        },
-        measuredTitle(channel) {
-            const found = this.best.pictures[channel.channel_id];
-            if (found.audio) {
-                return 'A radio station: no picture';
-            }
-            return found.width + ' × ' + found.height + ', ' + (found.interlaced ? 'interlaced' : 'progressive') +
-                ' (measured)';
-        },
-        async loadMeasuring() {
-            clearTimeout(this.measureTimer);
-            const wasRunning = this.measuring?.running;
-            try {
-                const response = await utils.request('picture_scan');
-                if (response.ok) {
-                    this.measuring = await response.json();
-                }
-            } catch (err) {
-                console.log('Could not read how far the measuring is: ' + err);
-            }
-            if (wasRunning) {
-                await this.loadChannels();
-            }
-            if (this.measuring?.running) {
-                this.measureTimer = setTimeout(() => this.loadMeasuring(), POLL_MSEC);
-            }
-        },
-        async loadChannels() {
-            const response = await utils.request('channels');
-            if (response.ok) {
-                state.bestChannels = await response.json();
-            }
-        },
-        async measure(start) {
-            const ok = await actions.act('channels:measure', start ? 'start_picture_scan' : 'stop_picture_scan', {},
-                {failure: start ? 'Could not start measuring' : 'Could not stop measuring'});
-            if (ok) {
-                await this.loadMeasuring();
-            }
         },
         async refresh() {
             try {
@@ -253,12 +213,22 @@ const channelsElement = defineComponent({
         toggleFavourite(channel) {
             return store.setFavourite(utils.request, channel.epg_id, !this.favourites.has(String(channel.epg_id)));
         },
+        async testTheRest() {
+            const ok = await actions.act('channels:scan', 'start_channel_scan', {seconds: SCAN_SECONDS, untested: true},
+                {success: 'Channel scan started', failure: 'Could not start the scan'});
+            if (ok) {
+                await this.refresh();
+            }
+        },
         async startScan() {
             const yes = await prompt.confirmAction({title: 'Scan the channels?',
-                text: 'The scan makes a ' + SCAN_SECONDS + '-second test recording of each of the <b>' +
+                text: (this.scanRecords ? 'The scan makes a ' + SCAN_SECONDS + '-second test recording of each of the <b>' +
                     (this.best?.ids || 0) + '</b> channel ids, checks the picture arrives, then cancels and deletes it. ' +
                     'It takes about <b>' + this.minutes + ' minutes</b>.<br><br>It waits whenever the box is recording ' +
-                    'or about to, and never touches your recordings. You can stop it at any time.',
+                    'or about to, and never touches your recordings. You can stop it at any time.' :
+                    'The scan opens each of the <b>' + (this.best?.ids || 0) + '</b> channels for a few seconds, to check ' +
+                    'it arrives and see its picture. It takes about <b>' + this.minutes + ' minutes</b>.<br><br>It waits ' +
+                    'while anything is recording or about to. You can stop it at any time.'),
                 confirm: 'Start the scan', dismiss: 'Not now', danger: false});
             if (!yes) {
                 return;
@@ -289,9 +259,6 @@ const channelsElement = defineComponent({
         tabShown(event) {
             if (event.detail === '#channels') {
                 this.refresh();
-                if (!this.canScan) {
-                    this.loadMeasuring();
-                }
             }
         }
     },
@@ -302,7 +269,6 @@ const channelsElement = defineComponent({
     },
     beforeUnmount() {
         clearTimeout(this.timer);
-        clearTimeout(this.measureTimer);
         document.removeEventListener('fetchtv:tab', this.onTab);
     },
     template: `
@@ -314,19 +280,19 @@ const channelsElement = defineComponent({
         <div class="card shadow-sm mb-3">
           <div class="card-body">
             <h2 class="h5 card-title">Channels</h2>
-            <p v-if="!canScan" class="mb-2"><strong>{{ shown.length }}</strong> channels{{ state.showAllChannels ? ' on the box.' : ', one of each.' }}</p>
+            <p v-if="!hasRegions" class="mb-2"><strong>{{ shown.length }}</strong> channels{{ state.showAllChannels ? ' on the box.' : ', one of each.' }}</p>
             <p v-else class="mb-2">
               <strong>{{ chosen.length }}</strong> channels, the best id of each, from the <strong>{{ best.ids }}</strong>
               ids the box lists.
             </p>
-            <p v-if="canScan && best.source === 'listing'" class="small text-body-secondary mb-3">
+            <p v-if="hasRegions && best.source === 'listing'" class="small text-body-secondary mb-3">
               Chosen from the box's list: your region, then HD, then the lowest number. The list can't tell which ids
               actually receive at your place, or their picture (1080i, 576i…). A scan checks.
             </p>
-            <p v-else-if="canScan" class="small text-body-secondary mb-3">{{ scanSummary }} Only ids that work are used.</p>
+            <p v-else-if="best.scan" class="small text-body-secondary mb-3">{{ scanSummary }}{{ hasRegions ? ' Only ids that work are used.' : '' }}</p>
 
-            <label v-if="canScan" class="form-label small mb-1" for="channelRegion">Region</label>
-            <div v-if="canScan" class="d-flex gap-2 align-items-center mb-3">
+            <label v-if="hasRegions" class="form-label small mb-1" for="channelRegion">Region</label>
+            <div v-if="hasRegions" class="d-flex gap-2 align-items-center mb-3">
               <select id="channelRegion" class="form-select form-select-sm" :disabled="!!ui.busy['channels:region']"
                       :value="best.region_set ? best.region : ''" @change="setRegion($event.target.value)">
                 <option value="">Automatic{{ best.region && !best.region_set ? ' (' + best.region + ')' : '' }}</option>
@@ -338,26 +304,12 @@ const channelsElement = defineComponent({
             <div class="form-check form-switch mb-0">
               <input class="form-check-input" type="checkbox" role="switch" id="channelsAllIds"
                      :checked="state.showAllChannels" @change="setShowAll($event.target.checked)">
-              <label class="form-check-label" for="channelsAllIds">Show every channel{{ canScan ? ' id' : '' }}, here and in the guide and lists</label>
+              <label class="form-check-label" for="channelsAllIds">Show every channel{{ hasRegions ? ' id' : '' }}, here and in the guide and lists</label>
             </div>
           </div>
         </div>
 
-        <div v-if="!canScan" class="card shadow-sm picture-quality">
-          <div class="card-body">
-            <h2 class="h6 card-title"><i class="bi bi-aspect-ratio me-2" aria-hidden="true"></i>Picture quality</h2>
-            <p class="small text-body-secondary">Opens each channel for a few seconds to see what it sends (1080i,
-              720p…). It takes a few minutes and waits while anything is recording.</p>
-            <template v-if="measuring?.running">
-              <p class="small mb-2" role="status">{{ measuringText }}</p>
-              <button type="button" class="btn btn-sm btn-outline-danger" @click="measure(false)">Stop</button>
-            </template>
-            <button v-else type="button" class="btn btn-sm btn-primary" @click="measure(true)"
-                    :disabled="!!ui.busy['channels:measure']">{{ measureLabel }}</button>
-          </div>
-        </div>
-
-        <div v-if="canScan" class="card shadow-sm">
+        <div class="card shadow-sm channel-scan">
           <div class="card-body">
             <h2 class="h6 card-title d-flex align-items-center gap-2">
               <i class="bi bi-broadcast" aria-hidden="true"></i>Channel scan
@@ -386,14 +338,17 @@ const channelsElement = defineComponent({
             </template>
             <template v-else>
               <p class="small text-body-secondary">
-                Makes a short test recording of each id to find the ones that work at your place, then picks the best of
-                each channel. About {{ minutes }} minutes; it waits while the box is busy.
+                {{ scanRecords ? 'Makes a short test recording of each id to find the ones that work at your place, then picks the best of each channel.'
+                  : 'Opens each channel for a few seconds to check it arrives and see its picture (1080i, 720p…).' }}
+                About {{ minutes }} minutes; it waits while the box is busy.
               </p>
               <div class="d-flex flex-wrap gap-2">
                 <button type="button" class="btn btn-primary" @click="startScan()" :disabled="!!ui.busy['channels:scan']">
                   <span v-if="ui.busy['channels:scan']" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
                   <i v-else class="bi bi-broadcast me-1" aria-hidden="true"></i>{{ best.scan ? 'Scan again' : 'Scan channels' }}
                 </button>
+                <button v-if="leftToTest" type="button" class="btn btn-outline-primary test-rest" @click="testTheRest()"
+                        :disabled="!!ui.busy['channels:scan']">Test the {{ leftToTest }} not yet tested</button>
                 <button v-if="best.scan" type="button" class="btn btn-outline-secondary" @click="forgetScan()"
                         :disabled="!!ui.busy['channels:forget']">Forget the scan</button>
               </div>
@@ -425,10 +380,8 @@ const channelsElement = defineComponent({
               <img loading="lazy" class="channel-logo channel-logo-md" :src="logo(channel.channel_id)" :alt="channel.name" :title="channel.name">
               <div class="flex-grow-1 min-w-0">
                 <div class="fw-semibold text-truncate">{{ channel.name }}</div>
-                <div v-if="picture(channel) || measured(channel) || source(channel)" class="d-flex flex-wrap gap-1 mt-1 channel-labels">
-                  <span v-if="picture(channel) && !measured(channel)" class="badge text-bg-secondary" :title="pictureTitle(channel)">{{ picture(channel) }}</span>
-                  <span v-if="measured(channel)" class="badge text-bg-secondary channel-picture"
-                        :title="measuredTitle(channel)">{{ measured(channel) }}</span>
+                <div v-if="picture(channel) || source(channel)" class="d-flex flex-wrap gap-1 mt-1 channel-labels">
+                  <span v-if="picture(channel)" class="badge text-bg-secondary channel-picture" :title="pictureTitle(channel)">{{ picture(channel) }}</span>
                   <span v-if="source(channel)" :class="['badge', 'channel-source', source(channel) === 'IPTV' ? 'text-bg-info' : 'text-bg-success']"
                         :title="source(channel) === 'IPTV' ? 'Streamed over the internet' : 'Received by your aerial'">
                     <i :class="['bi', 'me-1', source(channel) === 'IPTV' ? 'bi-globe' : 'bi-broadcast-pin']" aria-hidden="true"></i>{{ source(channel) }}</span></div>
@@ -448,7 +401,7 @@ const channelsElement = defineComponent({
         <div v-if="best.not_working?.length" class="card shadow-sm mt-3">
           <div class="card-header bg-transparent d-flex align-items-center gap-2">
             <i class="bi bi-slash-circle" aria-hidden="true"></i>
-            <h2 class="h6 mb-0 flex-grow-1">Ids that don't work here</h2>
+            <h2 class="h6 mb-0 flex-grow-1">{{ hasRegions ? "Ids that don't work here" : 'Channels that did not answer' }}</h2>
             <span class="badge rounded-pill text-bg-secondary">{{ best.not_working.length }}</span>
           </div>
           <div class="list-group list-group-flush">

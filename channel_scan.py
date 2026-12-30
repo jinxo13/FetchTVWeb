@@ -148,12 +148,11 @@ class ChannelScan:
         names = channels.region_names(self.client.epg_regions)
         results = []
         complete = False
-        self.client.add_subscriber(SUBSCRIBER, self._on_message)
         try:
-            self._remove_leftover(box)
+            self._begin(box)
             to_test = channels.candidates(box.dvb_channels, only)
             self._status['total'] = len(to_test)
-            self.say(f'Testing {len(to_test)} channel ids, about {len(to_test) * (seconds + 20) / 60:.0f} minutes.')
+            self.say(f'Testing {len(to_test)} channel ids, {self._estimate(len(to_test), seconds)}.')
             for index, channel in enumerate(to_test, 1):
                 result = channels.result_for(channel, names)
                 self._status.update(index=index, current={'id': result.channel_id, 'number': result.number,
@@ -162,9 +161,7 @@ class ChannelScan:
                 self.test(box, channel, result, seconds)
                 results.append(result)
                 self.settings.set_results(self._merged(results), complete=False)
-                self.say(f'[{index}/{len(to_test)}] {result.name} (no. {result.number}): {result.status}'
-                         + (f', {result.video or "?"} {result.picture or "?"} {result.megabits} Mb/s, {result.detail}'
-                            if result.working else ''))
+                self.say(f'[{index}/{len(to_test)}] {result.name} (no. {result.number}): {_found(result)}')
             complete = True
             self.say('Finished.')
         except Stopped:
@@ -175,11 +172,22 @@ class ChannelScan:
             self._status['error'] = str(error) or error.__class__.__name__
             self.say(f'The scan failed: {self._status["error"]}')
         finally:
-            self.client.remove_subscriber(SUBSCRIBER)
+            self._end()
             if results:
                 self.settings.set_results(self._merged(results), complete=complete and not only)
             self._status.update(running=False, stopping=False, current=None, waiting='',
                                 finished=datetime.now().isoformat(timespec='seconds'))
+
+    # ---- what a test through a recording needs around it (picture_scan.LiveScan needs none of it) ----
+    def _begin(self, box) -> None:
+        self.client.add_subscriber(SUBSCRIBER, self._on_message)
+        self._remove_leftover(box)
+
+    def _end(self) -> None:
+        self.client.remove_subscriber(SUBSCRIBER)
+
+    def _estimate(self, count: int, seconds: float) -> str:
+        return f'about {count * (seconds + 20) / 60:.0f} minutes'
 
     def _merged(self, results: list) -> list:
         """New results replace the earlier scan's for the same ids; the rest of the earlier scan is kept"""
@@ -379,6 +387,14 @@ class ChannelScan:
             if not waiter.event.is_set() and waiter.predicate(message):
                 waiter.message = message
                 waiter.event.set()
+
+
+def _found(result: Result) -> str:
+    """What a test found, for the scan's log"""
+    if not result.working:
+        return result.status
+    rate = f'{result.megabits} Mb/s' if result.megabits else ''  # not measured by a test as broadcast
+    return ', '.join(filter(None, [result.status, result.video, result.picture, rate, result.detail]))
 
 
 def judge(result: Result, check: StreamCheck, received: int, seconds: float) -> None:

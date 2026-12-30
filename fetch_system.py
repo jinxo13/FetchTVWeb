@@ -10,6 +10,7 @@ import os
 import time
 from pathlib import Path
 
+import channel_scan
 import connection
 import discovery
 
@@ -30,8 +31,9 @@ class FetchSystem:
 
     # what the pages offer for a box of this kind
     # (www/js/store.js has the same, for a box that says nothing)
-    capabilities = {'remote': True, 'scan': True, 'live': False, 'pending_delete': True, 'storage': True,
-                    'series_one_channel': False, 'hd_listed': True}
+    # 'regions': its ids are tagged by region; 'scan_records': its channel scan tests by recording
+    capabilities = {'remote': True, 'live': False, 'pending_delete': True, 'storage': True,
+                    'series_one_channel': False, 'regions': True, 'scan_records': True}
     terminal_id = None  # a Fetch box is always named
 
     def __init__(self, client, address: tuple | None = None):
@@ -76,6 +78,10 @@ class FetchSystem:
     @staticmethod
     def sources(_box) -> dict:
         return {}
+
+    def scanner(self, settings, data_dir: Path):
+        """The channel scan for this kind of box"""
+        return channel_scan.ChannelScan(self.client, settings, data_dir, url_of=self.moved)
 
     def moved(self, url: str) -> str:
         """`url` at the address given on the Settings page, if one was; only with one box, as one address was

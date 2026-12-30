@@ -30,12 +30,14 @@ NO_SIGNAL = 'no signal'
 NO_DATA = 'no data'
 SCRAMBLED = 'scrambled'
 NO_GUIDE = 'no guide'
+NO_ANSWER = 'no answer'  # a channel opened as broadcast sent nothing this time (see picture_scan.py)
 EXPLANATIONS = {
     REFUSED: 'the box refused to record it (not receivable here)',
     NO_SIGNAL: 'the recording started but never played (no signal)',
     NO_DATA: 'the recording played but carried almost no data (weak or no signal)',
     SCRAMBLED: 'the stream is scrambled',
     NO_GUIDE: 'nothing in the guide for it now, so it could not be tested',
+    NO_ANSWER: 'it did not answer when tested; still used, as that can be for the moment only',
 }
 FETCH_REGION_NAMES = ('fetch tv', 'fetchtv')
 NAME_ALIASES = {'nine': '9', 'seven': '7', 'ten': '10'}
@@ -168,8 +170,8 @@ def is_fetch_region(name: str) -> bool:
 
 
 def usable(result: Result) -> bool:
-    """Worked in a scan, or not tested"""
-    return result.status in (WORKING, LISTED)
+    """Worked in a scan, or not tested, or sent nothing when opened (which an internet channel may do once)"""
+    return result.status in (WORKING, LISTED, NO_ANSWER)
 
 
 def region_votes(results: Iterable[Result]) -> list:
@@ -194,8 +196,8 @@ def _elsewhere(result: Result, region: Optional[str]) -> bool:
 
 def preference(result: Result, region: Optional[str]) -> tuple:
     # HD as measured (or the box's flag), not the codec: some SD channels are H.264 too
-    return (_elsewhere(result, region), not result.working, result.errors > 0, not result.high_definition,
-            -result.height, result.status == LISTED and bool(result.interlaced), not result.modern_codec, number_order(result.number), result.channel_id)
+    return (_elsewhere(result, region), not result.working, result.status == NO_ANSWER, result.errors > 0, not result.high_definition,
+            -result.height, bool(result.interlaced), not result.modern_codec, number_order(result.number), result.channel_id)
 
 
 @dataclass
@@ -286,9 +288,11 @@ class ChannelSettings:
             self.scan_time = datetime.now().isoformat(timespec='seconds')
             self._save()
 
-    def forget_scan(self) -> None:
+    def forget_scan(self, channel_ids: Optional[set] = None) -> None:
+        """Forgets the scan's results: all of them, or those of `channel_ids` (another box's are then kept)"""
         with self._lock:
-            self.results, self.scan_time, self.scan_complete = [], None, False
+            self.results = [] if channel_ids is None else [r for r in self.results if r.channel_id not in channel_ids]
+            self.scan_time, self.scan_complete = (self.scan_time, False) if self.results else (None, False)
             self._save()
 
 
@@ -313,22 +317,11 @@ def best_for(box_channels: dict, names: dict, settings: ChannelSettings, epg_id)
     return ranked[0].channel_id if ranked else str(matching[0].id)
 
 
-def with_picture(result: Result, pictures: dict) -> Result:
-    """A listed channel with the picture measured for it (a Phoenix box, see picture_scan.py). Once channels have
-    been measured, what the box calls HD counts for nothing: it goes by name, and many are not."""
-    if result.status != LISTED or not pictures:
-        return result
-    found = pictures.get(result.channel_id) or {}
-    measured = {key: found[key] for key in ('width', 'height', 'interlaced')} if found.get('height') else {}
-    return Result(**dict(asdict(result), hd=False, **measured))
-
-
-def summary(box_channels: dict, names: dict, settings: ChannelSettings, guide_ids: Optional[set] = None,
-            pictures: Optional[dict] = None) -> dict:
+def summary(box_channels: dict, names: dict, settings: ChannelSettings, guide_ids: Optional[set] = None) -> dict:
     """The best channels, how they were chosen, and (after a scan) the ids that did not work"""
-    scanned = bool(settings.results)
-    results = [with_picture(r, pictures or {}) for r in current_results(box_channels, names, settings, guide_ids)]
+    results = current_results(box_channels, names, settings, guide_ids)
     tested = {r.channel_id for r in settings.results}
+    scanned = any(r.channel_id in tested for r in results)  # not only another box's channels
     untested = [r.channel_id for r in results if r.channel_id not in tested] if scanned else []
     region = settings.region or infer_region(results)
     choices = choose(results, region)

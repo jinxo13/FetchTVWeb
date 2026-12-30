@@ -30,8 +30,8 @@ const boxData = (over = {}) => ({
     ...over,
 });
 // what a Phoenix box says it offers (phoenix.PhoenixClient.capabilities)
-const PHOENIX_CAN = { remote: false, scan: false, live: true, pending_delete: false, storage: false,
-    series_one_channel: true, hd_listed: false };
+const PHOENIX_CAN = { remote: false, live: true, pending_delete: false, storage: false,
+    series_one_channel: true, regions: false, scan_records: false };
 const addBox = (over = {}) => {
     store.setBox(TID, boxData(over));
     // the box's channels arrive after it does
@@ -1146,11 +1146,12 @@ test('the player shows that it is loading until the picture starts, and says whe
     view.unmount();
 });
 
-test('a box that is not scanned does not call its channels untested', async () => {
+test('after a scan a channel it did not test says so, and one opened live has no bit rate to give', async () => {
     const { channelsElement } = (await import('../www/js/components/channels-card.js')).default();
-    const label = (canScan) => channelsElement.methods.stream.call({ canScan, best: { source: 'scan' } }, { status: 'listed' });
-    assert.equal(label(true), 'Not tested');
-    assert.equal(label(false), '');
+    const stream = (source, channel) => channelsElement.methods.stream.call({ best: { source } }, channel);
+    assert.equal(stream('scan', { status: 'listed' }), 'Not tested');
+    assert.equal(stream('listing', { status: 'listed' }), '');
+    assert.equal(stream('scan', { status: 'working', video: 'H.264', megabits: 0 }), '');
 });
 
 test('a Phoenix series marks only the channel it is recorded on', async () => {
@@ -1166,14 +1167,12 @@ test('a Phoenix series marks only the channel it is recorded on', async () => {
     state.seriesRecordings = null;
 });
 
-test('an internet channel says IPTV, and HD is taken only from a box whose word for it counts', async () => {
+test('an internet channel not yet tested says IPTV, and one the box lists as HD says so', async () => {
     const booking = (await import('../www/js/booking.js')).default();
     addBox({ capabilities: PHOENIX_CAN });
     state.bestChannels = { sources: { 2: 'IPTV' } };
-    const label = (id) => booking.channelQuality({ id, name: 'One', high_definition: true }).label;
-    assert.deepEqual([label('1'), label('2')], ['', 'IPTV']);
-    delete state.boxes[TID].capabilities;
-    assert.equal(label('1'), 'HD', 'a Fetch box');
+    const label = (id, hd) => booking.channelQuality({ id, name: 'One HD', high_definition: hd }).label;
+    assert.deepEqual([label('1', false), label('2', false), label('3', true)], ['', 'IPTV', 'HD']);
     state.bestChannels = null;
 });
 
@@ -1397,55 +1396,37 @@ test('the Channels page says where a channel comes from, not what the box calls 
     view.unmount();
 });
 
-test('a Phoenix box’s channels can be measured, and show the picture found', async () => {
+test('a Phoenix box’s channels are scanned like a Fetch box’s, by opening them', async () => {
     const { channelsElement } = (await import('../www/js/components/channels-card.js')).default();
     const box = addBox();
-    state.boxes[box.terminal_id].capabilities = { scan: false, live: true };
-    let running = false;
-    const best = { source: 'listing', ids: 1, regions: [], not_working: [], sources: { 1: 'IPTV' },
-        pictures: {}, channels: [{ channel_id: '1', epg_id: 1, number: '1', name: 'One', status: 'listed',
-            hd: false, alternatives: [] }] };
-    const calls = stubFetch((path) => {
-        if (path === 'start_picture_scan') {
-            running = true;
-        }
-        if (path === 'stop_picture_scan') {
-            running = false;
-            best.pictures = { 1: { width: 1920, height: 1080, interlaced: true } };
-        }
-        return path === 'channels' ? best : { running, index: 1, total: 1, waiting: '' };
-    });
+    state.boxes[box.terminal_id].capabilities = PHOENIX_CAN;
+    const one = { channel_id: '1', epg_id: 1, number: '1', name: 'One', status: 'working', video: 'H.264', megabits: 0,
+        width: 1920, height: 1080, interlaced: true, detail: '', alternatives: [] };
+    const radio = { ...one, channel_id: '2', epg_id: 2, number: '2', name: 'Two', video: null, width: 0, height: 0,
+        interlaced: null, detail: 'audio only' };
+    const best = { source: 'scan', ids: 3, regions: [], untested: ['4'], channels: [one, radio],
+        scan: { counts: { working: 2, 'no answer': 1 }, complete: true },
+        not_working: [{ channel_id: '3', number: '3', name: 'Three', status: 'no answer', reason: 'it did not answer' }] };
+    const calls = stubFetch((path) => (path === 'channels' ? best : { running: false, log: [] }));
     const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
     const view = mount(channelsElement);
     await settle();
-    view.root.querySelector('.picture-quality .btn-primary').click();
-    await settle();
-    assert.match(view.root.querySelector('.picture-quality').textContent, /Measuring 1 of 1/);
-    view.root.querySelector('.picture-quality .btn-outline-danger').click();
-    await settle();
-    assert.equal(view.root.querySelector('.channel-picture').textContent.trim(), '1080i');
+    const card = view.root.querySelector('.channel-scan').textContent;
+    assert.match(card, /Opens each channel for a few seconds/);
+    assert.match(view.root.textContent, /2 channels answered, 1 did not, 1 not tested/);
+    assert.match(view.root.textContent, /Channels that did not answer/);
+    assert.equal(view.root.querySelector('#channelRegion'), null);
+    assert.deepEqual([...view.root.querySelectorAll('.channel-picture')].map((b) => b.textContent.trim()),
+        ['1080i', 'Audio only']);
     assert.equal(view.root.querySelector('img.channel-logo').title, 'One');
-    const card = (await import('../www/js/components/channels-card.js')).default().channelsElement;
-    const label = (measuring) => card.computed.measureLabel.call({ measuring });
-    assert.equal(label(null), 'Measure picture quality');
-    assert.equal(label({ measured: 5, left: 3 }), 'Measure the 3 not yet measured');
-    assert.equal(label({ measured: 8, left: 0 }), 'Measure them all again');
-    state.bestChannels = { ...best, pictures: { 1: { audio: true } } };
+    view.root.querySelector('.test-rest').click();
     await settle();
-    assert.equal(view.root.querySelector('.channel-picture').textContent.trim(), 'Audio only');
-    assert.ok(calls.some((c) => c.path === 'stop_picture_scan'));
+    const asked = calls.find((c) => c.path === 'start_channel_scan');
+    assert.equal(asked.params.untested, 'true');
+    assert.match(view.root.querySelector('.test-rest').textContent, /Test the 2 not yet tested/);
     state.bestChannels = null;
     state.boxes[box.terminal_id].capabilities = undefined;
     view.unmount();
-});
-
-test('a measured picture replaces IPTV or HD on the channel buttons', async () => {
-    const booking = (await import('../www/js/booking.js')).default();
-    state.bestChannels = { channels: [], pictures: { 1: { width: 1920, height: 1080, interlaced: false } } };
-    const quality = booking.channelQuality({ id: 1, name: 'One IPTV' });
-    assert.equal(quality.label, '1080p');
-    assert.match(quality.title, /Picture as measured: 1920 × 1080, progressive/);
-    state.bestChannels = null;
 });
 
 test('the Channels page lists every channel when asked to', async () => {

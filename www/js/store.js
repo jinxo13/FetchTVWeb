@@ -122,8 +122,8 @@ function channelChoice() {
 }
 
 // what a box can do if it does not say: what a Fetch box can (as fetch_system.py says of one)
-const FETCH_ABILITIES = {remote: true, scan: true, live: false, pending_delete: true, storage: true,
-    series_one_channel: false, hd_listed: true}
+const FETCH_ABILITIES = {remote: true, live: false, pending_delete: true, storage: true,
+    series_one_channel: false, regions: true, scan_records: true}
 
 /** Whether a box offers `ability`; the pages ask this, not which kind of box it is */
 function can(box, ability) {

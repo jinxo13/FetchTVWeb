@@ -25,6 +25,7 @@ import connection
 import discovery
 import fetch_system
 import phoenix
+import picture_scan
 import phoenix_release
 import pvr_artwork
 import tvheadend
@@ -1505,10 +1506,16 @@ class ChannelEndpointTests(AppTestCase):
         with patch.object(channels.ChannelSettings, "_save", side_effect=OSError("full")):
             self.assertEqual(self.get("/set_favourite", epg_id="1", favourite="true").status_code, 500)
 
-    def test_only_a_phoenix_box_has_its_pictures_measured(self):
-        for path in ("/picture_scan", "/start_picture_scan", "/stop_picture_scan"):
-            self.assertEqual(self.get(path).status_code, 409, path)
-        self.assertEqual(self.get("/channels").get_json()["pictures"], {})
+    def test_only_what_has_not_been_tested_can_be_asked_for(self):
+        app.channel_settings = channels.ChannelSettings(app.DATA_DIR / "channels.json")
+        with patch.object(channel_scan.ChannelScan, "start", return_value=True) as start:
+            self.assertEqual(self.get("/start_channel_scan", untested="true").status_code, 200)
+            everything = start.call_args.args[2]
+            self.assertTrue(everything)
+            done = sorted(everything)[0]
+            app.channel_settings.set_results([channels.Result(done, "1", "One", 0, False, [], status="working")], True)
+            self.get("/start_channel_scan", untested="true")
+            self.assertEqual(start.call_args.args[2], everything - {done})
 
     def test_starting_and_stopping_a_scan(self):
         self.assertEqual(self.get("/start_channel_scan", seconds=1).status_code, 400)
@@ -1516,7 +1523,7 @@ class ChannelEndpointTests(AppTestCase):
         self.assertEqual(self.get("/stop_channel_scan").status_code, 409)
         with patch.object(channel_scan.ChannelScan, "start", return_value=True) as start:
             self.assertEqual(self.get("/start_channel_scan", seconds=30).status_code, 200)
-        start.assert_called_once_with(self.box_stub, 30)
+        start.assert_called_once_with(self.box_stub, 30, None)
         with patch.object(channel_scan.ChannelScan, "start", return_value=False):
             self.assertEqual(self.get("/start_channel_scan").status_code, 409)
         with patch.object(channel_scan.ChannelScan, "stop", return_value=True):
@@ -1705,7 +1712,15 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual((refused.status_code, refused.json["error"]), (502, phoenix.NOT_ON_BOX))
         key = self.http.get("/send_remote_key?terminal_id=phoenix&remote_key=Power")
         self.assertEqual(key.status_code, 502)
-        self.assertEqual(self.http.get("/start_channel_scan").status_code, 501)
+        old = app.DATA_DIR / "pictures.json"
+        old.write_text('{"%s": {"width": 1920, "height": 1080, "interlaced": true}}' % news, encoding="utf-8")
+        best = self.http.get("/channels").json
+        self.assertIn(("working", 1080), [(c["status"], c["height"]) for c in best["channels"]])
+        self.assertFalse(old.exists())
+        with patch.object(picture_scan.LiveScan, "start", return_value=True) as scan:
+            self.assertEqual(self.http.get("/start_channel_scan?untested=true").status_code, 200)
+        self.assertIsNone(scan.call_args.args[2], "none left, so all of them again")
+        self.assertEqual(self.http.get("/forget_channel_scan").status_code, 200)
 
     def test_ffprobe_is_given_the_start_of_a_file_that_needs_a_login(self):
         url = box_reader.LoginUrl("http://192.0.2.10/dvrfile/1", None)

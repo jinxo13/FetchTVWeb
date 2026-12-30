@@ -86,13 +86,11 @@ ACTION_ENDPOINTS = frozenset({
     'record_program', 'delete_recording', 'delete_recordings', 'download',
     'start_channel_scan', 'stop_channel_scan', 'set_channel_region', 'forget_channel_scan',
     'save_settings', 'test_settings', 'find_box', 'live', 'live_info', 'set_favourite',
-    'start_picture_scan', 'stop_picture_scan',
 })
 # These work with no box connected: they are how one is set up
 SETTINGS_ENDPOINTS = frozenset({'get_settings', 'save_settings', 'test_settings', 'find_box'})
 
 MAX_ID_LENGTH = 64
-PHOENIX_ONLY = 'Only a Phoenix box is measured this way'
 MIN_AD_BREAK_SEC = 20  # anything shorter that is marked is noise, such as the last second of a recording
 
 # Persistent Fetch identity and channel settings (DATA_DIR is /data in Docker)
@@ -100,7 +98,6 @@ DATA_DIR = Path(os.getenv('DATA_DIR', 'data'))
 channel_settings: channels.ChannelSettings | None = None
 box_address: tuple | None = None  # where the Fetch box is, when the Settings page says
 scanner: channel_scan.ChannelScan | None = None
-quality_scan: picture_scan.PictureScan | None = None  # measures a Phoenix box's channels
 # Programme pictures from FetchTV-PVR (FETCHTV_PVR_URL in .env), or None for none
 pictures: pvr_artwork.PvrArtwork | None = None
 
@@ -1224,8 +1221,20 @@ def __channel_settings() -> channels.ChannelSettings:
 def __scanner() -> channel_scan.ChannelScan:
     global scanner
     if scanner is None:
-        scanner = channel_scan.ChannelScan(fetchtv, __channel_settings(), DATA_DIR, url_of=__box_url)
+        scanner = __system().scanner(__channel_settings(), DATA_DIR)
     return scanner
+
+
+def __take_old_results(box, names: dict) -> None:
+    """A Phoenix box's channels measured by an earlier version are kept (see picture_scan.take_old_results)"""
+    if __system().capabilities['live']:
+        picture_scan.take_old_results(DATA_DIR / 'pictures.json', box.dvb_channels, names, __channel_settings())
+
+
+def __untested_ids(box) -> set:
+    """The ids a scan has not tested, or that did not answer when it did"""
+    tested = {r.channel_id for r in __channel_settings().results if r.status != channels.NO_ANSWER}
+    return {str(c.id) for c in channels.candidates(box.dvb_channels)} - tested
 
 
 @app.get("/channels")
@@ -1236,12 +1245,11 @@ def best_channels():
         return __error_response(NO_BOX, 422)
     names = channels.region_names(fetchtv.epg_regions)
     guide_ids = {str(key) for key in (fetchtv.epg_channels or {})}
-    pictures = __quality_scan().results if __system().capabilities['live'] else {}
-    result = channels.summary(box.dvb_channels, names, __channel_settings(), guide_ids, pictures)
+    __take_old_results(box, names)
+    result = channels.summary(box.dvb_channels, names, __channel_settings(), guide_ids)
     result['scanning'] = __scanner().running
     result['favourites'] = __channel_settings().favourites
     result['sources'] = __system().sources(box)
-    result['pictures'] = pictures
     return __valid_response(result)
 
 
@@ -1270,54 +1278,6 @@ def set_favourite():
     return __valid_response({'favourites': favourites})
 
 
-def __quality_scan() -> picture_scan.PictureScan:
-    global quality_scan
-    if quality_scan is None:
-        client = fetchtv
-        quality_scan = picture_scan.PictureScan(DATA_DIR / 'pictures.json',
-                                                lambda channel_id: client.live_url(int(channel_id)),
-                                                client.busy_reason)
-    return quality_scan
-
-
-@app.get("/picture_scan")
-def picture_scan_status():
-    if not __system().capabilities['live']:
-        return __error_response(PHOENIX_ONLY, 409)
-    return __valid_response(__picture_status())
-
-
-def __television_ids() -> list:
-    """The ids of a box's television channels, in channel number order"""
-    box = __first_box()
-    wanted = box.dvb_channels.values() if box else []
-    return [str(c.id) for c in sorted(wanted, key=lambda c: channels.number_order(str(c.number)))
-            if str(getattr(c.channel_type, 'name', c.channel_type)) == channels.TELEVISION]
-
-
-def __picture_status() -> dict:
-    """How the measuring is going, and how many channels have not been measured"""
-    measured = __quality_scan().results
-    return dict(__quality_scan().status(), left=sum(c not in measured for c in __television_ids()))
-
-
-@app.get("/start_picture_scan")
-def start_picture_scan():
-    if not __system().capabilities['live'] or not __first_box():
-        return __error_response(PHOENIX_ONLY, 409)
-    if not __quality_scan().start(__television_ids()):
-        return __error_response('The channels are already being measured', 409)
-    return __valid_response(__picture_status())
-
-
-@app.get("/stop_picture_scan")
-def stop_picture_scan():
-    if not __system().capabilities['live']:
-        return __error_response(PHOENIX_ONLY, 409)
-    __quality_scan().stop()
-    return __valid_response(__picture_status())
-
-
 @app.get("/channel_scan")
 def channel_scan_status():
     return __valid_response(__scanner().status())
@@ -1332,9 +1292,11 @@ def start_channel_scan():
     box = __first_box()
     if not box:
         return __error_response(NO_BOX, 422)
-    if not __system().capabilities['scan']:
-        return __error_response('A Phoenix box needs no channel scan', 501)
-    if not __scanner().start(box, seconds):
+    only = None
+    if request.args.get('untested') == 'true':
+        __take_old_results(box, channels.region_names(fetchtv.epg_regions))
+        only = __untested_ids(box) or None  # none left: all of them again
+    if not __scanner().start(box, seconds, only):
         return __error_response('A channel scan is already running', 409)
     return __valid_response({'result': 'scan started'})
 
@@ -1350,7 +1312,8 @@ def stop_channel_scan():
 def forget_channel_scan():
     if __scanner().running:
         return __error_response('Stop the channel scan first', 409)
-    __channel_settings().forget_scan()
+    box = __first_box()
+    __channel_settings().forget_scan({str(c.id) for c in box.dvb_channels.values()} if box else None)
     return __valid_response({'result': 'scan results forgotten'})
 
 
@@ -1478,7 +1441,7 @@ def test_settings():
     if not switch_lock.acquire(blocking=False):
         return __settings_response({'error': 'The settings are being changed'}, 409)
     try:
-        current = __system() if fetchtv is not None and __system().capabilities['scan'] else None
+        current = __system() if fetchtv is not None and __system().capabilities['scan_records'] else None
         return __settings_response(fetch_system.probe(settings, kept, current, create_client,
                                                       connection.last_box(__last_box_file())))
     finally:
@@ -1518,12 +1481,11 @@ def find_box():
 
 def __connect(settings: dict) -> None:
     """Closes the box connection in use and makes the one `settings` asks for"""
-    global fetchtv, scanner, quality_scan
+    global fetchtv, scanner
     old, fetchtv = fetchtv, None
+    if scanner is not None:
+        scanner.stop()
     scanner = None
-    if quality_scan is not None:
-        quality_scan.stop()
-        quality_scan = None
     if old is not None:
         old.close()
     if settings.get('type') == connection.PHOENIX:
