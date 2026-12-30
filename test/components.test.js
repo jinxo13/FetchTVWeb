@@ -1226,3 +1226,52 @@ test('the player records what is on the channel being watched, and can stop it a
     assert.equal(button(), null);
     view.unmount();
 });
+
+test('a paused channel shows how far behind it is, and can skip back to live', async (t) => {
+    t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1000000 });
+    const view = mount(playerElement);
+    const video = view.root.querySelector('video');
+    let current = 0;
+    Object.defineProperty(video, 'currentTime', { get: () => current, set: (v) => { current = v; }, configurable: true });
+    Object.assign(state.player, { open: true, external: false, live: true, channel: true, channelId: '', status: '',
+        error: '', src: 'live?channel_id=1' });
+    await tick();
+    video.dispatchEvent(new window.Event('playing'));
+    current = 10;
+    t.mock.timers.tick(12000);
+    await tick();
+    assert.ok(view.root.querySelector('.player-live'), 'two seconds is live');
+    t.mock.timers.tick(63000);   // paused: the picture does not move
+    await tick();
+    assert.equal(view.root.querySelector('.player-behind').textContent.trim(), '1:05 behind live');
+    view.root.querySelector('.player-go-live').click();
+    await tick();
+    assert.equal(video.getAttribute('src'), 'live?channel_id=1');
+    assert.equal(view.root.querySelector('.player-behind'), null);
+    Object.assign(state.player, { open: false, src: '', channel: false, live: false });
+    await tick();
+    view.unmount();
+});
+
+test('a Fetch box keeps its remote and now-playing panel, and gains nothing meant for Phoenix', async () => {
+    const booking = (await import('../www/js/booking.js')).default();
+    const card = mount(boxElement, { box: addBox() });
+    assert.ok(card.root.querySelector('.now-playing') && card.root.querySelector('.remote'));
+    for (const only of ['.live-now', '.box-tuners', '.box-versions']) {
+        assert.equal(card.root.querySelector(only), null, only);
+    }
+    assert.equal(booking.channelQuality({ id: '1', name: 'One' }).label, '', 'no SD or IPTV label');
+    card.unmount();
+    // live TV on a Fetch box plays a recording: it has its own seek bar, not the channel's controls
+    const player = mount(playerElement);
+    Object.assign(state.player, { open: true, external: false, live: true, channel: false, channelId: '', status: '',
+        error: '', src: 'stream?recording_id=1', seek: { duration: 60, offset: 0 } });
+    await tick();
+    for (const only of ['.player-record', '.player-go-live', '.player-live', '.player-behind']) {
+        assert.equal(player.root.querySelector(only), null, only);
+    }
+    assert.ok(player.root.querySelector('input[type="range"]'), 'can still be rewound');
+    Object.assign(state.player, { open: false, src: '', live: false, seek: null });
+    await tick();
+    player.unmount();
+});

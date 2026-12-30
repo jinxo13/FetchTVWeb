@@ -16,6 +16,7 @@ const watch = myWatch();
 const MAX_RETRIES = 5;
 const RETRY_MSEC = 3000;
 const SKIP_SEC = 30;
+const BEHIND_SEC = 5;  // closer than this to the broadcast counts as live
 // The player is a window drawn on the page: it can be moved, resized, maximised to fill the tab, and
 // made full screen. It works the same in every browser, and nothing can block it.
 const MIN_WIDTH = 320;
@@ -115,12 +116,17 @@ const playerElement = defineComponent({
             fullscreen: false,
             playing: false,
             waiting: false,  // there is a video to play and no picture yet, or it has stalled
+            behind: 0,  // seconds a channel is being watched behind the broadcast
+            liveSince: null,  // when the channel's picture began, by this computer's clock
             muted: false,
             volume: 1,
             hostname: globalThis.location.hostname
         }
     },
     computed: {
+        behindText() {
+            return this.behind >= BEHIND_SEC ? formatTime(this.behind) + ' behind live' : ''
+        },
         /** What to say over the picture while there is none to see; '' once it plays or has failed */
         loadingText() {
             const {src, status, error, channel} = this.state.player
@@ -153,6 +159,8 @@ const playerElement = defineComponent({
             const video = this.$refs.video
             this.retries = 0
             this.waiting = !!src
+            this.liveSince = null
+            this.behind = 0
             this.position = this.state.player.seek ? this.state.player.seek.offset : 0
             if (src) {
                 video.src = src
@@ -206,8 +214,29 @@ const playerElement = defineComponent({
             this.seek(this.position + seconds)
         },
         formatTime,
+        /** How far the picture has fallen behind: the time since it began, less the time of it played */
+        measureBehind() {
+            const video = this.$refs.video
+            if (this.liveSince !== null && video) {
+                this.behind = Math.max(0, Math.floor((Date.now() - this.liveSince) / 1000 - video.currentTime))
+            }
+        },
+        /** Starts the channel again, at what is being broadcast now */
+        goLive() {
+            const video = this.$refs.video
+            this.liveSince = null
+            this.behind = 0
+            this.waiting = true
+            this.state.player.error = ''
+            video.src = this.state.player.src
+            const result = video.play()
+            if (result?.catch) { result.catch(() => {}) }
+        },
         onPlaying() {
             this.waiting = false
+            if (this.state.player.channel && this.liveSince === null) {
+                this.liveSince = Date.now() - this.$refs.video.currentTime * 1000
+            }
             this.state.player.error = ''
             if (this.state.player.live) {
                 this.state.player.status = ''
@@ -341,7 +370,11 @@ const playerElement = defineComponent({
             }
         }
     },
+    beforeUnmount() {
+        clearInterval(this.behindTimer)
+    },
     mounted() {
+        this.behindTimer = setInterval(() => this.measureBehind(), 1000)
         if (!document.getElementById(STYLE_ID)) {
             const style = document.createElement('style')
             style.id = STYLE_ID
@@ -433,6 +466,12 @@ const playerElement = defineComponent({
           <span class="small text-body-secondary text-nowrap" aria-live="off">{{ formatTime(shownPosition) }} / {{ formatTime(state.player.seek.duration) }}</span>
         </template>
         <span v-else class="flex-grow-1"></span>
+        <template v-if="state.player.channel && state.player.src">
+          <span v-if="behindText" class="small text-warning text-nowrap player-behind">{{ behindText }}</span>
+          <button v-if="behindText" type="button" class="btn btn-sm btn-outline-light text-nowrap player-go-live" @click="goLive()"
+                  title="Skip to what is being broadcast now">Go live<i class="bi bi-skip-end-fill ms-1" aria-hidden="true"></i></button>
+          <span v-else class="badge text-bg-danger player-live">Live</span>
+        </template>
         <player-record v-if="state.player.open && state.player.channelId" :channel-id="state.player.channelId"></player-record>
         <button type="button" class="btn btn-sm btn-link text-reset" @click="toggleMute()"
                 :aria-label="muted ? 'Unmute' : 'Mute'" :title="(muted ? 'Unmute' : 'Mute') + ' (M)'">
