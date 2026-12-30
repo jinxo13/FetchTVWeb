@@ -265,6 +265,40 @@ def _skip_scaling_list(bits: _Bits, size: int) -> None:
         last = following or last
 
 
+def _chroma_format(bits: _Bits, profile: int) -> int:
+    """The chroma format, which only the high profiles say, reading past the rest of what they add"""
+    if profile not in H264_HIGH_PROFILES:
+        return 1
+    chroma_format = bits.ue()
+    if chroma_format == 3:
+        bits.bit()  # separate_colour_plane_flag
+    bits.ue()
+    bits.ue()  # bit depths
+    bits.bit()  # qpprime_y_zero_transform_bypass_flag
+    if bits.bit():  # seq_scaling_matrix_present_flag
+        _skip_scaling_matrix(bits, 12 if chroma_format == 3 else 8)
+    return chroma_format
+
+
+def _skip_scaling_matrix(bits: _Bits, lists: int) -> None:
+    for index in range(lists):
+        if bits.bit():
+            _skip_scaling_list(bits, 16 if index < 6 else 64)
+
+
+def _skip_picture_order(bits: _Bits) -> None:
+    bits.ue()  # log2_max_frame_num_minus4
+    order_type = bits.ue()
+    if order_type == 0:
+        bits.ue()
+    elif order_type == 1:
+        bits.bit()
+        bits.se()
+        bits.se()
+        for _ in range(bits.ue()):
+            bits.se()
+
+
 def h264_sps_picture(sps: bytes) -> Picture | None:
     """The picture of an H.264 sequence parameter set (the NAL unit after its header byte, still escaped)"""
     bits = _Bits(_unescape(sps))
@@ -272,28 +306,8 @@ def h264_sps_picture(sps: bytes) -> Picture | None:
         profile = bits.bits(8)
         bits.bits(16)  # constraint flags, level
         bits.ue()  # seq_parameter_set_id
-        chroma_format = 1
-        if profile in H264_HIGH_PROFILES:
-            chroma_format = bits.ue()
-            if chroma_format == 3:
-                bits.bit()  # separate_colour_plane_flag
-            bits.ue()
-            bits.ue()  # bit depths
-            bits.bit()  # qpprime_y_zero_transform_bypass_flag
-            if bits.bit():  # seq_scaling_matrix_present_flag
-                for index in range(12 if chroma_format == 3 else 8):
-                    if bits.bit():
-                        _skip_scaling_list(bits, 16 if index < 6 else 64)
-        bits.ue()  # log2_max_frame_num_minus4
-        order_type = bits.ue()
-        if order_type == 0:
-            bits.ue()
-        elif order_type == 1:
-            bits.bit()
-            bits.se()
-            bits.se()
-            for _ in range(bits.ue()):
-                bits.se()
+        chroma_format = _chroma_format(bits, profile)
+        _skip_picture_order(bits)
         bits.ue()  # max_num_ref_frames
         bits.bit()  # gaps_in_frame_num_value_allowed_flag
         width_mbs, height_units = bits.ue() + 1, bits.ue() + 1

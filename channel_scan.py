@@ -374,7 +374,7 @@ class ChannelScan:
         return waiter
 
     def _on_message(self, message) -> None:
-        for waiter in list(self._waiters):
+        for waiter in self._waiters.copy():  # a copy: the scan adds and removes them meanwhile
             if not waiter.event.is_set() and waiter.predicate(message):
                 waiter.message = message
                 waiter.event.set()

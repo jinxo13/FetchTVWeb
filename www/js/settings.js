@@ -83,6 +83,9 @@ const settingsElement = {
                 }
                 this.found = answer.found;
                 this.searched = answer.network;
+                if (answer.found.length === 1) {
+                    this.choose(answer.found[0]);  // nothing to choose between
+                }
             });
         },
         choose(server) {

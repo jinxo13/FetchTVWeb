@@ -35,12 +35,23 @@ test('finds a box and fills in its address', async () => {
     const page = await open({'POST settings/find': {found, network: '192.0.2.0/24'}});
     await page.vm.find();
     await tick();
-    page.root.querySelector('.found').click();
-    await tick();
+    // the only one found is filled in without a click
     assert.equal(page.root.querySelector('#address').value, '192.0.2.20');
     page.vm.found = [];
     await tick();
     assert.match(page.root.textContent, /No box found on 192\.0\.2\.0\/24/);
+    page.unmount();
+});
+
+test('with more than one box found, the one clicked is filled in', async () => {
+    const found = ['192.0.2.20', '192.0.2.30'].map((address) => ({address, port: 9981, name: 'Tvheadend', version: '4.3'}));
+    const page = await open({'POST settings/find': {found, network: '192.0.2.0/24'}});
+    await page.vm.find();
+    await tick();
+    assert.equal(page.root.querySelector('#address').value, '192.0.2.10');
+    page.root.querySelectorAll('.found')[1].click();
+    await tick();
+    assert.equal(page.root.querySelector('#address').value, '192.0.2.30');
     page.unmount();
 });
 

@@ -14,6 +14,7 @@ from requests.auth import HTTPDigestAuth
 
 DEFAULT_PORT = 9981
 TIMEOUT = (4, 30)
+NOT_AS_TVHEADEND = 'The server did not answer as Tvheadend does'
 HOST_NAME = re.compile(r'[A-Za-z0-9.\-]{1,253}|[0-9A-Fa-f:]{2,45}')
 
 
@@ -91,9 +92,9 @@ class Tvheadend:
             # Tvheadend's guide can hold bytes that are not UTF-8, from the broadcast
             answer = requests.models.complexjson.loads(response.content.decode('utf-8', 'replace'), strict=False)
         except ValueError as error:
-            raise NotTvheadend('The server did not answer as Tvheadend does') from error
+            raise NotTvheadend(NOT_AS_TVHEADEND) from error
         if not isinstance(answer, dict):
-            raise NotTvheadend('The server did not answer as Tvheadend does')
+            raise NotTvheadend(NOT_AS_TVHEADEND)
         return answer
 
     def get(self, path: str, **params) -> dict:
@@ -102,7 +103,7 @@ class Tvheadend:
     def server_info(self) -> dict:
         info = self.request('GET', 'api/serverinfo', signing_in=True)
         if 'sw_version' not in info:
-            raise NotTvheadend('The server did not answer as Tvheadend does')
+            raise NotTvheadend(NOT_AS_TVHEADEND)
         return info
 
     def disk_space(self) -> tuple[int, int] | None:

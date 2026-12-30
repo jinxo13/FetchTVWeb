@@ -106,10 +106,10 @@ class PhoenixClient:
     def get_box(self, terminal_id: str):
         return self._boxes.get(terminal_id)
 
-    def get_epg(self, for_date=None) -> dict:
+    def get_epg(self, *_args) -> dict:
         return {}
 
-    def find_program(self, name: str) -> list:
+    def find_program(self, *_args) -> list:
         return []
 
     def login(self) -> bool:
