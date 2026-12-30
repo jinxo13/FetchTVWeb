@@ -129,6 +129,7 @@ function showPlayer(title, src, options = {}) {
     state.player.link = '';
     state.player.live = !!options.live;
     state.player.channel = !!options.channel;  // a channel as broadcast, not a recording
+    state.player.channelId = '';
     state.player.cleanup = null;
     state.player.keep = false;
     state.player.seek = null;
@@ -497,6 +498,7 @@ async function play(job, recording, started) {
 async function watchChannel(channelId, title, deps = {}) {
     const request = deps.request || utils.request;
     showPlayer(title, '', {live: true, channel: true, status: 'Tuning to the channel...'});
+    state.player.channelId = String(channelId);
     const session = playerSession;
     let info = null;
     let error = 'The channel cannot be watched';

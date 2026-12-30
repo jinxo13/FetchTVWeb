@@ -1198,3 +1198,31 @@ test('a Phoenix box card shows what is on a chosen channel and watches it here, 
     Object.assign(state.player, { open: false, src: '', live: false, channel: false, status: '' });
     view.unmount();
 });
+
+test('the player records what is on the channel being watched, and can stop it again', async () => {
+    const now = Date.now();
+    const calls = stubFetch((path) => (path === 'on_now'
+        ? { 7: { title: 'News', program_id: 70, epg_program_id: 70, start: now - 1000, end: now + 60000 } } : {}));
+    const settled = async () => { await new Promise((done) => setTimeout(done, 0)); await tick(); };
+    const view = mount(playerElement);
+    const button = () => view.root.querySelector('.player-record');
+    state.activeRecordings = [];
+    Object.assign(state.player, { open: true, external: false, channel: true, channelId: '7', src: '', status: '', error: '' });
+    await settled();
+    assert.equal(button().textContent.trim(), 'Record');
+    button().click();
+    await settled();
+    const booked = calls.find((c) => c.path === 'record_program');
+    assert.deepEqual(booked.params, { epg_program_id: '70', program_id: '70', epg_channel_id: '7' });
+    state.activeRecordings = [{ program_id: 70, terminal_id: 'phoenix' }];
+    await settled();
+    assert.equal(button().textContent.trim(), 'Stop recording');
+    state.player.channelId = '8';   // nothing listed there
+    await settled();
+    assert.equal(button().disabled, true);
+    Object.assign(state.player, { open: false, channel: false, channelId: '' });
+    state.activeRecordings = null;
+    await tick();
+    assert.equal(button(), null);
+    view.unmount();
+});

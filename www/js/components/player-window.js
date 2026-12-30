@@ -1,6 +1,7 @@
 import myStore from "../store.js";
 import myWatch from "../watch.js";
 import myStreamLink from "./stream-link.js";
+import myPlayerRecord from "./player-record.js";
 
 const { defineComponent } = Vue;
 
@@ -94,7 +95,7 @@ function viewSize() {
 }
 
 const playerElement = defineComponent({
-    components: {'stream-link': myStreamLink().streamLinkElement},
+    components: {'stream-link': myStreamLink().streamLinkElement, 'player-record': myPlayerRecord().recordElement},
     setup() {
         return {'state': state}
     },
@@ -432,6 +433,7 @@ const playerElement = defineComponent({
           <span class="small text-body-secondary text-nowrap" aria-live="off">{{ formatTime(shownPosition) }} / {{ formatTime(state.player.seek.duration) }}</span>
         </template>
         <span v-else class="flex-grow-1"></span>
+        <player-record v-if="state.player.open && state.player.channelId" :channel-id="state.player.channelId"></player-record>
         <button type="button" class="btn btn-sm btn-link text-reset" @click="toggleMute()"
                 :aria-label="muted ? 'Unmute' : 'Mute'" :title="(muted ? 'Unmute' : 'Mute') + ' (M)'">
           <i class="bi" :class="muted || volume === 0 ? 'bi-volume-mute-fill' : 'bi-volume-up-fill'"></i></button>
