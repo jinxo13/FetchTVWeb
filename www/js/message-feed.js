@@ -103,6 +103,9 @@ function handleMessage(msg, {store, setData, reloadAll}) {
     switch (msg.group) {
         case 'STATE':
             box.state = msg.message;
+            if ('reachable' in (msg.message || {})) {
+                box.reachable = msg.message.reachable;  // a Phoenix box says when it stops answering
+            }
             setData('current_program', {'box_id': box.terminal_id});
             break;
         case 'FUTURE_RECORDINGS':

@@ -204,7 +204,7 @@ const { defineComponent } = Vue;
             return state.charAt(0).toUpperCase() + state.slice(1)
         },
         isAlive() {
-            return this.box.lastReceived >= Date.now() - 1 * 60 * 1000 // 1 minute
+            return this.box.reachable !== false && this.box.lastReceived >= Date.now() - 1 * 60 * 1000 // 1 minute
         },
         boxState() {
             if (!this.box) {

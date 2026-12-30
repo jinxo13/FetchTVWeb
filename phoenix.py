@@ -32,6 +32,7 @@ import tvheadend
 
 logger = logging.getLogger(__name__)
 
+PROBLEM = 'Phoenix --> %s'
 TERMINAL_ID = 'phoenix'
 CHECK_SEC = 30
 GUIDE_SEC = 3600
@@ -246,11 +247,13 @@ class PhoenixBox(SetTopBox):
         self.server_version = version
         self.tuners = None  # {'total', 'in_use', 'busy': [{'channels', 'use'}]}, when the box says
         self.web_url = ''  # Tvheadend's own pages
+        self.reachable = True  # whether it answered when last asked
         self.latest_release = None  # {'version', 'url'} of the newest Phoenix
 
     def state_message(self) -> dict:
         """What the pages are told of the box every so often"""
         state = self.state.to_dict()
+        state['reachable'] = self.reachable
         if self.tuners:
             state['tuners'] = self.tuners
         return state
@@ -501,7 +504,7 @@ class PhoenixClient:
                 if not self.last_error:
                     self._read_recordings(self._boxes[TERMINAL_ID])
             except (tvheadend.TvheadendError, requests.RequestException) as error:
-                logger.warning('Phoenix --> %s', error)
+                logger.warning(PROBLEM, error)
                 self.last_error = str(error)
             return not self.last_error
 
@@ -646,6 +649,13 @@ class PhoenixClient:
         box = self._boxes[TERMINAL_ID]
         try:
             self.server.server_info()
+        except (tvheadend.TvheadendError, requests.RequestException) as error:
+            logger.warning(PROBLEM, error)
+            box.reachable, box.tuners = False, None
+            self._publish(MessageType.STATE, MessageTypeIn.I_AM_ALIVE, box.state_message())
+            return
+        box.reachable = True
+        try:
             changed = False
             if time.monotonic() - self._guide_read >= GUIDE_SEC or not self._guide_read:
                 self._read_channels(box)
@@ -657,7 +667,7 @@ class PhoenixClient:
                 self._read_recordings(box)
             self._read_tuners(box)
         except (tvheadend.TvheadendError, requests.RequestException) as error:
-            logger.warning('Phoenix --> %s', error)
+            logger.warning(PROBLEM, error)
             return
         if changed:
             self._publish(MessageType.BOX, MessageTypeIn.I_AM_ALIVE, {})

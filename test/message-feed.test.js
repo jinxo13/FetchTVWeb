@@ -174,8 +174,11 @@ test('state and future recordings update the box; other boxes are ignored', () =
     handleMessage(msg(1, { message: { play: 1 } }), context);
     assert.deepEqual(box.state, { play: 1 });
     assert.ok(box.lastReceived instanceof Date);
+    assert.equal(context.store.getBox('t1').reachable, undefined, 'a Fetch box says nothing of it');
+    handleMessage(msg(1, { message: { reachable: false } }), context);
+    assert.equal(context.store.getBox('t1').reachable, false);
     handleMessage(msg(2, { group: 'FUTURE_RECORDINGS', message: [{ id: 3 }] }), context);
     assert.deepEqual(store.state.activeRecordings, [{ id: 3 }]);
     handleMessage(msg(3, { terminal_id: 'other' }), context);
-    assert.deepEqual(calls, ['current_program']);
+    assert.deepEqual(calls, ['current_program', 'current_program']);
 });
