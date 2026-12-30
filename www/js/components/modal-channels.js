@@ -18,8 +18,11 @@ const ON_NOW_MSEC = 60 * 1000;
 
 const channelElement = defineComponent({
     props: {
-        boxId: String
+        boxId: String,
+        // only picks a channel (the 'choose' event), for a box that cannot be told to change channel
+        pick: Boolean
     },
+    emits: ['choose'],
     data() {
         return {
             box: store.getBox(this.boxId),
@@ -106,12 +109,20 @@ const channelElement = defineComponent({
         busy(channelId) {
             return !!this.ui.busy['channel:' + this.boxId + ':' + channelId]
         },
+        hide() {
+            bootstrap.Modal.getInstance(document.getElementById(this.elementId))?.hide()
+        },
         async changeChannel(channel) {
+            if (this.pick) {
+                this.$emit('choose', channel)
+                this.hide()
+                return
+            }
             const ok = await actions.act('channel:' + this.boxId + ':' + channel.id, 'change_channel',
                 {terminal_id: this.box.terminal_id, channel_id: channel.id},
                 {success: 'Changed to ' + (channel.description || channel.name), failure: 'Could not change the channel'})
             if (ok) {
-                bootstrap.Modal.getInstance(document.getElementById(this.elementId))?.hide()
+                this.hide()
             }
         }
     },
@@ -131,7 +142,7 @@ const channelElement = defineComponent({
       <div class="modal-dialog modal-dialog-scrollable">
         <div class="modal-content border-0 shadow">
           <div class="modal-header">
-            <h5 class="modal-title" :id="elementId + 'Label'">Change channel</h5>
+            <h5 class="modal-title" :id="elementId + 'Label'">{{ pick ? 'Choose a channel' : 'Change channel' }}</h5>
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
           </div>
           <div class="px-3 pt-3">

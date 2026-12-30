@@ -6,6 +6,7 @@ import myActions from "../actions.js";
 import myChannelElement from "./modal-channels.js";
 import myWatch from "../watch.js";
 import myProgramPoster from "./program-poster.js";
+import myLiveNow from "./live-now.js";
 
 export default function boxCard() {
     return {
@@ -42,7 +43,8 @@ const { defineComponent } = Vue;
     components: {
         'modal-channels': channelElement,
         'active-recordings-card': activeRecordingsElement,
-        'program-poster': myProgramPoster().posterElement
+        'program-poster': myProgramPoster().posterElement,
+        'live-now': myLiveNow().liveElement
     },
     methods: {
         tunerIcon(tuner) {
@@ -331,7 +333,8 @@ const { defineComponent } = Vue;
             <a :href="box.latest_release.url" target="_blank" rel="noopener noreferrer">{{ box.latest_release.version }}</a></div>
         </div>
 
-        <modal-channels v-if="this.box.channels" :boxId="this.box.terminal_id"/>
+        <modal-channels v-if="hasRemote && box.channels" :boxId="box.terminal_id"/>
+        <live-now v-else-if="box.capabilities?.live && box.channels" :box="box"/>
 
         <div v-if="hasRemote" class="now-playing d-flex align-items-start gap-3 p-2 mt-3 rounded-3 bg-body-tertiary">
           <program-poster :title="box.current_program?.title" :genre="box.current_program?.genre" large/>

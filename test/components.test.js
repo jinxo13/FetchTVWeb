@@ -1170,3 +1170,31 @@ test('on a Phoenix box each channel says HD, SD or IPTV', async () => {
     assert.deepEqual([label({ name: 'One HD', high_definition: true }), label({ name: 'One' }), label({ name: 'One IPTV' })],
         ['HD', 'SD', 'IPTV']);
 });
+
+test('a Phoenix box card shows what is on a chosen channel and watches it here, leaving the TV alone', async () => {
+    const now = Date.now();
+    const calls = stubFetch((path) => (path === 'on_now'
+        ? { 1: { title: 'News', start: now - 1000, end: now + 60000 }, 2: { title: 'Match', start: now - 1000, end: now + 60000 } }
+        : { url: 'live?channel_id=2' }));
+    const channel = (id, name, number) => ({ id: String(id), epg_id: id, name, number, channel_type: 'Television', image_url: '' });
+    // the reply is read over several turns, then Vue redraws
+    const settled = async () => { await new Promise((done) => setTimeout(done, 0)); await tick(); };
+    const view = mount(boxElement, { box: addBox({ capabilities: { remote: false, live: true },
+        channels: { 1: channel(1, 'One', 2), 2: channel(2, 'Two', 5) } }) });
+    await settled();
+    const title = () => view.root.querySelector('.live-now .h5').textContent.trim();
+    assert.equal(title(), 'News', 'the first channel by number');
+    view.root.querySelector('.live-pick').click();
+    assert.equal(view.root.querySelector('.modal-title').textContent, 'Choose a channel');
+    [...view.root.querySelectorAll('.modal .list-group-item')][1].click();
+    await settled();
+    assert.equal(title(), 'Match');
+    assert.equal(localStorage.getItem('fetchtvweb.live-channel'), '2');
+    view.root.querySelector('.live-watch').click();
+    await settled();
+    assert.equal(state.player.src, 'live?channel_id=2');
+    assert.equal(calls.some((c) => c.path === 'change_channel' || c.path === 'send_remote_key'), false);
+    localStorage.removeItem('fetchtvweb.live-channel');
+    Object.assign(state.player, { open: false, src: '', live: false, channel: false, status: '' });
+    view.unmount();
+});
