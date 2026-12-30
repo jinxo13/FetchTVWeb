@@ -410,13 +410,14 @@ const channelsElement = defineComponent({
               <span class="text-body-secondary small text-end" style="width: 2rem;">{{ channel.number }}</span>
               <img loading="lazy" class="channel-logo channel-logo-md" :src="logo(channel.channel_id)" :alt="channel.name" :title="channel.name">
               <div class="flex-grow-1 min-w-0">
-                <div class="fw-semibold text-truncate">{{ channel.name }}
-                  <span v-if="picture(channel)" class="badge text-bg-secondary ms-1" :title="pictureTitle(channel)">{{ picture(channel) }}</span>
-                  <span v-if="measured(channel)" class="badge text-bg-secondary ms-1 channel-picture"
+                <div class="fw-semibold text-truncate">{{ channel.name }}</div>
+                <div v-if="picture(channel) || measured(channel) || source(channel)" class="d-flex flex-wrap gap-1 channel-labels">
+                  <span v-if="picture(channel)" class="badge text-bg-secondary" :title="pictureTitle(channel)">{{ picture(channel) }}</span>
+                  <span v-if="measured(channel)" class="badge text-bg-secondary channel-picture"
                         :title="measuredTitle(channel)">{{ measured(channel) }}</span>
-                  <span v-if="listedQuality(channel)" class="badge text-bg-secondary ms-1 channel-picture"
+                  <span v-if="listedQuality(channel)" class="badge text-bg-secondary channel-picture"
                         title="As the box lists it (not measured)">{{ listedQuality(channel) }}</span>
-                  <span v-if="source(channel)" :class="['badge', 'ms-1', 'channel-source', source(channel) === 'IPTV' ? 'text-bg-info' : 'text-bg-success']"
+                  <span v-if="source(channel)" :class="['badge', 'channel-source', source(channel) === 'IPTV' ? 'text-bg-info' : 'text-bg-success']"
                         :title="source(channel) === 'IPTV' ? 'Streamed over the internet' : 'Received by your aerial'">
                     <i :class="['bi', 'me-1', source(channel) === 'IPTV' ? 'bi-globe' : 'bi-broadcast-pin']" aria-hidden="true"></i>{{ source(channel) }}</span></div>
                 <div v-if="stream(channel)" class="small text-body-secondary">{{ stream(channel) }}</div>
