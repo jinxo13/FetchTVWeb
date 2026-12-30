@@ -29,7 +29,11 @@ from pyfetchtv.api.fetchtv_box_interface import RecordProgramParameters, RecordS
 import box_reader
 import channel_scan
 import channels
+import connection
+import discovery
+import phoenix
 import pvr_artwork
+import tvheadend
 from release_version import VERSION
 from box_reader import BoxReadError
 
@@ -77,7 +81,10 @@ ACTION_ENDPOINTS = frozenset({
     'send_remote_key', 'set_standby', 'change_channel', 'cancel_recording', 'cancel_series', 'record_series',
     'record_program', 'delete_recording', 'delete_recordings', 'download',
     'start_channel_scan', 'stop_channel_scan', 'set_channel_region', 'forget_channel_scan',
+    'save_settings', 'test_settings', 'find_box',
 })
+# These work with no box connected: they are how one is set up
+SETTINGS_ENDPOINTS = frozenset({'get_settings', 'save_settings', 'test_settings', 'find_box'})
 
 # Persistent Fetch identity and channel settings (DATA_DIR is /data in Docker)
 DATA_DIR = Path(os.getenv('DATA_DIR', 'data'))
@@ -229,7 +236,7 @@ def logout():
 @app.before_request
 def require_login():
     if request.endpoint not in (None, "health", "serve_static", "static", "login", "login_page", "logout", "home"):
-        if not fetchtv or not fetchtv.is_connected:
+        if request.endpoint not in SETTINGS_ENDPOINTS and (not fetchtv or not fetchtv.is_connected):
             return health()
 
 
@@ -1167,6 +1174,136 @@ def artwork_details():
     return response
 
 
+# One change of box at a time, and one search of the network
+switch_lock = threading.Lock()
+find_lock = threading.Lock()
+
+
+def __connection_file() -> Path:
+    return DATA_DIR / 'connection.json'
+
+
+def __last_box_file() -> Path:
+    return DATA_DIR / 'last-box.json'
+
+
+def __settings_response(body: dict, status: int = 200):
+    """As __valid_response, but with no permission for other sites to read it"""
+    response = flask.jsonify(body)
+    response.status_code = status
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+def __posted() -> dict | None:
+    """The JSON sent. Requiring JSON means another site's page cannot send it without asking first."""
+    given = request.get_json(silent=True) if request.is_json else None
+    return given if isinstance(given, dict) else None
+
+
+def __phoenix_test(settings: dict) -> dict:
+    server = tvheadend.Tvheadend(settings['address'], settings['port'], settings['username'], settings['password'])
+    try:
+        return phoenix.probe(server)
+    finally:
+        server.close()
+
+
+@app.get("/settings")
+def get_settings():
+    return __settings_response(connection.public(connection.load(__connection_file())))
+
+
+@app.post("/settings/test")
+def test_settings():
+    given = __posted()
+    if given is None:
+        return __settings_response({'error': 'Send the settings as JSON'}, 400)
+    try:
+        settings = connection.phoenix_settings(given, connection.load(__connection_file()))
+    except connection.SettingsError as err:
+        return __settings_response({'error': str(err)}, 400)
+    return __settings_response(__phoenix_test(settings))
+
+
+@app.post("/settings/find")
+def find_box():
+    """Looks for Tvheadend servers: the Fetch box's last address, then the network given, or else the one the
+    browser is on"""
+    given = __posted()
+    if given is None:
+        return __settings_response({'error': 'Send the request as JSON'}, 400)
+    asked = given.get('network') or ''
+    try:
+        network = discovery.network_of(asked or request.remote_addr or '')
+    except discovery.SearchError as err:
+        if asked:
+            return __settings_response({'error': str(err)}, 400)
+        network = None
+    last = connection.last_box(__last_box_file())
+    addresses = [last] if last and not asked else []
+    addresses += [str(host) for host in network.hosts()] if network else []
+    if not addresses:
+        return __settings_response({'found': [], 'network': ''})
+    if not find_lock.acquire(blocking=False):
+        return __settings_response({'error': 'A search is already running'}, 409)
+    try:
+        found = discovery.find(addresses)
+    finally:
+        find_lock.release()
+    return __settings_response({'found': found, 'network': str(network) if network else ''})
+
+
+def __connect(settings: dict) -> None:
+    """Closes the box connection in use and makes the one `settings` asks for"""
+    global fetchtv, scanner
+    old, fetchtv = fetchtv, None
+    scanner = None
+    if old is not None:
+        old.close()
+    if settings.get('type') == connection.PHOENIX:
+        client = phoenix.PhoenixClient(settings['address'], settings['port'], settings['username'],
+                                       settings['password'])
+    else:
+        client = create_client()
+    start_client(client, settings)
+
+
+@app.post("/settings")
+def save_settings():
+    """Tests the settings, keeps them and switches to that box. Settings that do not work are not kept."""
+    given = __posted()
+    if given is None or given.get('type') not in (connection.FETCH, connection.PHOENIX):
+        return __settings_response({'error': 'Send the settings as JSON, with type fetch or phoenix'}, 400)
+    if not switch_lock.acquire(blocking=False):
+        return __settings_response({'error': 'The settings are already being changed'}, 409)
+    try:
+        if scanner is not None and scanner.running:
+            return __settings_response({'error': 'Stop the channel scan first'}, 409)
+        saved = connection.load(__connection_file())
+        if given['type'] == connection.PHOENIX:
+            settings = connection.phoenix_settings(given, saved)
+            test = __phoenix_test(settings)
+            if not test['ok']:
+                return __settings_response({'error': test['message'], 'test': test}, 422)
+            connection.save(__connection_file(), settings)
+            __connect(settings)
+        else:
+            # Fetch cannot be tried without logging in, so the box in use comes back if the login fails
+            settings = connection.fetch_settings(given, saved)
+            __connect(settings)
+            if not fetchtv.is_connected:
+                error = startup_error
+                __connect(saved)
+                return __settings_response({'error': 'Fetch login failed: ' + error}, 422)
+            connection.save(__connection_file(), settings)
+        return __settings_response({'result': 'saved', **connection.public(settings)})
+    except connection.SettingsError as err:
+        return __settings_response({'error': str(err)}, 400)
+    finally:
+        switch_lock.release()
+
+
 def check_web_password():
     password = os.getenv('WEB_PASSWORD') or ''
     if not password:
@@ -1190,11 +1327,15 @@ def create_client():
     return FetchTV(ping_sec=30, device_id=device_id)
 
 
-def start_client(client):
+def start_client(client, settings: dict | None = None):
+    """Makes `client` the box connection, with the login in `settings`, or else the Fetch login in .env"""
     global fetchtv, startup_error
     fetchtv = client
-    code = os.getenv("ACTIVATION_CODE")
-    pin = os.getenv("PIN")
+    if isinstance(client, phoenix.PhoenixClient):
+        startup_error = "DISCONNECTED" if client.login() else client.login_error
+        return
+    code = (settings or {}).get("activation_code") or os.getenv("ACTIVATION_CODE")
+    pin = (settings or {}).get("pin") or os.getenv("PIN")
     if not code or not pin:
         startup_error = "MISSING_CONFIGURATION"
     elif client.login(code, pin):
@@ -1202,7 +1343,7 @@ def start_client(client):
         return
     else:
         startup_error = client.login_error or "LOGIN_FAILED"
-    logger.error("FetchTV unavailable (%s). Restart after resolving the issue.", startup_error)
+    logger.error("FetchTV unavailable (%s). Check the Settings page or .env.", startup_error)
 
 
 def trusted_networks(setting: str) -> list:
@@ -1258,8 +1399,18 @@ if __name__ == "__main__":
     logger.info('FetchTV Web %s starting', VERSION)
     pictures = pvr_artwork.PvrArtwork.from_setting(os.getenv('FETCHTV_PVR_URL'))
     app.wsgi_app = ForwardedFor(app.wsgi_app, trusted_networks(os.getenv('TRUSTED_PROXIES', '')))
-    with create_client() as client:
-        start_client(client)
-        BoxStateLog().watch(client.get_boxes)
+    __connect(connection.load(__connection_file()))
+
+    def current_boxes() -> dict:
+        boxes = fetchtv.get_boxes() if fetchtv else {}
+        if not isinstance(fetchtv, phoenix.PhoenixClient):
+            connection.remember_box(__last_box_file(), boxes.values())
+        return boxes
+
+    BoxStateLog().watch(current_boxes)
+    try:
         # Waitress would drop X-Forwarded-For before the app sees it; ForwardedFor decides whom to believe
         serve(app, host="0.0.0.0", port=5001, threads=SERVER_THREADS, clear_untrusted_proxy_headers=False)
+    finally:
+        if fetchtv:
+            fetchtv.close()

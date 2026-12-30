@@ -117,6 +117,8 @@ const { createApp } = Vue;
     },
     data() {
       return {
+        // set once no box has appeared for a while: it may have been upgraded to Phoenix
+        slow: false,
       }
     },
     computed: {
@@ -146,6 +148,7 @@ const { createApp } = Vue;
         'channels-card': channelsElement
     },
     mounted() {
+        setTimeout(() => { this.slow = true }, 20000);
         set_data('boxes');
         set_data('epg');
         set_data('channels');
@@ -163,6 +166,7 @@ const { createApp } = Vue;
 
       <div v-if="Object.values(state.boxes).length == 0" class="text-body-secondary py-4" role="status">
         <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Looking for FetchTV boxes…
+        <div v-if="slow" class="mt-2">Upgraded the box to Phoenix? <a href="settings.html">Connect to it in Settings</a>.</div>
       </div>
 
       <div class="tab-pane fade show active" id="boxes" role="tabpanel" aria-labelledby="boxes-tab">

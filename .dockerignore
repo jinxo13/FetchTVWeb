@@ -7,6 +7,10 @@
 !channel_scan.py
 !pvr_artwork.py
 !stream_check.py
+!connection.py
+!discovery.py
+!phoenix.py
+!tvheadend.py
 !www/
 **/.env*
 

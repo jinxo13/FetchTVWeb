@@ -13,7 +13,8 @@ export function setupBrowser() {
     const { window } = dom;
     globalThis.window = window;
     globalThis.document = window.document;
-    for (const name of ['Node', 'Element', 'HTMLElement', 'Event', 'MouseEvent', 'SVGElement']) {
+    for (const name of ['Node', 'Element', 'HTMLElement', 'Event', 'MouseEvent', 'SVGElement',
+        'Document', 'ShadowRoot']) {
         globalThis[name] = window[name];
     }
     Object.defineProperty(globalThis, 'navigator', { value: window.navigator, configurable: true });
@@ -46,11 +47,11 @@ export function setupBrowser() {
 /** Replaces fetch. `handler(path, params)` returns {ok, status, json} or a plain object (200). */
 export function stubFetch(handler) {
     const calls = [];
-    globalThis.fetch = async (url) => {
+    globalThis.fetch = async (url, options = {}) => {
         const [path, query = ''] = String(url).split('?');
         const params = Object.fromEntries(new URLSearchParams(query));
-        calls.push({ path, params });
-        const reply = await handler(path, params);
+        calls.push(options.body ? { path, params, body: JSON.parse(options.body) } : { path, params });
+        const reply = await handler(path, params, options);
         const ok = reply && reply.ok !== undefined ? reply.ok : true;
         const body = reply && reply.ok !== undefined ? reply.json : reply;
         return { ok, status: reply?.status ?? (ok ? 200 : 500), statusText: '', json: async () => body };

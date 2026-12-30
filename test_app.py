@@ -20,8 +20,12 @@ import release_version
 import box_reader
 import channel_scan
 import channels
+import connection
+import discovery
+import phoenix
 import pvr_artwork
-from box_fakes import FakeBox, clocked_stream
+import tvheadend
+from box_fakes import FakeBox, FakeTvheadend, clocked_stream
 from pyfetchtv.api.const.message_types import MessageType, MessageTypeIn
 from pyfetchtv.api.const.remote_keys import RemoteKey
 from pyfetchtv.api.fetchtv_box import FetchTvBox
@@ -1504,6 +1508,129 @@ class ReleaseVersionTests(unittest.TestCase):
         self.assertEqual(release_version.release_version(), '2.3.4')
         describe.side_effect = FileNotFoundError
         self.assertEqual(release_version.release_version(), 'unknown')
+
+
+class SettingsTests(unittest.TestCase):
+    """The Settings routes, switching to a fake Phoenix box"""
+
+    def setUp(self):
+        self.http = app.app.test_client()
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(app, "DATA_DIR", folder))
+        self.enterContext(patch.object(app, "fetchtv", None))
+        self.enterContext(patch.object(app, "scanner", None))
+        self.enterContext(patch.object(app, "startup_error", "NOT_STARTED"))
+        self.enterContext(patch.dict(os.environ, {"ACTIVATION_CODE": "", "PIN": ""}))
+        # the fake box is on this computer
+        real = tvheadend.is_home_address
+        self.enterContext(patch.object(tvheadend, "is_home_address", lambda ip: ip.is_loopback or real(ip)))
+        self.fake = self.enterContext(FakeTvheadend())
+        self.addCleanup(lambda: app.fetchtv and app.fetchtv.close())
+        with self.http.session_transaction() as session:
+            session["user"] = True
+
+    def phoenix_form(self, **changes):
+        return {"type": "phoenix", "address": "127.0.0.1", "port": self.fake.port, "username": "viewer",
+                "password": "example-password", **changes}
+
+    def test_they_need_the_app_login(self):
+        visitor = app.app.test_client()
+        self.assertEqual(visitor.get("/settings").status_code, 401)
+        for path in ("/settings", "/settings/test", "/settings/find"):
+            self.assertEqual(visitor.post(path, json=self.phoenix_form()).status_code, 401)
+        self.assertEqual(visitor.get("/settings.html").status_code, 302)
+
+    def test_other_sites_cannot_change_them(self):
+        response = self.http.post("/settings", json=self.phoenix_form(), headers={"Sec-Fetch-Site": "cross-site"})
+        self.assertEqual(response.status_code, 403)
+        for path in ("/settings", "/settings/test", "/settings/find"):
+            self.assertEqual(self.http.post(path, data="type=phoenix").status_code, 400)
+        self.assertNotIn("Access-Control-Allow-Origin", self.http.get("/settings").headers)
+
+    def test_a_test_changes_nothing(self):
+        result = self.http.post("/settings/test", json=self.phoenix_form()).json
+        self.assertTrue(result["ok"])
+        self.assertIsNone(app.fetchtv)
+        self.assertFalse((app.DATA_DIR / "connection.json").exists())
+        self.assertEqual(self.http.post("/settings/test", json=self.phoenix_form(address="")).status_code, 400)
+
+    def test_saving_switches_to_the_box_and_keeps_the_password_to_itself(self):
+        self.assertEqual(self.http.get("/boxes").status_code, 503)
+        response = self.http.post("/settings", json=self.phoenix_form())
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.http.get("/health").status_code, 200)
+        self.assertEqual(list(self.http.get("/boxes").json), ["phoenix"])
+        for path in ("/dvb_channels", "/recordings", "/epg", "/channels", "/active_recordings", "/messages"):
+            self.assertEqual(self.http.get(path).status_code, 200, path)
+        shown = self.http.get("/settings")
+        self.assertTrue(shown.json["has_password"])
+        for text in (shown.text, response.text):
+            self.assertNotIn("example-password", text)
+        # again, leaving the password blank
+        self.assertEqual(self.http.post("/settings", json=self.phoenix_form(password="")).status_code, 200)
+
+    def test_settings_that_do_not_work_are_not_kept(self):
+        response = self.http.post("/settings", json=self.phoenix_form(password="nope"))
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json["test"]["error"], "WRONG_LOGIN")
+        self.assertFalse((app.DATA_DIR / "connection.json").exists())
+        for body in ({"type": "other"}, self.phoenix_form(username="")):
+            self.assertEqual(self.http.post("/settings", json=body).status_code, 400)
+
+    def test_not_while_a_channel_scan_runs(self):
+        with patch.object(app, "scanner", Mock(running=True)):
+            self.assertEqual(self.http.post("/settings", json=self.phoenix_form()).status_code, 409)
+
+    def test_one_change_at_a_time(self):
+        with app.switch_lock:
+            self.assertEqual(self.http.post("/settings", json=self.phoenix_form()).status_code, 409)
+
+    def fetch_client(self, accepts):
+        client = Mock(is_connected=False, login_error="ERR_SUSPENDED", messages=[])
+
+        def login(code, pin):
+            client.is_connected = accepts
+            return accepts
+        client.login.side_effect = login
+        return client
+
+    def test_back_to_fetch(self):
+        self.http.post("/settings", json=self.phoenix_form())
+        client = self.fetch_client(True)
+        with patch.object(app, "create_client", return_value=client):
+            response = self.http.post("/settings", json={"type": "fetch", "activation_code": "code", "pin": "1234"})
+        self.assertEqual(response.status_code, 200)
+        client.login.assert_called_once_with("code", "1234")
+        self.assertNotIn("1234", response.text)
+        self.assertEqual(connection.load(app.DATA_DIR / "connection.json")["type"], "fetch")
+
+    def test_a_failed_fetch_login_puts_the_old_box_back(self):
+        self.http.post("/settings", json=self.phoenix_form())
+        with patch.object(app, "create_client", return_value=self.fetch_client(False)):
+            response = self.http.post("/settings", json={"type": "fetch", "activation_code": "code", "pin": "1"})
+        self.assertEqual((response.status_code, response.json["error"]), (422, "Fetch login failed: ERR_SUSPENDED"))
+        self.assertIsInstance(app.fetchtv, phoenix.PhoenixClient)
+        self.assertTrue(app.fetchtv.is_connected)
+
+    def test_find(self):
+        def find(body, address="192.168.1.20"):
+            return self.http.post("/settings/find", json=body, environ_base={"REMOTE_ADDR": address})
+        connection.save(app.DATA_DIR / "last-box.json", {"address": "192.0.2.10"})
+        server = {"address": "192.0.2.10", "port": 9981, "name": "Tvheadend", "version": "4.3"}
+        with patch.object(discovery, "find", return_value=[server]) as search:
+            self.assertEqual(find({}).json, {"found": [server], "network": "192.168.1.0/24"})
+            self.assertEqual(search.call_args.args[0][:2], ["192.0.2.10", "192.168.1.1"])
+            self.assertEqual(len(search.call_args.args[0]), 255)
+            find({"network": "10.0.0.0/30"})
+            self.assertEqual(search.call_args.args[0], ["10.0.0.1", "10.0.0.2"])
+            # a visitor from elsewhere: only the Fetch box's address is tried
+            self.assertEqual(find({}, "8.8.8.8").json["network"], "")
+            self.assertEqual(search.call_args.args[0], ["192.0.2.10"])
+            self.assertEqual(find({"network": "8.8.8.0/24"}).status_code, 400)
+            with app.find_lock:
+                self.assertEqual(find({}).status_code, 409)
+        (app.DATA_DIR / "last-box.json").unlink()
+        self.assertEqual(find({}, "8.8.8.8").json, {"found": [], "network": ""})
 
 
 if __name__ == "__main__":

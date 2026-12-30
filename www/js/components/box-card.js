@@ -147,6 +147,13 @@ const { defineComponent } = Vue;
             const {software_version, firmware_version} = this.box?.account_release || {}
             return [software_version, firmware_version && 'Firmware ' + firmware_version].filter(Boolean).join(' · ')
         },
+        // what this kind of box does not offer is left out (a Fetch box sends no capabilities: everything)
+        hasRemote() {
+            return this.box?.capabilities?.remote !== false
+        },
+        hasRecordings() {
+            return this.box?.capabilities?.recordings !== false
+        },
         fetchBoxTitle() {
             if (this.box) {
                 return `${this.box.hardware.name} (${this.box.hardware.type}) - ${this.box.ip_address}`
@@ -249,22 +256,26 @@ const { defineComponent } = Vue;
           <div v-if="accountRelease">Account release · {{ accountRelease }}</div>
         </div>
 
-        <div class="d-flex justify-content-between small text-body-secondary mt-3 mb-1">
+        <div v-if="box?.server_version" class="small text-body-secondary">Tvheadend · {{ box.server_version }}</div>
+
+        <div v-if="box?.storage?.recordings_space > 0 || hasRecordings" class="d-flex justify-content-between small text-body-secondary mt-3 mb-1">
           <span><i class="bi bi-hdd me-1" aria-hidden="true"></i>{{ usedSpace }}% used</span>
           <span>{{ usedSpaceLabel }}</span>
         </div>
-        <div class="progress" style="height: .5rem;" role="progressbar" :aria-valuenow="usedSpace" aria-valuemin="0" aria-valuemax="100"
+        <div v-if="box?.storage?.recordings_space > 0 || hasRecordings" class="progress" style="height: .5rem;" role="progressbar" :aria-valuenow="usedSpace" aria-valuemin="0" aria-valuemax="100"
              aria-label="Recording space used">
           <div :class="['progress-bar', spaceClass]" :style="{width: usedSpace + '%'}"></div>
         </div>
-        <div class="box-counts small text-body-secondary mt-2">
+        <div v-if="!hasRecordings" class="small text-body-secondary mt-3" role="note">
+          Connected. The guide and recordings of a Phoenix box are not shown yet.</div>
+        <div v-else class="box-counts small text-body-secondary mt-2">
           <span class="me-3"><strong class="text-body">{{ (this.box) ? this.recordingCount : 'Unknown' }}</strong> recordings</span>
           <span><strong class="text-body">{{ (this.box) ? this.pendingDeleteCount : 'Unknown' }}</strong> waiting to be deleted</span>
         </div>
 
         <modal-channels v-if="this.box.channels" :boxId="this.box.terminal_id"/>
 
-        <div class="now-playing d-flex align-items-start gap-3 p-2 mt-3 rounded-3 bg-body-tertiary">
+        <div v-if="hasRemote" class="now-playing d-flex align-items-start gap-3 p-2 mt-3 rounded-3 bg-body-tertiary">
           <program-poster :title="box.current_program?.title" :genre="box.current_program?.genre" large/>
           <div class="flex-grow-1 min-w-0 align-self-stretch d-flex flex-column">
             <div class="d-flex align-items-center gap-2">
@@ -285,7 +296,7 @@ const { defineComponent } = Vue;
           </div>
         </div>
 
-        <div class="remote d-flex flex-wrap align-items-center gap-2 mt-3">
+        <div v-if="hasRemote" class="remote d-flex flex-wrap align-items-center gap-2 mt-3">
           <button @click="powerClicked()" type="button" :class="['btn', standby ? 'btn-success' : 'btn-outline-secondary']"
                   :aria-label="standby ? 'wake' : 'standby'" :disabled="remoteBusy('power') || !!powerPending"
                   :title="standby ? 'Wake the box' : 'Put the box in standby (scheduled recordings still happen)'">

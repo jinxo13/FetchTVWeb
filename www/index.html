@@ -53,6 +53,8 @@
               aria-label="Play videos in your own player"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></button>
       <button type="button" class="btn btn-link nav-link px-2" id="themeToggle" aria-label="Switch between light and dark"
               title="Light or dark"><i class="bi bi-circle-half" aria-hidden="true"></i></button>
+      <a class="btn btn-link nav-link px-2" href="settings.html" aria-label="Settings" title="Settings"><i
+              class="bi bi-gear" aria-hidden="true"></i></a>
       <form method="post" action="logout" class="m-0">
         <button type="submit" class="btn btn-link nav-link px-2" aria-label="Log out" title="Log out"><i class="bi bi-box-arrow-right" aria-hidden="true"></i></button>
       </form>
@@ -74,8 +76,12 @@
         const panel = document.getElementById("fetch-boxes");
         panel.className = "alert alert-warning";
         panel.setAttribute("role", "alert");
-        panel.textContent = "FetchTV unavailable (" + status.error +
-            "). Check the service logs and restart the web service after resolving the issue.";
+        panel.textContent = "FetchTV unavailable (" + status.error + "). Check the service logs, or the box's ";
+        const link = document.createElement("a");
+        link.href = "settings.html";
+        link.className = "alert-link";
+        link.textContent = "settings";
+        panel.append(link, ".");
     }
 </script>
 

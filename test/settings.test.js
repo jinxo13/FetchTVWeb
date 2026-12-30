@@ -1,0 +1,87 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { setupBrowser, stubFetch, mount, tick } from './helpers.js';
+
+setupBrowser();
+const { default: settings } = await import('../www/js/settings.js');
+
+const SAVED = {type: 'phoenix', address: '192.0.2.10', port: 9981, username: 'viewer', has_password: true,
+    has_fetch_login: true, saved: true};
+const settle = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await tick();
+};
+
+async function open(replies = {}) {
+    const calls = stubFetch((path, params, options) => {
+        const key = (options.method || 'GET') + ' ' + path;
+        return replies[key] ?? (key === 'GET settings' ? SAVED : {});
+    });
+    const page = mount(settings().settingsElement);
+    await settle();
+    return {calls, ...page};
+}
+
+test('shows what is saved, but no password', async () => {
+    const page = await open();
+    assert.equal(page.root.querySelector('#address').value, '192.0.2.10');
+    assert.equal(page.root.querySelector('#password').value, '');
+    assert.match(page.root.querySelector('#password').placeholder, /leave blank/);
+    page.unmount();
+});
+
+test('finds a box and fills in its address', async () => {
+    const found = [{address: '192.0.2.20', port: 9981, name: 'Tvheadend', version: '4.3'}];
+    const page = await open({'POST settings/find': {found, network: '192.0.2.0/24'}});
+    await page.vm.find();
+    await tick();
+    page.root.querySelector('.found').click();
+    await tick();
+    assert.equal(page.root.querySelector('#address').value, '192.0.2.20');
+    page.vm.found = [];
+    await tick();
+    assert.match(page.root.textContent, /No box found on 192\.0\.2\.0\/24/);
+    page.unmount();
+});
+
+test('shows each step of a test', async () => {
+    const result = {ok: false, error: 'WRONG_LOGIN', message: 'The username or password is not right',
+        steps: {reached: true, login: false, channels: false, record: false}};
+    // (the stub's envelope, as the result has an `ok` of its own)
+    const page = await open({'POST settings/test': {ok: true, json: result}});
+    page.root.querySelector('#test').click();
+    await settle();
+    assert.match(page.root.textContent, /Box found: yes/);
+    assert.match(page.root.textContent, /Login accepted: no/);
+    assert.match(page.root.textContent, /not right/);
+    page.unmount();
+});
+
+test('saves, then forgets the typed password', async () => {
+    const page = await open({'POST settings': SAVED});
+    page.vm.form.password = 'typed';
+    await page.vm.save();
+    await tick();
+    assert.equal(page.calls.at(-1).body.password, 'typed');
+    assert.equal(page.vm.form.password, '');
+    assert.match(page.root.textContent, /Saved/);
+    page.unmount();
+});
+
+test('says why something failed', async () => {
+    const page = await open({'POST settings': {ok: false, status: 422, json: {error: 'No answer'}}});
+    await page.vm.save();
+    await tick();
+    assert.match(page.root.querySelector('.alert-danger').textContent, /No answer/);
+    globalThis.fetch = async () => { throw new Error('offline'); };
+    await page.vm.runTest();
+    assert.equal(page.vm.error, 'The server could not be reached');
+    page.unmount();
+});
+
+test('a Fetch box asks for its own login', async () => {
+    const page = await open({'GET settings': {...SAVED, type: 'fetch'}});
+    assert.ok(page.root.querySelector('#code'));
+    assert.equal(page.root.querySelector('#address'), null);
+    page.unmount();
+});

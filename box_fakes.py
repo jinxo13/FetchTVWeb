@@ -1,6 +1,11 @@
 """A stand-in for the Fetch box's DLNA server, with its quirks (see box_reader), for the tests"""
+import hashlib
 import http.server
+import json
 import os
+import re
+import socketserver
+import struct
 import threading
 
 from box_reader import IN_PROGRESS_SIZE, PACKET
@@ -116,3 +121,98 @@ class FakeBox:
     def __exit__(self, *args):
         self.server.shutdown()
         self.server.server_close()
+
+
+class _FakeServer:
+    """Runs a server on this computer for the life of a `with` block"""
+    server: socketserver.BaseServer
+
+    @property
+    def port(self) -> int:
+        return self.server.server_address[1]
+
+    def __enter__(self):
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        return self
+
+    def __exit__(self, *args):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+class FakeTvheadend(_FakeServer):
+    """Tvheadend's API with its Digest login: 401 without one, 403 for a wrong one or a path not allowed"""
+
+    def __init__(self, username: str = 'viewer', password: str = 'example-password'):
+        self.username, self.password = username, password
+        self.forbidden: set[str] = set()
+        self.paths: list[str] = []
+        self.answers = {
+            'api/serverinfo': {'sw_version': '4.3-test', 'api_version': 19, 'name': 'Tvheadend'},
+            'api/channel/grid': {'total': 3, 'entries': []},
+            'api/epg/events/grid': {'totalCount': 40, 'entries': []},
+            'api/dvr/config/grid': {'entries': []},
+            'comet/poll': {'messages': [{'notificationClass': 'accessUpdate', 'freediskspace': 3 * 1024 ** 3,
+                                         'totaldiskspace': 4 * 1024 ** 3}]},
+        }
+        fake = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                fake.answer(self)
+
+            def do_POST(self):
+                fake.answer(self)
+
+        self.server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+
+    def _login_is_right(self, method: str, header: str) -> bool:
+        given = {key: quoted or bare for key, quoted, bare in re.findall(r'(\w+)=(?:"([^"]*)"|([^,\s]*))', header)}
+
+        def md5(text):
+            return hashlib.md5(text.encode()).hexdigest()
+        first = md5(f'{self.username}:tvheadend:{self.password}')
+        second = md5(f'{method}:{given.get("uri")}')
+        expected = md5(f'{first}:abc:{given.get("nc")}:{given.get("cnonce")}:auth:{second}')
+        return given.get('username') == self.username and given.get('response') == expected
+
+    def answer(self, handler):
+        path = handler.path.split('?')[0].lstrip('/')
+        header = handler.headers.get('Authorization', '')
+        if not header:
+            status, body = 401, b''
+        elif not self._login_is_right(handler.command, header) or path in self.forbidden:
+            status, body = 403, b''
+        elif path not in self.answers:
+            status, body = 404, b''
+        else:
+            self.paths.append(path)
+            answer = self.answers[path]
+            status, body = 200, answer if isinstance(answer, bytes) else json.dumps(answer).encode()
+        handler.send_response(status)
+        if status == 401:
+            handler.send_header('WWW-Authenticate', 'Digest realm="tvheadend", qop=auth, nonce="abc"')
+        handler.send_header('Content-Length', str(len(body)))
+        handler.end_headers()
+        handler.wfile.write(body)
+
+
+class FakeHtsp(_FakeServer):
+    """Answers an HTSP hello as Tvheadend does, without asking who is there"""
+
+    def __init__(self, reply: bytes | None = None):
+        def field(name: str, value: str) -> bytes:
+            return struct.pack('>BBI', 3, len(name), len(value)) + name.encode() + value.encode()
+        body = field('servername', 'Tvheadend') + field('serverversion', '4.3-test')
+        self.reply = struct.pack('>I', len(body)) + body if reply is None else reply
+        fake = self
+
+        class Handler(socketserver.BaseRequestHandler):
+            def handle(self):
+                self.request.recv(4096)
+                self.request.sendall(fake.reply)
+
+        self.server = socketserver.ThreadingTCPServer(('127.0.0.1', 0), Handler)

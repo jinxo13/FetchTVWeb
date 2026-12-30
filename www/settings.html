@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>FetchTV Web Client - Settings</title>
+    <link rel="icon" href="img/fetchtv.png">
+    <meta name="theme-color" content="#212529">
+    <script src="js/theme.js"></script>
+    <script src="js/ext/vue.global.prod.js"></script>
+    <link href="js/ext/bootstrap.min.css" rel="stylesheet">
+    <link href="js/ext/bootstrap-icons.min.css" rel="stylesheet">
+    <link href="css/app.css" rel="stylesheet">
+</head>
+<body>
+<main class="container py-4" style="max-width: 34rem;">
+    <div class="d-flex align-items-center justify-content-between mb-3">
+        <h1 class="h4 mb-0">Box settings</h1>
+        <a href="index.html" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Back</a>
+    </div>
+    <div id="settings"></div>
+</main>
+<script type="module">
+    import settings from "./js/settings.js";
+    Vue.createApp(settings().settingsElement).mount("#settings");
+</script>
+</body>
+</html>
