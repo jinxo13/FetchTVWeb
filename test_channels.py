@@ -413,5 +413,18 @@ class JudgeTests(unittest.TestCase):
                          '', 'results saved before pictures were measured')
 
 
+
+class MeasuredPictureTests(unittest.TestCase):
+    def test_the_higher_resolution_is_the_better_of_two_listings(self):
+        def listed(channel_id):
+            return channels.Result(channel_id, channel_id, 'News', 0, channel_id == '1', [], None)
+        self.assertTrue(channels.with_picture(listed('1'), {}).high_definition, 'nothing measured: as listed')
+        pictures = {'2': {'width': 1920, 'height': 1080, 'interlaced': True},
+                    '3': {'width': 1920, 'height': 1080, 'interlaced': False}, '4': {'audio': True}}
+        results = [channels.with_picture(listed(c), pictures) for c in '1234']
+        choice = channels.choose(results, None)[0]
+        self.assertEqual([choice.chosen.channel_id] + [r.channel_id for r in choice.alternatives], ['3', '2', '1', '4'])
+
+
 if __name__ == '__main__':
     unittest.main()

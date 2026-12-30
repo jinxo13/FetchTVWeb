@@ -1230,11 +1230,12 @@ def best_channels():
         return __error_response(NO_BOX, 422)
     names = channels.region_names(fetchtv.epg_regions)
     guide_ids = {str(key) for key in (fetchtv.epg_channels or {})}
-    result = channels.summary(box.dvb_channels, names, __channel_settings(), guide_ids)
+    pictures = __quality_scan().results if isinstance(fetchtv, phoenix.PhoenixClient) else {}
+    result = channels.summary(box.dvb_channels, names, __channel_settings(), guide_ids, pictures)
     result['scanning'] = __scanner().running
     result['favourites'] = __channel_settings().favourites
     result['sources'] = getattr(box, 'sources', {})  # where each channel comes from, on a Phoenix box
-    result['pictures'] = __quality_scan().results if isinstance(fetchtv, phoenix.PhoenixClient) else {}
+    result['pictures'] = pictures
     return __valid_response(result)
 
 

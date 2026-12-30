@@ -187,17 +187,6 @@ const channelsElement = defineComponent({
                 await this.loadMeasuring();
             }
         },
-        /** HD or SD by what the box lists; '' when measured (see picture) or not known */
-        listedQuality(channel) {
-            if (!this.source(channel) || this.picture(channel) || this.measured(channel)) {
-                return '';
-            }
-            if (channel.hd) {
-                return 'HD';
-            }
-            // an aerial channel not called HD is SD; an internet one could be either
-            return this.source(channel) === 'Aerial' ? 'SD' : '';
-        },
         async refresh() {
             try {
                 const [channels, scan] = await Promise.all([utils.request('channels'), utils.request('channel_scan')]);
@@ -437,11 +426,9 @@ const channelsElement = defineComponent({
               <div class="flex-grow-1 min-w-0">
                 <div class="fw-semibold text-truncate">{{ channel.name }}</div>
                 <div v-if="picture(channel) || measured(channel) || source(channel)" class="d-flex flex-wrap gap-1 mt-1 channel-labels">
-                  <span v-if="picture(channel)" class="badge text-bg-secondary" :title="pictureTitle(channel)">{{ picture(channel) }}</span>
+                  <span v-if="picture(channel) && !measured(channel)" class="badge text-bg-secondary" :title="pictureTitle(channel)">{{ picture(channel) }}</span>
                   <span v-if="measured(channel)" class="badge text-bg-secondary channel-picture"
                         :title="measuredTitle(channel)">{{ measured(channel) }}</span>
-                  <span v-if="listedQuality(channel)" class="badge text-bg-secondary channel-picture"
-                        title="As the box lists it (not measured)">{{ listedQuality(channel) }}</span>
                   <span v-if="source(channel)" :class="['badge', 'channel-source', source(channel) === 'IPTV' ? 'text-bg-info' : 'text-bg-success']"
                         :title="source(channel) === 'IPTV' ? 'Streamed over the internet' : 'Received by your aerial'">
                     <i :class="['bi', 'me-1', source(channel) === 'IPTV' ? 'bi-globe' : 'bi-broadcast-pin']" aria-hidden="true"></i>{{ source(channel) }}</span></div>

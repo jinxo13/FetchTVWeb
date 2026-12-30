@@ -1374,7 +1374,7 @@ test('favourite channels are starred, and the guide and picker can show only tho
     picker.unmount();
 });
 
-test('the Channels page says where a channel comes from, and its quality', async () => {
+test('the Channels page says where a channel comes from, not what the box calls HD', async () => {
     const { channelsElement } = (await import('../www/js/components/channels-card.js')).default();
     const channel = (id, hd) => ({ channel_id: String(id), epg_id: id, number: String(id), name: 'Channel ' + id,
         status: 'listed', hd, alternatives: [] });
@@ -1386,7 +1386,7 @@ test('the Channels page says where a channel comes from, and its quality', async
     await new Promise((resolve) => setTimeout(resolve, 10));
     const rows = [...view.root.querySelectorAll('.item-row')].map((row) =>
         [...row.querySelectorAll('.channel-picture, .channel-source')].map((badge) => badge.textContent.trim()));
-    assert.deepEqual(rows, [['SD', 'Aerial'], ['IPTV'], ['HD', 'IPTV']]);
+    assert.deepEqual(rows, [['Aerial'], ['IPTV'], ['IPTV']]);
     state.bestChannels = null;
     view.unmount();
 });
