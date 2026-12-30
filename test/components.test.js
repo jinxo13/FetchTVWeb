@@ -1425,6 +1425,15 @@ test('a Phoenix box’s channels can be measured, and show the picture found', a
     view.unmount();
 });
 
+test('a measured picture replaces IPTV or HD on the channel buttons', async () => {
+    const booking = (await import('../www/js/booking.js')).default();
+    state.bestChannels = { channels: [], pictures: { 1: { width: 1920, height: 1080, interlaced: false } } };
+    const quality = booking.channelQuality({ id: 1, name: 'One IPTV' });
+    assert.equal(quality.label, '1080p');
+    assert.match(quality.title, /Picture as measured: 1920 × 1080, progressive/);
+    state.bestChannels = null;
+});
+
 test('a Fetch box keeps its remote and now-playing panel, and gains nothing meant for Phoenix', async () => {
     const booking = (await import('../www/js/booking.js')).default();
     const card = mount(boxElement, { box: addBox() });

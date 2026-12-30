@@ -56,11 +56,13 @@ function scanType(interlaced) {
  * when the box lists it as high definition and it was not measured, else ''. A higher rank is a better picture.
  */
 function channelQuality(channel) {
-    const result = scanned(channel?.id);
+    // as a Fetch box's channel scan measured it, or as a Phoenix box's channels were measured
+    const fromScan = scanned(channel?.id);
+    const result = fromScan?.height ? fromScan : state.bestChannels?.pictures?.[channel?.id];
     if (result?.height) {
         const scan = scanType(result.interlaced);
         return {label: result.height + scan.suffix,
-            title: 'Picture measured in the channel scan: ' + (result.width ? result.width + ' × ' : '') +
+            title: (result === fromScan ? 'Picture measured in the channel scan: ' : 'Picture as measured: ') + (result.width ? result.width + ' × ' : '') +
                 result.height + scan.detail,
             rank: result.height * 2 + scan.bonus};
     }
