@@ -31,6 +31,7 @@ import channel_scan
 import channels
 import connection
 import discovery
+import fetch_system
 import phoenix
 import picture_scan
 import positions
@@ -42,7 +43,6 @@ from box_reader import BoxReadError
 MAX_FILENAME = 255
 NO_SUCH_BOX = 'No such Box matching the provided terminal_id'
 NO_BOX = 'No Box is available'
-NOT_SENT = 'Not sent: reconnecting to Fetch, try again in a moment'
 COULD_NOT_READ = 'Could not read %s: %s'
 CANNOT_READ_BOX = 'The recording cannot be read from the box'
 BASE_DIR = 'www'
@@ -74,7 +74,6 @@ PROBE_TIMEOUT_SEC = 20
 STREAM_CHUNK_SIZE = 64 * 1024
 # How much of a recording or channel ffprobe is given when it cannot fetch it itself (it needs a login)
 PROBE_SIZE = 2 * 1024 * 1024
-NOT_ON_PHOENIX = 'Not available on a Phoenix box'
 MAX_ENCODED_HEIGHT = 720  # converted video is scaled down to this many lines
 stream_slots = threading.BoundedSemaphore(MAX_STREAMS)
 # Seeking starts a new stream before the server notices that the browser dropped the old one, so a new
@@ -287,13 +286,15 @@ def __error_response(err: str, status_code: int):
     return response
 
 
-def __not_sent():
-    """pyfetchtv sends nothing while its connection to Fetch is down, and does not send it later"""
+def __system():
+    """What answers the questions that differ between the kinds of box, for the one connected"""
     if isinstance(fetchtv, phoenix.PhoenixClient):
-        if fetchtv.last_error:
-            return __error_response(fetchtv.last_error, 502)
-        return __error_response(NOT_ON_PHOENIX, 501)
-    return __error_response(NOT_SENT, 503)
+        return fetchtv
+    return fetch_system.FetchSystem(fetchtv, box_address)
+
+
+def __not_sent():
+    return __error_response(*__system().not_sent())
 
 
 def __valid_response(vals):
@@ -330,15 +331,6 @@ def messages():
     return __valid_response(result)
 
 
-def __silent_for(terminal_id: str) -> int | None:
-    """Seconds since a Fetch box last sent anything, if that is known. pyfetchtv keeps a box that has gone quiet, so
-    the pages need this to show that it has. A Phoenix box says for itself whether it can be reached."""
-    if isinstance(fetchtv, phoenix.PhoenixClient):
-        return None
-    heard = [m.time for m in fetchtv.messages if m.terminal_id == terminal_id]
-    return max(0, int(time.time()) - max(heard)) if heard else None
-
-
 @app.get("/boxes")
 def boxes():
     result = {}
@@ -356,7 +348,7 @@ def boxes():
             data["serial_number"] = serial
         if release:
             data["account_release"] = release
-        silent_for = __silent_for(box.terminal_id)
+        silent_for = __system().silent_for(box.terminal_id)
         if silent_for is not None:
             data["silent_for"] = silent_for
         result[box.terminal_id] = data
@@ -857,16 +849,12 @@ def run_ffmpeg(command: list, release, source=()):
 
 
 def __file_url(recording) -> str:
-    """Where the box serves a recording's file. The .mpg is needed while it is still being recorded: without it the
-    box answers 404 until the recording has finished (as FetchTV-PVR and the channel scan found)."""
-    return getattr(recording, '_file_url', None) or __box_url(recording.dlna_url + '.mpg')
+    """Where to read a recording's file from"""
+    return __system().file_url(recording)
 
 
 def __box_url(url: str) -> str:
-    """`url` at the address given on the Settings page, if one was; only with one box, as one address was given"""
-    if box_address is None or len(fetchtv.get_boxes()) > 1:
-        return url
-    return connection.relocate(url, *box_address)
+    return __system().moved(url)
 
 
 def __recording_arg():
@@ -1017,7 +1005,7 @@ def stream():
 def logo():
     """A Phoenix box's channel logo: the box asks for a login, so it comes through the app"""
     channel_id = __int_arg('channel_id')
-    picture = fetchtv.logo(channel_id) if isinstance(fetchtv, phoenix.PhoenixClient) else None
+    picture = __system().logo(channel_id)
     if not picture:
         return Response(status=404, headers={'Cache-Control': 'no-store'})
     return Response(picture[0], mimetype=picture[1], headers={
@@ -1029,9 +1017,7 @@ def logo():
 def __live_channel():
     """(address of the channel named by channel_id, None), or (None, an error response)"""
     channel_id = __int_arg('channel_id')
-    url = None
-    if isinstance(fetchtv, phoenix.PhoenixClient) and channel_id is not None:
-        url = fetchtv.live_url(channel_id)
+    url = None if channel_id is None else __system().live_url(channel_id)
     if url is None:
         return None, __error_response('No such channel to watch live', 422)
     return url, None
@@ -1045,9 +1031,9 @@ def live_info():
         return error
     channel_id = request.args['channel_id']
     expires = int(time.time()) + STREAM_TOKEN_SEC
-    token = stream_token(phoenix.TERMINAL_ID, 'live-' + channel_id, expires)
+    token = stream_token(__system().terminal_id, 'live-' + channel_id, expires)
     return __valid_response({'url': 'live?' + urlencode(
-        {'terminal_id': phoenix.TERMINAL_ID, 'channel_id': channel_id, 'expires': expires, 'token': token})})
+        {'terminal_id': __system().terminal_id, 'channel_id': channel_id, 'expires': expires, 'token': token})})
 
 
 def __live_source(url: str):
@@ -1250,11 +1236,11 @@ def best_channels():
         return __error_response(NO_BOX, 422)
     names = channels.region_names(fetchtv.epg_regions)
     guide_ids = {str(key) for key in (fetchtv.epg_channels or {})}
-    pictures = __quality_scan().results if isinstance(fetchtv, phoenix.PhoenixClient) else {}
+    pictures = __quality_scan().results if __system().capabilities['live'] else {}
     result = channels.summary(box.dvb_channels, names, __channel_settings(), guide_ids, pictures)
     result['scanning'] = __scanner().running
     result['favourites'] = __channel_settings().favourites
-    result['sources'] = getattr(box, 'sources', {})  # where each channel comes from, on a Phoenix box
+    result['sources'] = __system().sources(box)
     result['pictures'] = pictures
     return __valid_response(result)
 
@@ -1296,7 +1282,7 @@ def __quality_scan() -> picture_scan.PictureScan:
 
 @app.get("/picture_scan")
 def picture_scan_status():
-    if not isinstance(fetchtv, phoenix.PhoenixClient):
+    if not __system().capabilities['live']:
         return __error_response(PHOENIX_ONLY, 409)
     return __valid_response(__picture_status())
 
@@ -1317,7 +1303,7 @@ def __picture_status() -> dict:
 
 @app.get("/start_picture_scan")
 def start_picture_scan():
-    if not isinstance(fetchtv, phoenix.PhoenixClient) or not __first_box():
+    if not __system().capabilities['live'] or not __first_box():
         return __error_response(PHOENIX_ONLY, 409)
     if not __quality_scan().start(__television_ids()):
         return __error_response('The channels are already being measured', 409)
@@ -1326,7 +1312,7 @@ def start_picture_scan():
 
 @app.get("/stop_picture_scan")
 def stop_picture_scan():
-    if not isinstance(fetchtv, phoenix.PhoenixClient):
+    if not __system().capabilities['live']:
         return __error_response(PHOENIX_ONLY, 409)
     __quality_scan().stop()
     return __valid_response(__picture_status())
@@ -1346,7 +1332,7 @@ def start_channel_scan():
     box = __first_box()
     if not box:
         return __error_response(NO_BOX, 422)
-    if isinstance(fetchtv, phoenix.PhoenixClient):
+    if not __system().capabilities['scan']:
         return __error_response('A Phoenix box needs no channel scan', 501)
     if not __scanner().start(box, seconds):
         return __error_response('A channel scan is already running', 409)
@@ -1436,7 +1422,6 @@ def artwork_details():
 
 # One change of box at a time, and one search of the network
 switch_lock = threading.Lock()
-FETCH_TEST_SEC = 15  # how long a connection test waits for a Fetch box's channels
 find_lock = threading.Lock()
 
 
@@ -1470,58 +1455,6 @@ def __phoenix_test(settings: dict) -> dict:
         server.close()
 
 
-def __fetch_login(settings: dict) -> list:
-    """The activation code and PIN that `settings` come to"""
-    return [(settings.get(name) or os.getenv(name.upper()) or '') for name in ('activation_code', 'pin')]
-
-
-def __fetch_test(settings: dict, saved: dict) -> dict:
-    """Tries a Fetch connection a step at a time, as __phoenix_test does"""
-    result = {'ok': False, 'message': '', 'name': '', 'channels': 0, 'steps': {}}
-    boxes = __try_fetch_login(__fetch_login(settings), __fetch_login(saved), result)
-    address = settings.get('address') or next((box.ip_address for box in boxes if box.ip_address), '') \
-        or connection.last_box(__last_box_file())
-    if address:
-        found = discovery.probe_fetch(address, settings.get('port') or discovery.FETCH_PORT)
-        result['steps']['reached'] = bool(found)
-        result['name'] = found['name'] if found else ''
-        if not found and not result['message']:
-            result['message'] = f'No Fetch box answered at {address}'
-    return result
-
-
-def __try_fetch_login(login: list, in_use: list, result: dict) -> list:
-    """Notes in `result` whether the login works and has channels, and returns its boxes. A second login would
-    disconnect the one in use, so while connected to Fetch only that one can be tried."""
-    connected = fetchtv is not None and not isinstance(fetchtv, phoenix.PhoenixClient) and fetchtv.is_connected
-    if connected and login != in_use:
-        result['message'] = 'Save to try a different login while FetchTV is connected'
-        return list(fetchtv.get_boxes().values())
-    client = fetchtv if connected else create_client()
-    try:
-        result['ok'] = result['steps']['login'] = connected or bool(all(login) and client.login(*login))
-        if not result['ok']:
-            result['message'] = f'Fetch login failed: {client.login_error or "MISSING_CONFIGURATION"}'
-            return []
-        boxes = __wait_for_channels(client)
-        result['channels'] = max((len(box.dvb_channels) for box in boxes), default=0)
-        result['steps']['channels'] = result['channels'] > 0
-        return boxes
-    finally:
-        if not connected:
-            client.close()
-
-
-def __wait_for_channels(client) -> list:
-    """The boxes of a login, once their channels have arrived, or when they have had long enough"""
-    deadline = time.monotonic() + FETCH_TEST_SEC
-    while True:
-        boxes = list(client.get_boxes().values())
-        if any(box.dvb_channels for box in boxes) or time.monotonic() > deadline:
-            return boxes
-        time.sleep(0.5)
-
-
 @app.get("/settings")
 def get_settings():
     return __settings_response(connection.public(connection.load(__connection_file()),
@@ -1545,7 +1478,9 @@ def test_settings():
     if not switch_lock.acquire(blocking=False):
         return __settings_response({'error': 'The settings are being changed'}, 409)
     try:
-        return __settings_response(__fetch_test(settings, kept))
+        current = __system() if fetchtv is not None and __system().capabilities['scan'] else None
+        return __settings_response(fetch_system.probe(settings, kept, current, create_client,
+                                                      connection.last_box(__last_box_file())))
     finally:
         switch_lock.release()
 
@@ -1665,21 +1600,11 @@ def start_client(client, settings: dict | None = None):
     global fetchtv, startup_error, box_address
     fetchtv = client
     box_address = None
-    if isinstance(client, phoenix.PhoenixClient):
-        startup_error = "DISCONNECTED" if client.login() else client.login_error
-        return
-    if (settings or {}).get("address"):
+    if (settings or {}).get("address") and settings.get("type") == connection.FETCH:
         box_address = (settings["address"], settings["port"])
-    code = (settings or {}).get("activation_code") or os.getenv("ACTIVATION_CODE")
-    pin = (settings or {}).get("pin") or os.getenv("PIN")
-    if not code or not pin:
-        startup_error = "MISSING_CONFIGURATION"
-    elif client.login(code, pin):
-        startup_error = "DISCONNECTED"
-        return
-    else:
-        startup_error = client.login_error or "LOGIN_FAILED"
-    logger.error("FetchTV unavailable (%s). Check the Settings page or .env.", startup_error)
+    startup_error = __system().connect(settings)
+    if startup_error != "DISCONNECTED":
+        logger.error("Box unavailable (%s). Check the Settings page or .env.", startup_error)
 
 
 def trusted_networks(setting: str) -> list:
@@ -1739,8 +1664,8 @@ if __name__ == "__main__":
 
     def current_boxes() -> dict:
         boxes = fetchtv.get_boxes() if fetchtv else {}
-        if not isinstance(fetchtv, phoenix.PhoenixClient):
-            connection.remember_box(__last_box_file(), boxes.values())
+        if fetchtv:
+            __system().remember_address(__last_box_file())
         return boxes
 
     BoxStateLog().watch(current_boxes)

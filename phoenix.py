@@ -33,6 +33,7 @@ import tvheadend
 logger = logging.getLogger(__name__)
 
 PROBLEM = 'Phoenix --> %s'
+NOT_AVAILABLE = 'Not available on a Phoenix box'
 TERMINAL_ID = 'phoenix'
 CHECK_SEC = 30
 GUIDE_SEC = 3600
@@ -243,7 +244,7 @@ class PhoenixBox(SetTopBox):
         })
         self._client = client
         # these go to the pages with the rest of the box: what they should not offer
-        self.capabilities = {'remote': False, 'scan': False, 'live': True}
+        self.capabilities = PhoenixClient.capabilities
         self.server_version = version
         self.tuners = None  # {'total', 'in_use', 'busy': [{'channels', 'use'}]}, when the box says
         self.web_url = ''  # Tvheadend's own pages
@@ -403,6 +404,36 @@ class PhoenixClient:
         return ''
 
     # ---- connecting and keeping up to date ----
+    # ---- what the app asks of either kind of box (see fetch_system.py) ----
+    terminal_id = TERMINAL_ID
+    capabilities = {'remote': False, 'scan': False, 'live': True}
+
+    @staticmethod
+    def sources(box) -> dict:
+        return box.sources
+
+    def connect(self, _settings=None) -> str:
+        """Logs in; DISCONNECTED once connected or still trying, else why it could not"""
+        return 'DISCONNECTED' if self.login() else self.login_error
+
+    def not_sent(self) -> tuple:
+        """Why a request was not sent, and the status to answer with"""
+        return (self.last_error, 502) if self.last_error else (NOT_AVAILABLE, 501)
+
+    def silent_for(self, _terminal_id: str) -> int | None:
+        return None
+
+    @staticmethod
+    def moved(url: str) -> str:
+        return url
+
+    @staticmethod
+    def file_url(recording):
+        return recording._file_url
+
+    def remember_address(self, _path) -> None:
+        """Nothing to keep: the address is in the settings"""
+
     def login(self) -> bool:
         """Connects. While the box cannot be reached (it may be starting), keeps trying in the background."""
         connected = self._connect()

@@ -23,6 +23,7 @@ import channel_scan
 import channels
 import connection
 import discovery
+import fetch_system
 import phoenix
 import phoenix_release
 import pvr_artwork
@@ -488,7 +489,7 @@ class ActionEndpointTests(AppTestCase):
                 response = self.get(path.split("?")[0], **params)
                 getattr(self.handler, sender).return_value = True
                 self.assertEqual(response.status_code, 503)
-                self.assertEqual(response.json, {"error": app.NOT_SENT})
+                self.assertEqual(response.json, {"error": fetch_system.NOT_SENT})
                 getattr(self.handler, sender).assert_called()
 
 
@@ -566,7 +567,7 @@ class StandbyTests(AppTestCase):
         self.handler.send_is_alive.side_effect = None
         self.handler.send_is_alive.return_value = False
         response = self.get("/set_standby", terminal_id=TID, standby="true")
-        self.assertEqual((response.status_code, response.json), (503, {"error": app.NOT_SENT}))
+        self.assertEqual((response.status_code, response.json), (503, {"error": fetch_system.NOT_SENT}))
         self.handler.send_remote_key.assert_not_called()
 
     def test_a_power_key_not_sent_is_a_503(self):
@@ -1725,7 +1726,7 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual(getattr(app, "__file_url")(recording), "http://192.0.2.1:49152/web/7.mpg")
 
     def test_how_long_a_fetch_box_has_been_silent(self):
-        silent_for = getattr(app, "__silent_for")
+        silent_for = (lambda terminal_id: getattr(app, "__system")().silent_for(terminal_id))
         now = int(time.time())
         client = MagicMock(messages=[SimpleNamespace(terminal_id="a", time=now - 300),
                                      SimpleNamespace(terminal_id="a", time=now - 100),
@@ -1733,7 +1734,7 @@ class SettingsTests(unittest.TestCase):
         with patch.object(app, "fetchtv", client):
             self.assertAlmostEqual(silent_for("a"), 100, delta=2)
             self.assertIsNone(silent_for("c"))
-        with patch.object(app, "fetchtv", MagicMock(spec=phoenix.PhoenixClient)):
+        with patch.object(app, "fetchtv", phoenix.PhoenixClient("192.0.2.10", 9981, "u", "p")):
             self.assertIsNone(silent_for("a"))
 
     def test_a_fetch_connection_is_tried_without_disturbing_the_one_in_use(self):
@@ -1767,7 +1768,7 @@ class SettingsTests(unittest.TestCase):
         client = MagicMock()
         client.get_boxes.return_value = {}
         with patch.object(app, "fetchtv", None), patch.object(app, "create_client", return_value=client), \
-                patch.object(app, "FETCH_TEST_SEC", 0.1), patch.object(discovery, "probe_fetch", return_value=None):
+                patch.object(fetch_system, "TEST_SEC", 0.1), patch.object(discovery, "probe_fetch", return_value=None):
             answer = self.http.post("/settings/test", json={"type": "fetch", "activation_code": "c", "pin": "1"}).json
         self.assertEqual((answer["ok"], answer["steps"]["channels"]), (True, False))
 
