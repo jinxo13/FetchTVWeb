@@ -435,6 +435,7 @@ class PhoenixClient:
             guide[item['id']] = PhoenixGuideChannel(
                 {'epg_id': key, 'name': item['name'], 'regions': [], 'flags': 4 if is_radio else 0}, item['image'])
         self._channels = channels
+        box.sources = self._sources(channels)
         box.dvb_channels.clear()
         box.dvb_channels.update(boxes)
         self.epg_channels = guide
@@ -563,11 +564,26 @@ class PhoenixClient:
                 self.server.post('dvr/entry/remove', uuid=entry['uuid'])
         return self._change(work)
 
+    def _local_networks(self) -> set:
+        """The networks received by a tuner: Phoenix gives Tvheadend its aerial multiplexes as streams from the box
+        itself; a multiplex with no stream address is a tuner of Tvheadend's own"""
+        return {mux.get('network') for mux in self._list('mpegts/mux/grid')
+                if str(mux.get('iptv_url') or 'http://127.0.0.1').startswith('http://127.0.0.1')}
+
+    def _sources(self, channels: dict) -> dict:
+        """Where each channel comes from, 'Aerial' or 'IPTV', by id; none when this user may not be told"""
+        networks = {service['uuid']: service.get('network') for service in self._list('mpegts/service/grid')}
+        local = self._local_networks() if networks else set()
+        result = {}
+        for key, channel in channels.items():
+            network = next((networks[s] for s in channel.get('services') or [] if s in networks), None)
+            if network and local:
+                result[str(key)] = 'Aerial' if network in local else 'IPTV'
+        return result
+
     def _read_tuner_networks(self) -> None:
-        """The networks that use a tuner. Phoenix gives Tvheadend its aerial multiplexes as streams from the box
-        itself; a multiplex with no stream address is a tuner of Tvheadend's own. Internet channels use none."""
-        local = {mux.get('network') for mux in self._list('mpegts/mux/grid')
-                 if str(mux.get('iptv_url') or 'http://127.0.0.1').startswith('http://127.0.0.1')}
+        """The networks that use a tuner; internet channels use none"""
+        local = self._local_networks()
         self._tuner_networks = {
             network['networkname']: network['max_streams'] for network in self._list('mpegts/network/grid')
             if network.get('networkname') in local and network.get('max_streams')}

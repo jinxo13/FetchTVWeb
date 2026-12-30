@@ -1374,6 +1374,23 @@ test('favourite channels are starred, and the guide and picker can show only tho
     picker.unmount();
 });
 
+test('the Channels page says where a channel comes from, and its quality', async () => {
+    const { channelsElement } = (await import('../www/js/components/channels-card.js')).default();
+    const channel = (id, hd) => ({ channel_id: String(id), epg_id: id, number: String(id), name: 'Channel ' + id,
+        status: 'listed', hd, alternatives: [] });
+    const best = { source: 'listing', ids: 3, regions: [], not_working: [],
+        channels: [channel(1, false), channel(2, false), channel(3, true)],
+        sources: { 1: 'Aerial', 2: 'IPTV', 3: 'IPTV' } };
+    stubFetch((path) => path === 'channels' ? best : {});
+    const view = mount(channelsElement);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const rows = [...view.root.querySelectorAll('.item-row')].map((row) =>
+        [...row.querySelectorAll('.channel-quality, .channel-source')].map((badge) => badge.textContent.trim()));
+    assert.deepEqual(rows, [['SD', 'Aerial'], ['IPTV'], ['HD', 'IPTV']]);
+    state.bestChannels = null;
+    view.unmount();
+});
+
 test('a Fetch box keeps its remote and now-playing panel, and gains nothing meant for Phoenix', async () => {
     const booking = (await import('../www/js/booking.js')).default();
     const card = mount(boxElement, { box: addBox() });

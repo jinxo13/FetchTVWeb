@@ -1229,6 +1229,7 @@ def best_channels():
     result = channels.summary(box.dvb_channels, names, __channel_settings(), guide_ids)
     result['scanning'] = __scanner().running
     result['favourites'] = __channel_settings().favourites
+    result['sources'] = getattr(box, 'sources', {})  # where each channel comes from, on a Phoenix box
     return __valid_response(result)
 
 

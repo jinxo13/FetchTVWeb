@@ -339,6 +339,17 @@ class LibraryTests(PhoenixTestCase):
             self.fake.files[path] = data
             self.assertAlmostEqual(box_reader.timeline(url).duration, 20, delta=1)
 
+    def test_where_each_channel_comes_from(self):
+        self.fake.answers['api/mpegts/mux/grid'] = {'entries': [
+            {'network': 'Aerial', 'iptv_url': 'http://127.0.0.1:9990/mux/1'},
+            {'network': 'Internet', 'iptv_url': 'http://192.0.2.20/stream'}]}
+        self.fake.answers['api/mpegts/service/grid'] = {'entries': [
+            {'uuid': 'air', 'network': 'Aerial'}, {'uuid': 'net', 'network': 'Internet'}]}
+        channels = {1: {'services': ['air']}, 2: {'services': ['gone', 'net']}, 3: {'services': []}, 4: {}}
+        self.assertEqual(self.box._client._sources(channels), {'1': 'Aerial', '2': 'IPTV'})
+        self.fake.answers['api/mpegts/service/grid'] = {'entries': []}
+        self.assertEqual(self.box._client._sources(channels), {})
+
     def test_tuners(self):
         self.assertIsNone(self.box.tuners)
         self.fake.answers['api/mpegts/mux/grid'] = {'entries': [

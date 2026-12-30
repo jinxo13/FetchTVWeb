@@ -158,7 +158,7 @@ class FakeTvheadend(_FakeServer):
             'api/dvr/config/grid': {'entries': []},
             **{f'api/{path}': {'entries': []} for path in (
                 'channeltag/grid', 'dvr/entry/grid_finished', 'dvr/entry/grid_upcoming', 'dvr/autorec/grid',
-                'mpegts/mux/grid', 'mpegts/network/grid', 'status/inputs', 'status/subscriptions')},
+                'mpegts/mux/grid', 'mpegts/network/grid', 'mpegts/service/grid', 'status/inputs', 'status/subscriptions')},
             'comet/poll': {'messages': [{'notificationClass': 'accessUpdate', 'freediskspace': 3 * 1024 ** 3,
                                          'totaldiskspace': 4 * 1024 ** 3}]},
         }

@@ -106,6 +106,21 @@ const channelsElement = defineComponent({
             return channel.width + ' × ' + channel.height + ', ' + (channel.interlaced ? 'interlaced' : 'progressive') +
                 ' (measured in the scan)';
         },
+        /** 'Aerial' or 'IPTV', on a box that says */
+        source(channel) {
+            return this.best?.sources?.[channel.channel_id] || '';
+        },
+        /** HD or SD by what the box lists; '' when measured (see picture) or not known */
+        listedQuality(channel) {
+            if (!this.source(channel) || this.picture(channel)) {
+                return '';
+            }
+            if (channel.hd) {
+                return 'HD';
+            }
+            // an aerial channel not called HD is SD; an internet one could be either
+            return this.source(channel) === 'Aerial' ? 'SD' : '';
+        },
         others(channel) {
             return channel.alternatives.map((a) => 'no. ' + a.number + (this.picture(a) ? ' (' + this.picture(a) + ')' : ''))
                 .join(', ');
@@ -330,7 +345,12 @@ const channelsElement = defineComponent({
               <img loading="lazy" class="channel-logo channel-logo-md" :src="logo(channel.channel_id)" alt="">
               <div class="flex-grow-1 min-w-0">
                 <div class="fw-semibold text-truncate">{{ channel.name }}
-                  <span v-if="picture(channel)" class="badge text-bg-secondary ms-1" :title="pictureTitle(channel)">{{ picture(channel) }}</span></div>
+                  <span v-if="picture(channel)" class="badge text-bg-secondary ms-1" :title="pictureTitle(channel)">{{ picture(channel) }}</span>
+                  <span v-if="listedQuality(channel)" class="badge text-bg-secondary ms-1 channel-quality"
+                        title="As the box lists it (not measured)">{{ listedQuality(channel) }}</span>
+                  <span v-if="source(channel)" :class="['badge', 'ms-1', 'channel-source', source(channel) === 'IPTV' ? 'text-bg-info' : 'text-bg-success']"
+                        :title="source(channel) === 'IPTV' ? 'Streamed over the internet' : 'Received by your aerial'">
+                    <i :class="['bi', 'me-1', source(channel) === 'IPTV' ? 'bi-globe' : 'bi-broadcast-pin']" aria-hidden="true"></i>{{ source(channel) }}</span></div>
                 <div v-if="stream(channel)" class="small text-body-secondary">{{ stream(channel) }}</div>
               </div>
               <span v-if="channel.alternatives.length" class="small text-body-secondary text-end" :title="'Also listed as ' + others(channel)">
