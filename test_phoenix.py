@@ -326,6 +326,19 @@ class LibraryTests(PhoenixTestCase):
         with self.assertRaises(box_reader.BoxReadError):
             list(box_reader.read_from(url))
 
+    def test_a_recording_still_being_made_can_be_gone_back_in(self):
+        data = clocked_stream(20)
+        path = 'dvrfile/' + NEWS
+        self.fake.files[path] = data[:len(data) // 2]
+        url = self.box.recordings.items[phoenix.number(NEWS)]._file_url
+        with patch.object(box_reader, 'FOLLOW_SEC', 30):  # nothing here may wait for more to be recorded
+            first = box_reader.timeline(url)
+            self.assertAlmostEqual(first.duration, 10, delta=1)
+            self.assertTrue(0 < first.offset_for(5) < len(data) // 2)
+            self.assertEqual(box_reader.read_block(url, 0, len(data) * 2), data[:len(data) // 2])
+            self.fake.files[path] = data
+            self.assertAlmostEqual(box_reader.timeline(url).duration, 20, delta=1)
+
     def test_tuners(self):
         self.assertIsNone(self.box.tuners)
         self.fake.answers['api/mpegts/mux/grid'] = {'entries': [

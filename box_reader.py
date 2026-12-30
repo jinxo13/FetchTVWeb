@@ -156,7 +156,7 @@ def read_from(url: str, offset: int = 0, size: Optional[int] = None, first=None,
                 yield data
         finally:
             response.close()
-        if size is None:
+        if size is None or position >= size:
             return
         attempts += 1
         if attempts > resumes:
@@ -221,9 +221,10 @@ def open_recording(url: str, offset: int = 0) -> tuple[Optional[int], Iterator[b
 
 
 def read_block(url: str, offset: int, length: int) -> bytes:
-    """Up to `length` bytes of the file from offset"""
+    """Up to `length` bytes of the file from offset. Of one still being made, only what there is now."""
+    size = current_size(url) if is_growing(url) else None
     data = bytearray()
-    for chunk in read_from(url, offset, resumes=0):
+    for chunk in read_from(url, offset, size, resumes=0):
         data += chunk
         if len(data) >= length:
             break
@@ -235,6 +236,13 @@ def recording_size(url: str) -> Optional[int]:
     response, _ = open_at(url, 0)
     response.close()
     return None if is_growing(url) else data_size(response, isinstance(url, LoginUrl))
+
+
+def current_size(url: str) -> int:
+    """How far a recording a Phoenix box is still making has got"""
+    response, _ = open_at(url, 0)
+    response.close()
+    return data_size(response, True) or 0
 
 
 def clock_readings(data: bytes, pid: Optional[int] = None) -> Iterator[tuple[int, int]]:
@@ -298,12 +306,14 @@ _timelines_lock = threading.Lock()
 
 
 def timeline(url: str) -> Optional[Timeline]:
-    """The timeline of a finished recording, or None if it is still being recorded or has no clock"""
+    """The timeline of a recording, or None if it has no clock, or a Fetch box is still recording it. One a
+    Phoenix box is still making has the length it has reached, so is measured each time."""
+    growing = is_growing(url)
     with _timelines_lock:
-        if url in _timelines:
+        if url in _timelines and not growing:
             _timelines.move_to_end(url)
             return _timelines[url]
-    size = recording_size(url)
+    size = current_size(url) if growing else recording_size(url)
     if not size:
         return None
     start = next(clock_readings(read_block(url, 0, EDGE_BYTES)), None)
@@ -315,6 +325,8 @@ def timeline(url: str) -> Optional[Timeline]:
     if not readings:
         return None
     result = Timeline(url, size, pid, first, ((readings[-1][1] - first) % PCR_WRAP) / PCR_HZ)
+    if growing:
+        return result
     with _timelines_lock:
         _timelines[url] = result
         while len(_timelines) > TIMELINE_CACHE:

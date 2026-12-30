@@ -619,7 +619,9 @@ async function recordingToRewind(terminalId, channelId, program, request, deps) 
     }
     for (let i = 0; i < LIVE_POLL_COUNT && !recording; i++) {
         await sleep(LIVE_POLL_MSEC);
-        recording = await find();
+        const listed = await find();
+        // only the one asked for was made here, and so may be deleted
+        recording = Number(listed?.program_id) === Number(program.program_id) ? listed : null;
     }
     return recording ? {recording, started: true} : null;
 }
