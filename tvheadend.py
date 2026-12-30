@@ -77,9 +77,9 @@ class Tvheadend:
         host = f'[{ip}]' if ':' in ip else ip
         return f'http://{host}:{self.port}/{path}'
 
-    def file_url(self, path: str) -> LoginUrl:
+    def file_url(self, path: str, growing: bool = False) -> LoginUrl:
         """A file or stream to read with box_reader. The login goes with it, never in the link."""
-        return LoginUrl(self.url(path), self.session.auth)
+        return LoginUrl(self.url(path), self.session.auth, growing)
 
     def content(self, path: str) -> bytes:
         """A small file, such as a logo"""

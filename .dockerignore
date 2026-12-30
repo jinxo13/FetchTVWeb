@@ -10,6 +10,7 @@
 !connection.py
 !discovery.py
 !phoenix.py
+!phoenix_release.py
 !tvheadend.py
 !www/
 **/.env*

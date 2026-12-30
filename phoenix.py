@@ -26,6 +26,7 @@ from pyfetchtv.api.json_objects.recording import Recording
 from pyfetchtv.api.json_objects.series import Series
 from pyfetchtv.api.json_objects.set_top_box import SetTopBox
 
+import phoenix_release
 import tvheadend
 
 logger = logging.getLogger(__name__)
@@ -33,6 +34,7 @@ logger = logging.getLogger(__name__)
 TERMINAL_ID = 'phoenix'
 CHECK_SEC = 30
 GUIDE_SEC = 3600
+RELEASE_SEC = 6 * 3600  # how often GitHub is asked for the latest Phoenix
 MAX_MESSAGES = 100
 GIGABYTE = 1024 ** 3
 ALL = 100_000  # Tvheadend's lists give 50 entries unless asked for more
@@ -172,6 +174,16 @@ class PhoenixBox(SetTopBox):
         # these go to the pages with the rest of the box: what they should not offer
         self.capabilities = {'remote': False, 'booking': False, 'delete': False, 'scan': False, 'live': True}
         self.server_version = version
+        self.tuners = None  # {'total', 'in_use'}, when the box says
+        self.web_url = ''  # Tvheadend's own pages
+        self.latest_release = None  # {'version', 'url'} of the newest Phoenix
+
+    def state_message(self) -> dict:
+        """What the pages are told of the box every so often"""
+        state = self.state.to_dict()
+        if self.tuners:
+            state['tuners'] = self.tuners
+        return state
 
     def set_space(self, space: tuple | None) -> None:
         free, total = space or (0, 0)
@@ -209,6 +221,7 @@ class PhoenixClient:
         self._guide_read = 0.0
         self._shown = None  # what the recordings looked like last time
         self._logos: dict = {}
+        self._tuner_networks: dict = {}  # name: how many of its multiplexes can be received at once
         self._messages: deque = deque(maxlen=MAX_MESSAGES)
         self._sequence = 0
         self._stop = threading.Event()
@@ -293,8 +306,11 @@ class PhoenixClient:
         try:
             info = self.server.server_info()
             box = PhoenixBox(tvheadend.resolve_home(self.server.address), str(info.get('sw_version', '')))
+            box.web_url = self.server.url('')
             self._read_channels(box)
             self._read_recordings(box)
+            self._read_tuner_networks()
+            self._read_tuners(box)
         except (tvheadend.TvheadendError, requests.RequestException) as error:
             self.login_error = getattr(error, 'code', tvheadend.Unreachable.code)
             logger.warning('Phoenix --> not connected (%s): %s', self.login_error, error)
@@ -333,7 +349,7 @@ class PhoenixClient:
         rules = numbered(self._list('dvr/autorec/grid'))
 
         def recording(key, entry):
-            url = self.server.file_url(f"dvrfile/{entry['uuid']}")
+            url = self.server.file_url(f"dvrfile/{entry['uuid']}", entry.get('sched_status') == 'recording')
             return PhoenixRecording(box, recording_json(key, entry), url)
 
         running = {key: entry for key, entry in upcoming.items() if entry.get('sched_status') == 'recording'}
@@ -351,6 +367,29 @@ class PhoenixClient:
                  sorted(rules))
         changed, self._shown = shown != self._shown, shown
         return changed
+
+    def _read_tuner_networks(self) -> None:
+        """The networks that use a tuner. Phoenix gives Tvheadend its aerial multiplexes as streams from the box
+        itself; a multiplex with no stream address is a tuner of Tvheadend's own. Internet channels use none."""
+        local = {mux.get('network') for mux in self._list('mpegts/mux/grid')
+                 if str(mux.get('iptv_url') or 'http://127.0.0.1').startswith('http://127.0.0.1')}
+        self._tuner_networks = {
+            network['networkname']: network['max_streams'] for network in self._list('mpegts/network/grid')
+            if network.get('networkname') in local and network.get('max_streams')}
+
+    def _read_tuners(self, box: PhoenixBox) -> None:
+        """How many tuners are busy; nothing when this user may not be told"""
+        box.tuners = None
+        if not self._tuner_networks:
+            return
+        suffixes = tuple(f' in {name}' for name in self._tuner_networks)
+        try:
+            inputs = self.server.get('status/inputs').get('entries', [])
+        except tvheadend.NotAllowed:
+            return
+        used = sum(str(item.get('stream', '')).endswith(suffixes) for item in inputs)
+        total = sum(self._tuner_networks.values())
+        box.tuners = {'total': total, 'in_use': min(used, total)}
 
     def read_guide(self) -> None:
         rows, synopses = {}, {}
@@ -388,15 +427,17 @@ class PhoenixClient:
                 self._read_channels(box)
                 self.read_guide()
                 self.read_logos()
+                self._read_tuner_networks()
                 changed = True
             changed = self._read_recordings(box) or changed
+            self._read_tuners(box)
         except (tvheadend.TvheadendError, requests.RequestException) as error:
             logger.warning('Phoenix --> %s', error)
             return
         if changed:
             self._publish(MessageType.BOX, MessageTypeIn.I_AM_ALIVE, {})
         else:
-            self._publish(MessageType.STATE, MessageTypeIn.I_AM_ALIVE, box.state.to_dict())
+            self._publish(MessageType.STATE, MessageTypeIn.I_AM_ALIVE, box.state_message())
 
     def _publish(self, group, command, message) -> None:
         item = SubscriberMessage(int(time.time() * 1000), message, group, command, TERMINAL_ID)
@@ -405,10 +446,14 @@ class PhoenixClient:
         self._messages.append(item)
 
     def _watch(self) -> None:
-        wait = 0  # the guide is read at once
+        wait, release_due = 0, 0.0  # the guide is read at once
         while not self._stop.wait(wait):
             wait = self.interval
             try:
+                box = self._boxes.get(TERMINAL_ID)
+                if box and time.monotonic() >= release_due:
+                    release_due = time.monotonic() + RELEASE_SEC
+                    box.latest_release = phoenix_release.latest() or box.latest_release
                 self.check()
             except Exception:  # keep watching whatever the box sends
                 logger.exception('Phoenix --> could not check the box')

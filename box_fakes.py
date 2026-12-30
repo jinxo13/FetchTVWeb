@@ -155,7 +155,8 @@ class FakeTvheadend(_FakeServer):
             'api/epg/events/grid': {'totalCount': 40, 'entries': []},
             'api/dvr/config/grid': {'entries': []},
             **{f'api/{path}': {'entries': []} for path in (
-                'channeltag/grid', 'dvr/entry/grid_finished', 'dvr/entry/grid_upcoming', 'dvr/autorec/grid')},
+                'channeltag/grid', 'dvr/entry/grid_finished', 'dvr/entry/grid_upcoming', 'dvr/autorec/grid',
+                'mpegts/mux/grid', 'mpegts/network/grid', 'status/inputs')},
             'comet/poll': {'messages': [{'notificationClass': 'accessUpdate', 'freediskspace': 3 * 1024 ** 3,
                                          'totaldiskspace': 4 * 1024 ** 3}]},
         }
@@ -188,6 +189,11 @@ class FakeTvheadend(_FakeServer):
         wanted = re.match(r'bytes=(\d+)-', handler.headers.get('Range', ''))
         self.ranges.append(handler.headers.get('Range'))
         start = int(wanted[1]) if wanted else 0
+        if wanted and start >= len(data) > 0:
+            handler.send_response(416)
+            handler.send_header('Content-Length', '0')
+            handler.end_headers()
+            return
         handler.send_response(206 if wanted else 200)
         if wanted:
             handler.send_header('Content-Range', f'bytes {start}-{len(data) - 1}/{len(data)}')

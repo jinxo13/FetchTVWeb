@@ -14,6 +14,7 @@ null packet gives the file's bytes exactly, from any position.
 import logging
 import re
 import threading
+import time
 from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Iterator, Optional
@@ -29,6 +30,9 @@ IN_PROGRESS_SIZE = 4398046510080
 CHUNK_SIZE = 64 * 1024
 TIMEOUT = (5, 60)
 RESUMES = 3
+# A recording a Phoenix box is still making is asked for again this often, and given up after this many empty answers
+FOLLOW_SEC = 2.0
+FOLLOW_TRIES = 8
 # Programme clock reference: 33 bits at 90 kHz
 PCR_HZ = 90_000
 PCR_WRAP = 2 ** 33
@@ -54,11 +58,13 @@ class BoxReadError(Exception):
 
 class LoginUrl(str):
     """A recording or channel on a server that asks for a login (Tvheadend on a Phoenix box). Unlike a Fetch box,
-    it gives the file's bytes exactly: there are no null packets to drop, and the size it reports is right."""
+    it gives the file's bytes exactly: there are no null packets to drop, and the size it reports is right.
+    `growing` marks a recording still being made: its size is only where it has got to."""
 
-    def __new__(cls, url: str, auth):
+    def __new__(cls, url: str, auth, growing: bool = False):
         self = super().__new__(cls, url)
         self.auth = auth
+        self.growing = growing
         return self
 
 
@@ -78,6 +84,10 @@ def open_at(url: str, offset: int):
         return response, offset - aligned
     response.close()
     raise BoxReadError(f'The box answered {response.status_code} for {url}', response.status_code)
+
+
+def is_growing(url: str) -> bool:
+    return getattr(url, 'growing', False)
 
 
 def data_size(response, exact: bool = False) -> Optional[int]:
@@ -131,6 +141,9 @@ def read_from(url: str, offset: int = 0, size: Optional[int] = None, first=None,
     read until the box stops sending. A finished recording that stops early is resumed from where it
     stopped, up to `resumes` times. `first` is (answer, skip) from open_at(url, offset), already opened.
     """
+    if size is None and is_growing(url):
+        yield from _follow(url, offset, first)
+        return
     position = offset
     attempts = 0
     while size is None or position < size:
@@ -149,6 +162,35 @@ def read_from(url: str, offset: int = 0, size: Optional[int] = None, first=None,
         if attempts > resumes:
             raise BoxReadError(f'The recording ended early, at {position} of {size} bytes')
         logger.info('The box stopped sending %s at %d of %d bytes, resuming', url, position, size)
+
+
+def _follow(url: str, position: int, first=None) -> Iterator[bytes]:
+    """A recording a Phoenix box is still making: each answer ends where the file did when asked, so ask again for
+    what has been added since, until nothing has been for a while"""
+    empty = 0
+    while empty < FOLLOW_TRIES:
+        before = position
+        for data in _added(url, position, first):
+            position += len(data)
+            yield data
+        first = None
+        empty = 0 if position > before else empty + 1
+        if position == before:
+            time.sleep(FOLLOW_SEC)
+
+
+def _added(url: str, position: int, first=None) -> Iterator[bytes]:
+    """What the file has from `position` on, possibly nothing"""
+    try:
+        response, skip = first if first is not None else open_at(url, position)
+    except BoxReadError as err:
+        if err.status != 416:  # "nothing from there yet"
+            raise
+        return
+    try:
+        yield from _answer_data(response, skip, None, True)
+    finally:
+        response.close()
 
 
 def _answer_data(response, skip: int, room: Optional[int], exact: bool = False) -> Iterator[bytes]:
@@ -170,7 +212,7 @@ def open_recording(url: str, offset: int = 0) -> tuple[Optional[int], Iterator[b
     """Start reading a recording at offset: its size (None while it is being recorded) and its bytes.
     The box is asked straight away, so an error is raised here rather than part way through."""
     response, skip = open_at(url, offset)
-    size = data_size(response, isinstance(url, LoginUrl))
+    size = None if is_growing(url) else data_size(response, isinstance(url, LoginUrl))
     if size is not None and offset >= size:
         response.close()
         return size, iter(())
@@ -191,7 +233,7 @@ def recording_size(url: str) -> Optional[int]:
     """The file's size (see data_size), or None while it is still being recorded"""
     response, _ = open_at(url, 0)
     response.close()
-    return data_size(response, isinstance(url, LoginUrl))
+    return None if is_growing(url) else data_size(response, isinstance(url, LoginUrl))
 
 
 def clock_readings(data: bytes, pid: Optional[int] = None) -> Iterator[tuple[int, int]]:

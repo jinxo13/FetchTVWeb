@@ -1093,3 +1093,18 @@ test('searching the guide shows results, and a failed search stops the spinner',
     assert.match(view.root.textContent, /did not work/);
     assert.deepEqual(view.vm.foundPrograms, []);
 });
+
+test('each box shows which kind it is', () => {
+    const fetchBox = mount(boxElement, { box: addBox() });
+    assert.equal(fetchBox.root.querySelector('.box-icon').getAttribute('title'), 'Fetch box');
+    assert.equal(fetchBox.root.querySelector('.box-link').getAttribute('href'), 'https://www.fetchtv.com.au/');
+    fetchBox.unmount();
+    const phoenixBox = mount(boxElement, { box: addBox({ hardware: { name: 'Phoenix', type: 'Tvheadend' },
+        capabilities: { remote: false, booking: false }, tuners: { total: 3, in_use: 1 }, web_url: 'http://192.0.2.10:9981/',
+        latest_release: { version: '2026.01.31 build 7', url: 'https://example.com/releases' } }) });
+    assert.equal(phoenixBox.root.querySelector('.box-link').getAttribute('href'), 'http://192.0.2.10:9981/');
+    assert.equal(phoenixBox.root.querySelector('.box-release a').textContent.trim(), '2026.01.31 build 7');
+    assert.match(text(phoenixBox.root), /1 in use,\s*2 free/);
+    assert.equal(phoenixBox.root.querySelector('.box-icon').getAttribute('title'), 'Phoenix box');
+    phoenixBox.unmount();
+});

@@ -151,6 +151,20 @@ const { defineComponent } = Vue;
         hasRemote() {
             return this.box?.capabilities?.remote !== false
         },
+        isPhoenix() {
+            return this.box?.hardware?.name === 'Phoenix'
+        },
+        /** {total, in_use} where the box says: the latest message's, or what the box was loaded with */
+        tuners() {
+            return this.box?.state?.tuners || this.box?.tuners || null
+        },
+        /** Where the icon leads: Tvheadend's pages on a Phoenix box, else Fetch's website */
+        boxLink() {
+            if (this.isPhoenix) {
+                return {url: this.box.web_url, title: "Open the box's Tvheadend page"}
+            }
+            return {url: 'https://www.fetchtv.com.au/', title: "Open Fetch's website"}
+        },
         fetchBoxTitle() {
             if (this.box) {
                 return `${this.box.hardware.name} (${this.box.hardware.type}) - ${this.box.ip_address}`
@@ -238,6 +252,11 @@ const { defineComponent } = Vue;
     <div class="card shadow-sm mb-3">
       <div class="card-body">
         <div class="d-flex align-items-start gap-2 mb-1">
+          <a class="flex-none box-link" :href="boxLink.url" :title="boxLink.title" :aria-label="boxLink.title" target="_blank"
+             rel="noopener noreferrer">
+            <i v-if="isPhoenix" class="bi bi-fire text-warning fs-3 lh-1 box-icon" role="img" aria-label="Phoenix box"
+               title="Phoenix box"></i>
+            <img v-else class="box-icon" src="img/fetchtv.png" alt="Fetch box" title="Fetch box" width="28" height="28"></a>
           <div class="flex-grow-1 min-w-0">
             <h2 class="h5 card-title mb-0 text-truncate">{{ (this.box) ? this.box.label : 'Fetch TV Box - Not Found' }}</h2>
             <div class="small text-body-secondary text-truncate">{{ this.fetchBoxTitle }}</div>
@@ -255,6 +274,12 @@ const { defineComponent } = Vue;
         </div>
 
         <div v-if="box?.server_version" class="small text-body-secondary">Tvheadend · {{ box.server_version }}</div>
+        <div v-if="box?.latest_release" class="small text-body-secondary box-release">
+          Latest Phoenix release: <a :href="box.latest_release.url" target="_blank" rel="noopener noreferrer">{{
+            box.latest_release.version }}</a></div>
+        <div v-if="tuners" class="small text-body-secondary box-tuners">
+          <i class="bi bi-broadcast-pin me-1" aria-hidden="true"></i>Aerial tuners: {{ tuners.in_use }} in use,
+          {{ tuners.total - tuners.in_use }} free</div>
 
         <div v-if="box?.storage?.recordings_space > 0 || !box?.capabilities" class="d-flex justify-content-between small text-body-secondary mt-3 mb-1">
           <span><i class="bi bi-hdd me-1" aria-hidden="true"></i>{{ usedSpace }}% used</span>

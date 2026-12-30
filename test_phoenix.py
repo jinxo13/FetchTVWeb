@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import box_reader
 import phoenix
+import phoenix_release
 import tvheadend
 from box_fakes import FakeTvheadend, clocked_stream
 
@@ -50,6 +51,7 @@ def library(fake: FakeTvheadend) -> None:
 class PhoenixTestCase(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.object(tvheadend, 'is_home_address', return_value=True))
+        self.enterContext(patch.object(phoenix_release, 'latest', return_value=None))
         self.fake = self.enterContext(FakeTvheadend())
 
     def client(self, password='example-password', **options):
@@ -127,6 +129,19 @@ class ClientTests(PhoenixTestCase):
         self.assertEqual(client.login_error, 'WRONG_LOGIN')
         self.assertIsNone(client._thread)
 
+    def test_the_latest_release_and_tvheadends_pages_are_given(self):
+        release = {'version': '2026.01.31 build 7', 'url': 'https://example.com'}
+        with patch.object(phoenix_release, 'latest', return_value=release):
+            client = self.client(interval=0.01)
+            client.login()
+            box = client.get_box(phoenix.TERMINAL_ID)
+            for _ in range(500):
+                if box.latest_release:
+                    break
+                client._stop.wait(0.01)
+        self.assertEqual(box.to_dict()['latest_release'], release)
+        self.assertEqual(box.web_url, f'http://127.0.0.1:{self.fake.port}/')
+
     def test_a_box_that_is_starting_is_tried_again(self):
         answer = self.fake.answers.pop('api/serverinfo')
         with patch.object(tvheadend.Tvheadend, 'server_info', side_effect=tvheadend.Unreachable('starting')):
@@ -199,6 +214,48 @@ class LibraryTests(PhoenixTestCase):
         self.assertEqual((size, b''.join(body)), (len(data), data))
         self.assertEqual(box_reader.read_block(url, 1000, 50), data[1000:1050])
         self.assertAlmostEqual(box_reader.timeline(url).duration, 3.8, delta=0.1)
+
+    def test_a_recording_still_being_made_is_followed_as_it_grows(self):
+        data = clocked_stream(4)
+        path, half = 'dvrfile/' + NEWS, len(data) // 2
+        self.fake.files[path] = data[:half]
+        url = self.box.recordings.items[phoenix.number(NEWS)]._file_url
+        with patch.object(box_reader, 'FOLLOW_SEC', 0.01):
+            size, body = box_reader.open_recording(url)
+            self.assertIsNone(size)
+            self.assertIsNone(box_reader.recording_size(url))
+            read = next(body)
+            while len(read) < half:
+                read += next(body)
+            self.fake.files[path] = data  # recorded since
+            read += b''.join(body)
+        self.assertEqual(read, data)
+        del self.fake.files[path]
+        with self.assertRaises(box_reader.BoxReadError):
+            list(box_reader.read_from(url))
+
+    def test_tuners(self):
+        self.assertIsNone(self.box.tuners)
+        self.fake.answers['api/mpegts/mux/grid'] = {'entries': [
+            {'network': 'Aerial', 'iptv_url': 'http://127.0.0.1:9990/mux/1'},
+            {'network': 'Internet', 'iptv_url': 'http://192.0.2.20/stream'}]}
+        self.fake.answers['api/mpegts/network/grid'] = {'entries': [
+            {'networkname': 'Aerial', 'max_streams': 3}, {'networkname': 'Internet', 'max_streams': 4}]}
+        self.fake.answers['api/status/inputs'] = {'entries': [
+            {'stream': 'UHF 41 in Aerial'}, {'stream': 'Channel 7 in Internet'}]}
+        self.box_client._guide_read = 0.0
+        self.box_client.check()
+        self.assertEqual(self.box.tuners, {'total': 3, 'in_use': 1})
+        self.assertEqual(self.box.to_dict()['tuners'], {'total': 3, 'in_use': 1})
+        self.box_client.check()
+        self.assertEqual(self.box_client.messages[-1].message['tuners'], {'total': 3, 'in_use': 1})
+        self.fake.forbidden.add('api/status/inputs')
+        self.box_client.check()
+        self.assertIsNone(self.box.tuners)
+        self.fake.forbidden.add('api/mpegts/network/grid')
+        self.box_client._guide_read = 0.0
+        self.box_client.check()
+        self.assertIsNone(self.box.tuners)
 
     def test_logos(self):
         self.fake.files['imagecache/1'] = b'\x89PNG...'

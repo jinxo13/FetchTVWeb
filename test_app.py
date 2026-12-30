@@ -23,6 +23,7 @@ import channels
 import connection
 import discovery
 import phoenix
+import phoenix_release
 import pvr_artwork
 import tvheadend
 from box_fakes import FakeBox, FakeTvheadend, clocked_stream
@@ -1524,6 +1525,7 @@ class SettingsTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, {"ACTIVATION_CODE": "", "PIN": ""}))
         # the fake box is on this computer
         real = tvheadend.is_home_address
+        self.enterContext(patch.object(phoenix_release, "latest", return_value=None))
         self.enterContext(patch.object(tvheadend, "is_home_address", lambda ip: ip.is_loopback or real(ip)))
         self.fake = self.enterContext(FakeTvheadend())
         self.addCleanup(lambda: app.fetchtv and app.fetchtv.close())
