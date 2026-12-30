@@ -350,6 +350,15 @@ class LibraryTests(PhoenixTestCase):
         self.fake.answers['api/mpegts/service/grid'] = {'entries': []}
         self.assertEqual(self.box._client._sources(channels), {})
 
+    def test_busy_while_something_is_recording_or_about_to(self):
+        client = self.box._client
+        client._upcoming = {1: {'sched_status': 'scheduled', 'start_real': time.time() + 3600}}
+        self.assertEqual(client.busy_reason(), '')
+        client._upcoming[2] = {'sched_status': 'scheduled', 'start': time.time() + 30, 'disp_title': 'News'}
+        self.assertEqual(client.busy_reason(), 'Recording News')
+        client._upcoming = {3: {'sched_status': 'recording'}}
+        self.assertEqual(client.busy_reason(), 'Recording')
+
     def test_tuners(self):
         self.assertIsNone(self.box.tuners)
         self.fake.answers['api/mpegts/mux/grid'] = {'entries': [

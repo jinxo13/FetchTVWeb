@@ -178,7 +178,7 @@ const programElement = defineComponent({
         </div>
         <div v-else-if="logos.length" class="d-flex gap-1 mt-1" title="None of these channels are on the box">
           <img v-for="channel in logos.slice(0, 2)" class="channel-logo channel-logo-md channel-logo-plain" :src="channel.image_url"
-               :alt="channel.description" :title="channel.description">
+               :alt="channel.description || channel.name" :title="channel.description || channel.name">
         </div>
         <programme-about v-if="hasDetails" class="mt-2" :title="program.title" :genre="program.genre" :synopsis="program.synopsis"/>
         <div v-if="pending" class="small text-body-secondary mt-1" role="status">

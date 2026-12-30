@@ -116,7 +116,7 @@ const liveElement = defineComponent({
           <div class="small text-body-secondary">{{ times }}</div>
           <p v-if="program?.synopsis" class="small text-body-secondary mb-0 mt-2 line-clamp-3">{{ program.synopsis }}</p>
           <div class="d-flex flex-wrap align-items-center gap-2 mt-auto pt-2">
-            <img v-if="channel.image_url" class="channel-logo channel-logo-md" :src="channel.image_url" :alt="channel.name">
+            <img v-if="channel.image_url" class="channel-logo channel-logo-md" :src="channel.image_url" :alt="channel.name" :title="channel.name">
             <button type="button" class="btn btn-sm btn-primary text-nowrap live-watch" @click="watchLive()">
               <i class="bi bi-broadcast me-1" aria-hidden="true"></i>Watch live</button>
             <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap live-pick" @click="pickChannel()">

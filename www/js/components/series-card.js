@@ -66,7 +66,7 @@ const seriesItemElement = defineComponent({
         <div class="fw-semibold text-truncate">{{ series.name }}</div>
         <div class="small text-body-secondary">{{ lastRecorded }}</div>
         <img v-if="channel" class="channel-logo channel-logo-md d-block mt-1" :src="channel.image_url"
-             :alt="channel.description || ''" :title="channel.description || ''">
+             :alt="channel.description || channel.name" :title="channel.description || channel.name">
         <div v-if="pending" class="small text-body-secondary" role="status">
           <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{ pending }}</div>
       </div>

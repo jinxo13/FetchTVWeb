@@ -12,6 +12,7 @@
 !phoenix.py
 !phoenix_release.py
 !positions.py
+!picture_scan.py
 !tvheadend.py
 !www/
 **/.env*

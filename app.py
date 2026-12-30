@@ -32,6 +32,7 @@ import channels
 import connection
 import discovery
 import phoenix
+import picture_scan
 import positions
 import pvr_artwork
 import tvheadend
@@ -86,17 +87,20 @@ ACTION_ENDPOINTS = frozenset({
     'record_program', 'delete_recording', 'delete_recordings', 'download',
     'start_channel_scan', 'stop_channel_scan', 'set_channel_region', 'forget_channel_scan',
     'save_settings', 'test_settings', 'find_box', 'live', 'live_info', 'set_favourite',
+    'start_picture_scan', 'stop_picture_scan',
 })
 # These work with no box connected: they are how one is set up
 SETTINGS_ENDPOINTS = frozenset({'get_settings', 'save_settings', 'test_settings', 'find_box'})
 
 MAX_ID_LENGTH = 64
+PHOENIX_ONLY = 'Only a Phoenix box is measured this way'
 MIN_AD_BREAK_SEC = 20  # anything shorter that is marked is noise, such as the last second of a recording
 
 # Persistent Fetch identity and channel settings (DATA_DIR is /data in Docker)
 DATA_DIR = Path(os.getenv('DATA_DIR', 'data'))
 channel_settings: channels.ChannelSettings | None = None
 scanner: channel_scan.ChannelScan | None = None
+quality_scan: picture_scan.PictureScan | None = None  # measures a Phoenix box's channels
 # Programme pictures from FetchTV-PVR (FETCHTV_PVR_URL in .env), or None for none
 pictures: pvr_artwork.PvrArtwork | None = None
 
@@ -1230,6 +1234,7 @@ def best_channels():
     result['scanning'] = __scanner().running
     result['favourites'] = __channel_settings().favourites
     result['sources'] = getattr(box, 'sources', {})  # where each channel comes from, on a Phoenix box
+    result['pictures'] = __quality_scan().results if isinstance(fetchtv, phoenix.PhoenixClient) else {}
     return __valid_response(result)
 
 
@@ -1256,6 +1261,43 @@ def set_favourite():
         logger.warning('Could not save the favourite channels: %s', err)
         return __error_response('The favourite could not be saved', 500)
     return __valid_response({'favourites': favourites})
+
+
+def __quality_scan() -> picture_scan.PictureScan:
+    global quality_scan
+    if quality_scan is None:
+        client = fetchtv
+        quality_scan = picture_scan.PictureScan(DATA_DIR / 'pictures.json',
+                                                lambda channel_id: client.live_url(int(channel_id)),
+                                                client.busy_reason)
+    return quality_scan
+
+
+@app.get("/picture_scan")
+def picture_scan_status():
+    if not isinstance(fetchtv, phoenix.PhoenixClient):
+        return __error_response(PHOENIX_ONLY, 409)
+    return __valid_response(__quality_scan().status())
+
+
+@app.get("/start_picture_scan")
+def start_picture_scan():
+    box = __first_box()
+    if not isinstance(fetchtv, phoenix.PhoenixClient) or not box:
+        return __error_response(PHOENIX_ONLY, 409)
+    channel_ids = [str(c.id) for c in sorted(box.dvb_channels.values(), key=lambda c: channels.number_order(str(c.number)))
+                   if str(getattr(c.channel_type, 'name', c.channel_type)) == channels.TELEVISION]
+    if not __quality_scan().start(channel_ids):
+        return __error_response('The channels are already being measured', 409)
+    return __valid_response(__quality_scan().status())
+
+
+@app.get("/stop_picture_scan")
+def stop_picture_scan():
+    if not isinstance(fetchtv, phoenix.PhoenixClient):
+        return __error_response(PHOENIX_ONLY, 409)
+    __quality_scan().stop()
+    return __valid_response(__quality_scan().status())
 
 
 @app.get("/channel_scan")
@@ -1442,9 +1484,12 @@ def find_box():
 
 def __connect(settings: dict) -> None:
     """Closes the box connection in use and makes the one `settings` asks for"""
-    global fetchtv, scanner
+    global fetchtv, scanner, quality_scan
     old, fetchtv = fetchtv, None
     scanner = None
+    if quality_scan is not None:
+        quality_scan.stop()
+        quality_scan = None
     if old is not None:
         old.close()
     if settings.get('type') == connection.PHOENIX:

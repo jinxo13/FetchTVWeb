@@ -27,7 +27,7 @@ const channelsElement = defineComponent({
         return {state, ui: actions.ui};
     },
     data() {
-        return {scan: null, showLog: false};
+        return {scan: null, showLog: false, measuring: null};
     },
     computed: {
         best() {
@@ -38,6 +38,10 @@ const channelsElement = defineComponent({
         },
         favourites() {
             return store.favourites();
+        },
+        measuringText() {
+            const {waiting, index, total} = this.measuring;
+            return waiting ? 'Waiting: ' + waiting : 'Measuring ' + index + ' of ' + total + '…';
         },
         /** A Phoenix box: its channels need no scan or region, and can be watched live */
         canScan() {
@@ -110,9 +114,53 @@ const channelsElement = defineComponent({
         source(channel) {
             return this.best?.sources?.[channel.channel_id] || '';
         },
+        /** The picture measured on a Phoenix box, such as '1080i', or '' */
+        measured(channel) {
+            const found = this.best?.pictures?.[channel.channel_id];
+            if (!found) {
+                return '';
+            }
+            return found.height + (found.interlaced ? 'i' : 'p');
+        },
+        measuredTitle(channel) {
+            const found = this.best.pictures[channel.channel_id];
+            return found.width + ' × ' + found.height + ', ' + (found.interlaced ? 'interlaced' : 'progressive') +
+                ' (measured)';
+        },
+        async loadMeasuring() {
+            clearTimeout(this.measureTimer);
+            const wasRunning = this.measuring?.running;
+            try {
+                const response = await utils.request('picture_scan');
+                if (response.ok) {
+                    this.measuring = await response.json();
+                }
+            } catch (err) {
+                console.log('Could not read how far the measuring is: ' + err);
+            }
+            if (wasRunning) {
+                await this.loadChannels();
+            }
+            if (this.measuring?.running) {
+                this.measureTimer = setTimeout(() => this.loadMeasuring(), POLL_MSEC);
+            }
+        },
+        async loadChannels() {
+            const response = await utils.request('channels');
+            if (response.ok) {
+                state.bestChannels = await response.json();
+            }
+        },
+        async measure(start) {
+            const ok = await actions.act('channels:measure', start ? 'start_picture_scan' : 'stop_picture_scan', {},
+                {failure: start ? 'Could not start measuring' : 'Could not stop measuring'});
+            if (ok) {
+                await this.loadMeasuring();
+            }
+        },
         /** HD or SD by what the box lists; '' when measured (see picture) or not known */
         listedQuality(channel) {
-            if (!this.source(channel) || this.picture(channel)) {
+            if (!this.source(channel) || this.picture(channel) || this.measured(channel)) {
                 return '';
             }
             if (channel.hd) {
@@ -227,6 +275,9 @@ const channelsElement = defineComponent({
         tabShown(event) {
             if (event.detail === '#channels') {
                 this.refresh();
+                if (!this.canScan) {
+                    this.loadMeasuring();
+                }
             }
         }
     },
@@ -237,6 +288,7 @@ const channelsElement = defineComponent({
     },
     beforeUnmount() {
         clearTimeout(this.timer);
+        clearTimeout(this.measureTimer);
         document.removeEventListener('fetchtv:tab', this.onTab);
     },
     template: `
@@ -274,6 +326,20 @@ const channelsElement = defineComponent({
                      :checked="state.showAllChannels" @change="setShowAll($event.target.checked)">
               <label class="form-check-label" for="channelsAllIds">Show every channel id in the guide and lists</label>
             </div>
+          </div>
+        </div>
+
+        <div v-if="!canScan" class="card shadow-sm picture-quality">
+          <div class="card-body">
+            <h2 class="h6 card-title"><i class="bi bi-aspect-ratio me-2" aria-hidden="true"></i>Picture quality</h2>
+            <p class="small text-body-secondary">Opens each channel for a few seconds to see what it sends (1080i,
+              720p…). It takes a few minutes and waits while anything is recording.</p>
+            <template v-if="measuring?.running">
+              <p class="small mb-2" role="status">{{ measuringText }}</p>
+              <button type="button" class="btn btn-sm btn-outline-danger" @click="measure(false)">Stop</button>
+            </template>
+            <button v-else type="button" class="btn btn-sm btn-primary" @click="measure(true)"
+                    :disabled="!!ui.busy['channels:measure']">Measure picture quality</button>
           </div>
         </div>
 
@@ -342,11 +408,13 @@ const channelsElement = defineComponent({
           <div v-else class="list-group list-group-flush">
             <div v-for="channel in chosen" :key="channel.channel_id" class="list-group-item item-row align-items-center py-2">
               <span class="text-body-secondary small text-end" style="width: 2rem;">{{ channel.number }}</span>
-              <img loading="lazy" class="channel-logo channel-logo-md" :src="logo(channel.channel_id)" alt="">
+              <img loading="lazy" class="channel-logo channel-logo-md" :src="logo(channel.channel_id)" :alt="channel.name" :title="channel.name">
               <div class="flex-grow-1 min-w-0">
                 <div class="fw-semibold text-truncate">{{ channel.name }}
                   <span v-if="picture(channel)" class="badge text-bg-secondary ms-1" :title="pictureTitle(channel)">{{ picture(channel) }}</span>
-                  <span v-if="listedQuality(channel)" class="badge text-bg-secondary ms-1 channel-quality"
+                  <span v-if="measured(channel)" class="badge text-bg-secondary ms-1 channel-picture"
+                        :title="measuredTitle(channel)">{{ measured(channel) }}</span>
+                  <span v-if="listedQuality(channel)" class="badge text-bg-secondary ms-1 channel-picture"
                         title="As the box lists it (not measured)">{{ listedQuality(channel) }}</span>
                   <span v-if="source(channel)" :class="['badge', 'ms-1', 'channel-source', source(channel) === 'IPTV' ? 'text-bg-info' : 'text-bg-success']"
                         :title="source(channel) === 'IPTV' ? 'Streamed over the internet' : 'Received by your aerial'">

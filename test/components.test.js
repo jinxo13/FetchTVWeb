@@ -1385,9 +1385,43 @@ test('the Channels page says where a channel comes from, and its quality', async
     const view = mount(channelsElement);
     await new Promise((resolve) => setTimeout(resolve, 10));
     const rows = [...view.root.querySelectorAll('.item-row')].map((row) =>
-        [...row.querySelectorAll('.channel-quality, .channel-source')].map((badge) => badge.textContent.trim()));
+        [...row.querySelectorAll('.channel-picture, .channel-source')].map((badge) => badge.textContent.trim()));
     assert.deepEqual(rows, [['SD', 'Aerial'], ['IPTV'], ['HD', 'IPTV']]);
     state.bestChannels = null;
+    view.unmount();
+});
+
+test('a Phoenix box’s channels can be measured, and show the picture found', async () => {
+    const { channelsElement } = (await import('../www/js/components/channels-card.js')).default();
+    const box = addBox();
+    state.boxes[box.terminal_id].capabilities = { scan: false, live: true };
+    let running = false;
+    const best = { source: 'listing', ids: 1, regions: [], not_working: [], sources: { 1: 'IPTV' },
+        pictures: {}, channels: [{ channel_id: '1', epg_id: 1, number: '1', name: 'One', status: 'listed',
+            hd: false, alternatives: [] }] };
+    const calls = stubFetch((path) => {
+        if (path === 'start_picture_scan') {
+            running = true;
+        }
+        if (path === 'stop_picture_scan') {
+            running = false;
+            best.pictures = { 1: { width: 1920, height: 1080, interlaced: true } };
+        }
+        return path === 'channels' ? best : { running, index: 1, total: 1, waiting: '' };
+    });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+    const view = mount(channelsElement);
+    await settle();
+    view.root.querySelector('.picture-quality .btn-primary').click();
+    await settle();
+    assert.match(view.root.querySelector('.picture-quality').textContent, /Measuring 1 of 1/);
+    view.root.querySelector('.picture-quality .btn-outline-danger').click();
+    await settle();
+    assert.equal(view.root.querySelector('.channel-picture').textContent.trim(), '1080i');
+    assert.equal(view.root.querySelector('img.channel-logo').title, 'One');
+    assert.ok(calls.some((c) => c.path === 'stop_picture_scan'));
+    state.bestChannels = null;
+    state.boxes[box.terminal_id].capabilities = undefined;
     view.unmount();
 });
 

@@ -349,7 +349,7 @@ const { defineComponent } = Vue;
             <p v-if="box.current_program?.synopsis" class="small text-body-secondary mb-0 mt-2 line-clamp-3">{{ box.current_program.synopsis }}</p>
             <div class="d-flex flex-wrap align-items-center gap-2 mt-auto pt-2">
               <img v-if="this.current_channel" class="channel-logo channel-logo-md" :src="this.current_channel.image_url"
-                   :alt="this.current_channel.name">
+                   :alt="this.current_channel.name" :title="this.current_channel.name">
               <button @click="watchClicked()" type="button" class="btn btn-sm btn-primary text-nowrap" aria-label="watch live"
                       :disabled="checkDisabled('watch')" title="Record what is on and watch it here">
                 <i class="bi bi-broadcast me-1" aria-hidden="true"></i>Watch live</button>

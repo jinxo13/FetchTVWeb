@@ -147,7 +147,7 @@ const recordingElement = defineComponent({
     <div :class="['list-group-item', 'item-row', 'py-2', {'is-pending': pending}]">
       <program-poster v-if="!grouped" :title="recording.name"/>
       <img v-if="channel" class="channel-logo channel-logo-md" :src="channel.image_url"
-           :alt="channel.description || ''" :title="channel.description || ''">
+           :alt="channel.description || channel.name" :title="channel.description || channel.name">
       <div class="flex-grow-1 min-w-0">
         <div class="d-flex align-items-center gap-2 min-w-0">
           <span v-if="type === 'record' && recordingNow" class="badge text-bg-danger d-inline-flex align-items-center gap-1 flex-none">

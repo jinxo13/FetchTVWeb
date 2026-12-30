@@ -1502,6 +1502,11 @@ class ChannelEndpointTests(AppTestCase):
         with patch.object(channels.ChannelSettings, "_save", side_effect=OSError("full")):
             self.assertEqual(self.get("/set_favourite", epg_id="1", favourite="true").status_code, 500)
 
+    def test_only_a_phoenix_box_has_its_pictures_measured(self):
+        for path in ("/picture_scan", "/start_picture_scan", "/stop_picture_scan"):
+            self.assertEqual(self.get(path).status_code, 409, path)
+        self.assertEqual(self.get("/channels").get_json()["pictures"], {})
+
     def test_starting_and_stopping_a_scan(self):
         self.assertEqual(self.get("/start_channel_scan", seconds=1).status_code, 400)
         self.assertEqual(self.get("/start_channel_scan", seconds="x").status_code, 400)

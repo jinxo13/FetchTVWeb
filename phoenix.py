@@ -35,6 +35,7 @@ logger = logging.getLogger(__name__)
 TERMINAL_ID = 'phoenix'
 CHECK_SEC = 30
 GUIDE_SEC = 3600
+SOON_SEC = 3 * 60  # a recording about to start
 RELEASE_SEC = 6 * 3600  # how often GitHub is asked for the latest Phoenix
 MAX_MESSAGES = 100
 GIGABYTE = 1024 ** 3
@@ -389,6 +390,14 @@ class PhoenixClient:
         if channel is None:
             return None
         return self.server.file_url(f"stream/channel/{channel['uuid']}?profile=pass")
+
+    def busy_reason(self) -> str:
+        """Why a channel should not be opened just for a look: something is recording, or about to"""
+        for entry in self._upcoming.values():
+            if entry.get('sched_status') == 'recording' or \
+                    0 <= (entry.get('start_real') or entry.get('start') or 0) - time.time() < SOON_SEC:
+                return f"Recording {entry.get('disp_title', '')}".strip()
+        return ''
 
     # ---- connecting and keeping up to date ----
     def login(self) -> bool:
