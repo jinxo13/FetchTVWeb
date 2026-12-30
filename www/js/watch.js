@@ -16,9 +16,6 @@ export default function createWatch() {
         watchLive,
         watchProgram,
         watchChannel,
-        bufferChannel,
-        rewindLive,
-        backToLive,
         findProgramRecording,
         idle,
         latestMessageSequence,
@@ -133,7 +130,6 @@ function showPlayer(title, src, options = {}) {
     state.player.live = !!options.live;
     state.player.channel = !!options.channel;  // a channel as broadcast, not a recording
     state.player.channelId = '';
-    state.player.rewind = null;
     state.player.cleanup = null;
     state.player.keep = false;
     state.player.seek = null;
@@ -152,11 +148,7 @@ function cleanUpRecording(request = utils.request) {
     if (!cleanup || state.player.keep) {
         return;
     }
-    if (cleanup.rewind) {
-        removeBuffer(request, cleanup.terminal_id, cleanup.program_id, cleanup.recording_id);
-    } else {
-        removeRecording(request, cleanup.terminal_id, cleanup.program_id, cleanup.recording_id);
-    }
+    removeRecording(request, cleanup.terminal_id, cleanup.program_id, cleanup.recording_id);
 }
 
 function closePlayer(request) {
@@ -170,8 +162,6 @@ function closePlayer(request) {
     state.player.external = false;
     state.player.playlist = '';
     state.player.link = '';
-    state.player.channelId = '';
-    state.player.rewind = null;
     state.player.open = false;
 }
 
@@ -533,137 +523,3 @@ async function watchChannel(channelId, title, deps = {}) {
     state.player.src = info.url;
     return true;
 }
-
-/*
- * Rewind for a channel watched as it is broadcast (a Phoenix box). The stream itself holds nothing to go back to, so
- * the box records the programme while it is watched, and rewinding plays that recording.
- */
-
-/** Deletes the recording made for rewinding, running or not; one not yet started can only be cancelled */
-function removeBuffer(request, terminalId, programId, recordingId) {
-    return track((async function () {
-        try {
-            const deleted = await request('delete_recording', {terminal_id: terminalId, recording_id: recordingId});
-            if (!deleted.ok) {
-                await request('cancel_recording', {terminal_id: terminalId, program_id: programId});
-            }
-        } catch (err) {
-            console.log('Could not delete the recording made for rewinding: ' + err);
-        }
-    })());
-}
-
-// the use of the player a recording is being started for, so that it is started once
-let buffering = null;
-
-/**
- * Sees that the programme on the watched channel is being recorded. A recording already being made of it is used
- * and left alone. One started here is deleted when the player moves on, unless it is kept.
- */
-async function bufferChannel(program, deps = {}) {
-    const request = deps.request || utils.request;
-    const box = Object.values(state.boxes)[0];
-    const {channel, channelId, src, rewind} = state.player;
-    if (!box || !program || !channel || !channelId || !src || rewind?.programId === program.program_id ||
-        buffering === playerSession) {
-        return;
-    }
-    const session = playerSession;
-    buffering = session;
-    try {
-        if (rewind) {
-            cleanUpRecording(request);  // the last programme's
-            state.player.rewind = null;
-            state.player.keep = false;
-        }
-        const found = await recordingToRewind(box.terminal_id, channelId, program, request, deps);
-        if (!found) {
-            return;
-        }
-        const {recording, started} = found;
-        if (session !== playerSession) {
-            if (started) {
-                removeBuffer(request, box.terminal_id, recording.program_id, recording.id);
-            }
-            return;
-        }
-        if (started) {
-            state.player.cleanup = {terminal_id: box.terminal_id, program_id: recording.program_id,
-                recording_id: recording.id, rewind: true};
-        }
-        state.player.rewind = {terminalId: box.terminal_id, programId: program.program_id, recordingId: recording.id,
-            liveUrl: src};
-    } catch (err) {
-        console.log('Could not record the channel for rewinding: ' + err);
-    } finally {
-        if (buffering === session) {
-            buffering = null;
-        }
-    }
-}
-
-/** {recording, started}: the programme's recording, started if there is none; null if the box cannot record it */
-async function recordingToRewind(terminalId, channelId, program, request, deps) {
-    const sleep = deps.sleep || utils.sleep;
-    const now = deps.now || (() => Date.now());
-    const find = async () => findProgramRecording(await fetchActiveRecordings(request, terminalId), terminalId,
-        program.program_id, channelId, now());
-    let recording = await find();
-    if (recording) {
-        return {recording, started: false};
-    }
-    const response = await request('record_program', {epg_program_id: program.epg_program_id,
-        program_id: program.program_id, epg_channel_id: channelId});
-    if (!response.ok) {
-        return null;
-    }
-    for (let i = 0; i < LIVE_POLL_COUNT && !recording; i++) {
-        await sleep(LIVE_POLL_MSEC);
-        const listed = await find();
-        // only the one asked for was made here, and so may be deleted
-        recording = Number(listed?.program_id) === Number(program.program_id) ? listed : null;
-    }
-    return recording ? {recording, started: true} : null;
-}
-
-/** Goes back `seconds` from the picture on the screen, which is `behind` seconds behind the broadcast */
-async function rewindLive(seconds, behind, deps = {}) {
-    const rewind = state.player.rewind;
-    if (!rewind) {
-        return false;
-    }
-    const session = playerSession;
-    const info = await streamInfo(deps.request || utils.request, rewind.terminalId, rewind.recordingId);
-    if (session !== playerSession || !info?.seekable || !info.duration) {
-        return false;
-    }
-    const url = info.url || streamUrl(rewind.terminalId, rewind.recordingId);
-    const offset = Math.max(0, Math.floor(info.duration - behind - seconds));
-    state.player.channel = false;
-    state.player.live = false;
-    state.player.error = '';
-    state.player.seek = {url, duration: info.duration, offset};
-    state.player.src = seekUrl(url, offset);
-    return true;
-}
-
-function backToLive() {
-    const rewind = state.player.rewind;
-    if (!rewind) {
-        return;
-    }
-    state.player.seek = null;
-    state.player.error = '';
-    state.player.channel = true;
-    state.player.live = true;
-    state.player.src = rewind.liveUrl;
-}
-
-// a page closed with the player open still deletes what was recorded for rewinding
-globalThis.addEventListener?.('pagehide', () => {
-    const cleanup = state.player.cleanup;
-    if (cleanup?.rewind && !state.player.keep) {
-        fetch('delete_recording?' + new URLSearchParams(
-            {terminal_id: cleanup.terminal_id, recording_id: cleanup.recording_id}), {keepalive: true});
-    }
-});

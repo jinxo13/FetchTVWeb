@@ -472,8 +472,7 @@ const playerElement = defineComponent({
                   title="Skip to what is being broadcast now">Go live<i class="bi bi-skip-end-fill ms-1" aria-hidden="true"></i></button>
           <span v-else class="badge text-bg-danger player-live">Live</span>
         </template>
-        <player-record v-if="state.player.open && state.player.channelId" :channel-id="state.player.channelId"
-                       :behind="behind"></player-record>
+        <player-record v-if="state.player.open && state.player.channelId" :channel-id="state.player.channelId"></player-record>
         <button type="button" class="btn btn-sm btn-link text-reset" @click="toggleMute()"
                 :aria-label="muted ? 'Unmute' : 'Mute'" :title="(muted ? 'Unmute' : 'Mute') + ' (M)'">
           <i class="bi" :class="muted || volume === 0 ? 'bi-volume-mute-fill' : 'bi-volume-up-fill'"></i></button>
@@ -483,7 +482,7 @@ const playerElement = defineComponent({
       <div class="px-2 pb-2">
         <div v-if="state.player.status && !loadingText" class="text-body-secondary small mt-2" role="status">{{ state.player.status }}</div>
         <div v-if="state.player.error" class="alert alert-danger py-1 px-2 mt-2 mb-0 small" role="alert">{{ state.player.error }}</div>
-        <div v-if="state.player.cleanup && !state.player.cleanup.rewind" class="form-check mt-2 mb-0">
+        <div v-if="state.player.cleanup" class="form-check mt-2 mb-0">
           <input class="form-check-input" type="checkbox" id="keepRecording" v-model="state.player.keep">
           <label class="form-check-label small" for="keepRecording">Keep this recording</label>
         </div>
