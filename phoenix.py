@@ -370,7 +370,7 @@ class PhoenixClient:
 
     def read_logos(self) -> None:
         """Fetches the logos ahead of the pages, which ask for all of them at once"""
-        for key in list(self._channels):
+        for key in self._channels:  # replaced, never changed, when read again
             if self._stop.is_set():
                 return
             self.logo(key)
