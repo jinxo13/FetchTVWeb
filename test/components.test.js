@@ -1118,3 +1118,34 @@ test('a little space in use on a big drive does not read as none', () => {
         view.unmount();
     }
 });
+
+test('the player shows that it is loading until the picture starts, and says when a channel does not', async () => {
+    const view = mount(playerElement);
+    const loading = () => view.root.querySelector('.player-loading')?.textContent.trim();
+    const video = view.root.querySelector('video');
+    const send = async (name) => { video.dispatchEvent(new window.Event(name)); await tick(); };
+    Object.assign(state.player, { open: true, external: false, live: true, channel: true, error: '',
+        status: 'Tuning to the channel...', src: '' });
+    await tick();
+    assert.equal(loading(), 'Tuning to the channel...');
+    state.player.src = 'live?channel_id=1';
+    await tick();
+    assert.equal(loading(), 'Tuning to the channel...');
+    await send('playing');
+    assert.equal(loading(), undefined);
+    await send('waiting');   // it stalled
+    assert.equal(loading(), 'Starting the channel...');
+    await send('error');
+    assert.equal(loading(), undefined);
+    assert.match(state.player.error, /channel did not start/);
+    Object.assign(state.player, { open: false, src: '', channel: false, live: false, error: '' });
+    await tick();
+    view.unmount();
+});
+
+test('a box that is not scanned does not call its channels untested', async () => {
+    const { channelsElement } = (await import('../www/js/components/channels-card.js')).default();
+    const label = (canScan) => channelsElement.methods.stream.call({ canScan, best: { source: 'scan' } }, { status: 'listed' });
+    assert.equal(label(true), 'Not tested');
+    assert.equal(label(false), '');
+});

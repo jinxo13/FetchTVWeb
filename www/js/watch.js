@@ -128,6 +128,7 @@ function showPlayer(title, src, options = {}) {
     state.player.playlist = '';
     state.player.link = '';
     state.player.live = !!options.live;
+    state.player.channel = !!options.channel;  // a channel as broadcast, not a recording
     state.player.cleanup = null;
     state.player.keep = false;
     state.player.seek = null;
@@ -495,7 +496,7 @@ async function play(job, recording, started) {
 /** Watch a channel as it is broadcast (a Phoenix box; a Fetch box can only be watched through a recording) */
 async function watchChannel(channelId, title, deps = {}) {
     const request = deps.request || utils.request;
-    showPlayer(title, '', {live: true, status: 'Tuning to the channel...'});
+    showPlayer(title, '', {live: true, channel: true, status: 'Tuning to the channel...'});
     const session = playerSession;
     let info = null;
     let error = 'The channel cannot be watched';
@@ -512,8 +513,8 @@ async function watchChannel(channelId, title, deps = {}) {
     if (session !== playerSession) {
         return false;
     }
-    state.player.status = '';
     if (!info?.url) {
+        state.player.status = '';
         state.player.error = error;
         return false;
     }

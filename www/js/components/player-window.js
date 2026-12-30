@@ -35,7 +35,10 @@ const STYLE = `
   border-bottom: 1px solid var(--bs-border-color); }
 .player-window.player-maximised .player-header, .player-window:fullscreen .player-header { cursor: default; }
 .player-window .player-header .btn { line-height: 1; padding: .25rem .4rem; }
+.player-window .player-screen { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 .player-window video { flex: 1 1 auto; min-height: 0; width: 100%; background: #000; object-fit: contain; }
+.player-window .player-loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: .5rem; padding: 1rem; text-align: center; color: #fff; pointer-events: none; }
 .player-window .player-grip { position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; cursor: nwse-resize;
   touch-action: none; background: linear-gradient(135deg, transparent 50%, var(--bs-secondary-color) 50%, transparent 60%,
   transparent 70%, var(--bs-secondary-color) 70%, transparent 80%); }
@@ -110,12 +113,21 @@ const playerElement = defineComponent({
             maximised: saved ? !!saved.maximised : vw < NARROW,
             fullscreen: false,
             playing: false,
+            waiting: false,  // there is a video to play and no picture yet, or it has stalled
             muted: false,
             volume: 1,
             hostname: globalThis.location.hostname
         }
     },
     computed: {
+        /** What to say over the picture while there is none to see; '' once it plays or has failed */
+        loadingText() {
+            const {src, status, error, channel} = this.state.player
+            if (error || !(this.waiting || (!src && status))) {
+                return ''
+            }
+            return status || (channel ? 'Starting the channel...' : 'Loading...')
+        },
         castHint() {
             const local = ['localhost', '127.0.0.1', '[::1]'].includes(this.hostname)
             return local ? 'The cast device fetches the video itself, so this page must be opened with the server\'s network address, not localhost.' : 'Cast to a Chromecast or AirPlay device'
@@ -139,6 +151,7 @@ const playerElement = defineComponent({
         'state.player.src'(src) {
             const video = this.$refs.video
             this.retries = 0
+            this.waiting = !!src
             this.position = this.state.player.seek ? this.state.player.seek.offset : 0
             if (src) {
                 video.src = src
@@ -155,6 +168,13 @@ const playerElement = defineComponent({
             if (!this.state.player.src) {
                 return
             }
+            if (this.state.player.channel) {
+                // nothing is being recorded that could turn up later
+                this.waiting = false
+                this.state.player.status = ''
+                this.state.player.error = 'The channel did not start. Its source may be down, or all the tuners are busy.'
+                return
+            }
             if (this.state.player.live && this.retries < MAX_RETRIES) {
                 this.retries++
                 this.state.player.status = 'Waiting for the recording to start (' + this.retries + ')...'
@@ -167,6 +187,7 @@ const playerElement = defineComponent({
                 }, RETRY_MSEC)
                 return
             }
+            this.waiting = false
             this.state.player.error = 'The video could not be played. The server log has the details.'
         },
         onTimeUpdate() {
@@ -185,6 +206,7 @@ const playerElement = defineComponent({
         },
         formatTime,
         onPlaying() {
+            this.waiting = false
             this.state.player.error = ''
             if (this.state.player.live) {
                 this.state.player.status = ''
@@ -385,10 +407,16 @@ const playerElement = defineComponent({
         <button type="button" class="btn btn-sm btn-link text-reset" @click="close()" aria-label="Close" title="Close (Esc)">
           <i class="bi bi-x-lg"></i></button>
       </div>
-      <video ref="video" autoplay playsinline disablepictureinpicture
-             @click="togglePlay()" @dblclick="fullscreenSupported && toggleFullscreen()"
-             @play="playing = true" @pause="playing = false" @emptied="playing = false" @volumechange="onVolumeChange"
-             @error="onError" @playing="onPlaying" @timeupdate="onTimeUpdate"></video>
+      <div class="player-screen">
+        <video ref="video" autoplay playsinline disablepictureinpicture
+               @click="togglePlay()" @dblclick="fullscreenSupported && toggleFullscreen()"
+               @play="playing = true" @pause="playing = false" @emptied="playing = false" @volumechange="onVolumeChange"
+               @waiting="waiting = !!state.player.src" @canplay="waiting = false" @error="onError" @playing="onPlaying" @timeupdate="onTimeUpdate"></video>
+        <div v-if="loadingText" class="player-loading" role="status">
+          <span class="spinner-border" aria-hidden="true"></span>
+          <span class="small">{{ loadingText }}</span>
+        </div>
+      </div>
       <div class="player-controls d-flex align-items-center gap-2 px-2 pt-2">
         <button type="button" class="btn btn-sm btn-light" @click="togglePlay()" :aria-label="playing ? 'Pause' : 'Play'"
                 :title="(playing ? 'Pause' : 'Play') + ' (Space)'">
@@ -411,7 +439,7 @@ const playerElement = defineComponent({
                aria-label="Volume" @input="setVolume($event.target.value)">
       </div>
       <div class="px-2 pb-2">
-        <div v-if="state.player.status" class="text-body-secondary small mt-2" role="status">{{ state.player.status }}</div>
+        <div v-if="state.player.status && !loadingText" class="text-body-secondary small mt-2" role="status">{{ state.player.status }}</div>
         <div v-if="state.player.error" class="alert alert-danger py-1 px-2 mt-2 mb-0 small" role="alert">{{ state.player.error }}</div>
         <div v-if="state.player.cleanup" class="form-check mt-2 mb-0">
           <input class="form-check-input" type="checkbox" id="keepRecording" v-model="state.player.keep">

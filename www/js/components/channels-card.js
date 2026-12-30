@@ -85,7 +85,8 @@ const channelsElement = defineComponent({
         },
         stream(channel) {
             if (channel.status === 'listed') {
-                return this.best?.source === 'scan' ? 'Not tested' : '';
+                // a box that is not scanned has nothing to test, whatever was saved from another box
+                return this.canScan && this.best?.source === 'scan' ? 'Not tested' : '';
             }
             const parts = [channel.video || '?', channel.megabits ? channel.megabits.toFixed(1) + ' Mb/s' : ''];
             parts.push(channel.errors ? channel.errors + ' stream errors' : 'clean');
