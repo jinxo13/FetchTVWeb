@@ -39,6 +39,17 @@ const channelsElement = defineComponent({
         favourites() {
             return store.favourites();
         },
+        /** What pressing the button measures: the channels not yet done, if only some are */
+        measureLabel() {
+            const {left, measured} = this.measuring || {};
+            if (!measured) {
+                return 'Measure picture quality';
+            }
+            if (!left) {
+                return 'Measure them all again';
+            }
+            return 'Measure the ' + left + ' not yet measured';
+        },
         measuringText() {
             const {waiting, index, total} = this.measuring;
             return waiting ? 'Waiting: ' + waiting : 'Measuring ' + index + ' of ' + total + '…';
@@ -52,6 +63,18 @@ const channelsElement = defineComponent({
         },
         scanning() {
             return !!(this.scan?.running || this.best?.scanning);
+        },
+        /** The channels in the list: the best of each, or every one when that is asked for */
+        shown() {
+            return state.showAllChannels ? this.everyChannel : this.chosen;
+        },
+        /** Every channel the box has, with what is known of each */
+        everyChannel() {
+            const known = new Map(this.chosen.flatMap((c) => [c, ...c.alternatives]).map((c) => [String(c.channel_id), c]));
+            const all = Object.values(this.boxChannels).map((c) => known.get(String(c.id)) || {
+                channel_id: String(c.id), epg_id: c.epg_id, number: c.number, name: c.name, hd: c.high_definition,
+                status: 'listed'});
+            return all.sort((a, b) => Number(a.number) - Number(b.number) || String(a.name).localeCompare(b.name));
         },
         boxChannels() {
             const result = {};
@@ -120,10 +143,16 @@ const channelsElement = defineComponent({
             if (!found) {
                 return '';
             }
+            if (found.audio) {
+                return 'Audio only';
+            }
             return found.height + (found.interlaced ? 'i' : 'p');
         },
         measuredTitle(channel) {
             const found = this.best.pictures[channel.channel_id];
+            if (found.audio) {
+                return 'A radio station: no picture';
+            }
             return found.width + ' × ' + found.height + ', ' + (found.interlaced ? 'interlaced' : 'progressive') +
                 ' (measured)';
         },
@@ -168,10 +197,6 @@ const channelsElement = defineComponent({
             }
             // an aerial channel not called HD is SD; an internet one could be either
             return this.source(channel) === 'Aerial' ? 'SD' : '';
-        },
-        others(channel) {
-            return channel.alternatives.map((a) => 'no. ' + a.number + (this.picture(a) ? ' (' + this.picture(a) + ')' : ''))
-                .join(', ');
         },
         async refresh() {
             try {
@@ -300,7 +325,7 @@ const channelsElement = defineComponent({
         <div class="card shadow-sm mb-3">
           <div class="card-body">
             <h2 class="h5 card-title">Channels</h2>
-            <p v-if="!canScan" class="mb-2"><strong>{{ chosen.length }}</strong> channels on the box.</p>
+            <p v-if="!canScan" class="mb-2"><strong>{{ shown.length }}</strong> channels{{ state.showAllChannels ? ' on the box.' : ', one of each.' }}</p>
             <p v-else class="mb-2">
               <strong>{{ chosen.length }}</strong> channels, the best id of each, from the <strong>{{ best.ids }}</strong>
               ids the box lists.
@@ -324,7 +349,7 @@ const channelsElement = defineComponent({
             <div class="form-check form-switch mb-0">
               <input class="form-check-input" type="checkbox" role="switch" id="channelsAllIds"
                      :checked="state.showAllChannels" @change="setShowAll($event.target.checked)">
-              <label class="form-check-label" for="channelsAllIds">Show every channel id in the guide and lists</label>
+              <label class="form-check-label" for="channelsAllIds">Show every channel{{ canScan ? ' id' : '' }}, here and in the guide and lists</label>
             </div>
           </div>
         </div>
@@ -339,7 +364,7 @@ const channelsElement = defineComponent({
               <button type="button" class="btn btn-sm btn-outline-danger" @click="measure(false)">Stop</button>
             </template>
             <button v-else type="button" class="btn btn-sm btn-primary" @click="measure(true)"
-                    :disabled="!!ui.busy['channels:measure']">Measure picture quality</button>
+                    :disabled="!!ui.busy['channels:measure']">{{ measureLabel }}</button>
           </div>
         </div>
 
@@ -399,19 +424,19 @@ const channelsElement = defineComponent({
         <div class="card shadow-sm">
           <div class="card-header bg-transparent d-flex align-items-center gap-2">
             <i class="bi bi-list-ol" aria-hidden="true"></i>
-            <h2 class="h6 mb-0 flex-grow-1">Best channels</h2>
-            <span class="badge rounded-pill text-bg-secondary">{{ chosen.length }}</span>
+            <h2 class="h6 mb-0 flex-grow-1">{{ state.showAllChannels ? 'All channels' : 'Best channels' }}</h2>
+            <span class="badge rounded-pill text-bg-secondary">{{ shown.length }}</span>
           </div>
-          <div v-if="chosen.length === 0" class="card-body text-body-secondary">
+          <div v-if="shown.length === 0" class="card-body text-body-secondary">
             No channels yet. They appear once the box has sent its channel list.
           </div>
           <div v-else class="list-group list-group-flush">
-            <div v-for="channel in chosen" :key="channel.channel_id" class="list-group-item item-row align-items-center py-2">
+            <div v-for="channel in shown" :key="channel.channel_id" class="list-group-item item-row align-items-center py-2">
               <span class="text-body-secondary small text-end" style="width: 2rem;">{{ channel.number }}</span>
               <img loading="lazy" class="channel-logo channel-logo-md" :src="logo(channel.channel_id)" :alt="channel.name" :title="channel.name">
               <div class="flex-grow-1 min-w-0">
                 <div class="fw-semibold text-truncate">{{ channel.name }}</div>
-                <div v-if="picture(channel) || measured(channel) || source(channel)" class="d-flex flex-wrap gap-1 channel-labels">
+                <div v-if="picture(channel) || measured(channel) || source(channel)" class="d-flex flex-wrap gap-1 mt-1 channel-labels">
                   <span v-if="picture(channel)" class="badge text-bg-secondary" :title="pictureTitle(channel)">{{ picture(channel) }}</span>
                   <span v-if="measured(channel)" class="badge text-bg-secondary channel-picture"
                         :title="measuredTitle(channel)">{{ measured(channel) }}</span>
@@ -422,8 +447,6 @@ const channelsElement = defineComponent({
                     <i :class="['bi', 'me-1', source(channel) === 'IPTV' ? 'bi-globe' : 'bi-broadcast-pin']" aria-hidden="true"></i>{{ source(channel) }}</span></div>
                 <div v-if="stream(channel)" class="small text-body-secondary">{{ stream(channel) }}</div>
               </div>
-              <span v-if="channel.alternatives.length" class="small text-body-secondary text-end" :title="'Also listed as ' + others(channel)">
-                +{{ channel.alternatives.length }} other {{ channel.alternatives.length === 1 ? 'id' : 'ids' }}</span>
               <button v-if="channel.epg_id" type="button" class="btn btn-sm btn-link favourite"
                       :aria-pressed="favourites.has(String(channel.epg_id))" :aria-label="'favourite ' + channel.name"
                       :title="favourites.has(String(channel.epg_id)) ? 'Remove from favourites' : 'Add to favourites'"

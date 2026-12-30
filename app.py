@@ -1277,19 +1277,30 @@ def __quality_scan() -> picture_scan.PictureScan:
 def picture_scan_status():
     if not isinstance(fetchtv, phoenix.PhoenixClient):
         return __error_response(PHOENIX_ONLY, 409)
-    return __valid_response(__quality_scan().status())
+    return __valid_response(__picture_status())
+
+
+def __television_ids() -> list:
+    """The ids of a box's television channels, in channel number order"""
+    box = __first_box()
+    wanted = box.dvb_channels.values() if box else []
+    return [str(c.id) for c in sorted(wanted, key=lambda c: channels.number_order(str(c.number)))
+            if str(getattr(c.channel_type, 'name', c.channel_type)) == channels.TELEVISION]
+
+
+def __picture_status() -> dict:
+    """How the measuring is going, and how many channels have not been measured"""
+    measured = __quality_scan().results
+    return dict(__quality_scan().status(), left=sum(c not in measured for c in __television_ids()))
 
 
 @app.get("/start_picture_scan")
 def start_picture_scan():
-    box = __first_box()
-    if not isinstance(fetchtv, phoenix.PhoenixClient) or not box:
+    if not isinstance(fetchtv, phoenix.PhoenixClient) or not __first_box():
         return __error_response(PHOENIX_ONLY, 409)
-    channel_ids = [str(c.id) for c in sorted(box.dvb_channels.values(), key=lambda c: channels.number_order(str(c.number)))
-                   if str(getattr(c.channel_type, 'name', c.channel_type)) == channels.TELEVISION]
-    if not __quality_scan().start(channel_ids):
+    if not __quality_scan().start(__television_ids()):
         return __error_response('The channels are already being measured', 409)
-    return __valid_response(__quality_scan().status())
+    return __valid_response(__picture_status())
 
 
 @app.get("/stop_picture_scan")
@@ -1297,7 +1308,7 @@ def stop_picture_scan():
     if not isinstance(fetchtv, phoenix.PhoenixClient):
         return __error_response(PHOENIX_ONLY, 409)
     __quality_scan().stop()
-    return __valid_response(__quality_scan().status())
+    return __valid_response(__picture_status())
 
 
 @app.get("/channel_scan")

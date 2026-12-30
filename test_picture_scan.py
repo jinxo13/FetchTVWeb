@@ -27,6 +27,22 @@ class MeasureTests(unittest.TestCase):
         self.assertTrue(response.closed)
 
 
+    def test_a_radio_station_has_no_picture_to_wait_for(self):
+        class Check:
+            streams, video, picture = [(3, 100)], None, None
+
+            def __init__(self, _service):
+                pass
+
+            def feed(self, _packets):
+                pass
+
+        with patch.object(box_reader, 'open_at', return_value=(Response(), 0)), \
+                patch.object(box_reader, 'raw_chunks', return_value=iter([b'x' * 188] * 5)), \
+                patch.object(stream_check, 'StreamCheck', Check):
+            self.assertEqual(picture_scan.measure('url'), picture_scan.AUDIO_ONLY)
+
+
 class ScanTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -56,6 +72,12 @@ class ScanTests(unittest.TestCase):
         again.start(['a', 'b'])
         again.join()
         self.assertEqual(self.opened, ['b'])
+
+    def test_audio_only_is_remembered_so_not_tried_again(self):
+        scan = self.scan({'a': picture_scan.AUDIO_ONLY})
+        scan.start(['a'])
+        scan.join()
+        self.assertEqual(scan.results, {'a': {'audio': True}})
 
     def test_waits_while_the_box_is_busy_and_can_be_stopped(self):
         scan = self.scan({}, busy=lambda: 'Recording')

@@ -1419,6 +1419,14 @@ test('a Phoenix box’s channels can be measured, and show the picture found', a
     await settle();
     assert.equal(view.root.querySelector('.channel-picture').textContent.trim(), '1080i');
     assert.equal(view.root.querySelector('img.channel-logo').title, 'One');
+    const card = (await import('../www/js/components/channels-card.js')).default().channelsElement;
+    const label = (measuring) => card.computed.measureLabel.call({ measuring });
+    assert.equal(label(null), 'Measure picture quality');
+    assert.equal(label({ measured: 5, left: 3 }), 'Measure the 3 not yet measured');
+    assert.equal(label({ measured: 8, left: 0 }), 'Measure them all again');
+    state.bestChannels = { ...best, pictures: { 1: { audio: true } } };
+    await settle();
+    assert.equal(view.root.querySelector('.channel-picture').textContent.trim(), 'Audio only');
     assert.ok(calls.some((c) => c.path === 'stop_picture_scan'));
     state.bestChannels = null;
     state.boxes[box.terminal_id].capabilities = undefined;
@@ -1432,6 +1440,28 @@ test('a measured picture replaces IPTV or HD on the channel buttons', async () =
     assert.equal(quality.label, '1080p');
     assert.match(quality.title, /Picture as measured: 1920 × 1080, progressive/);
     state.bestChannels = null;
+});
+
+test('the Channels page lists every channel when asked to', async () => {
+    const store = (await import('../www/js/store.js')).default();
+    const { channelsElement } = (await import('../www/js/components/channels-card.js')).default();
+    const box = addBox();
+    const channel = (id) => ({ id, epg_id: id, number: id, name: 'Channel ' + id, high_definition: false });
+    state.boxes[box.terminal_id].channels = { 1: channel(1), 2: channel(2), 3: channel(3) };
+    const entry = (id) => ({ channel_id: String(id), epg_id: id, number: String(id), name: 'Channel ' + id,
+        status: 'listed', hd: false });
+    stubFetch((path) => path === 'channels' ? { source: 'listing', ids: 3, regions: [], not_working: [],
+        channels: [{ ...entry(1), alternatives: [entry(2)] }] } : {});
+    const view = mount(channelsElement);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const names = () => [...view.root.querySelectorAll('.col-lg-7 .fw-semibold')].map((e) => e.textContent.trim());
+    assert.deepEqual(names(), ['Channel 1']);
+    store.setShowAllChannels(true);
+    await tick();
+    assert.deepEqual(names(), ['Channel 1', 'Channel 2', 'Channel 3']);
+    store.setShowAllChannels(false);
+    state.bestChannels = null;
+    view.unmount();
 });
 
 test('a Fetch box keeps its remote and now-playing panel, and gains nothing meant for Phoenix', async () => {

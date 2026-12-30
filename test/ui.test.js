@@ -780,7 +780,16 @@ test('the channels page shows the choice, sets the region and runs a scan to the
     await wait();
     assert.match(text(view.root), /2 channels, the best id of each, from the 3 ids/);
     assert.match(text(view.root), /Automatic \(Sunny Coast\)/);
-    assert.match(text(view.root), /\+1 other id/);
+    assert.doesNotMatch(text(view.root), /other id/);
+    const rows = () => view.root.querySelectorAll('.col-lg-7 .list-group-item .channel-logo').length;
+    const before = rows();
+    view.root.querySelector('#channelsAllIds').click();
+    await wait();
+    assert.match(text(view.root), /All channels/);
+    assert.equal(before, 2);
+    assert.equal(rows(), 1, 'the channels of this test\'s box');
+    view.root.querySelector('#channelsAllIds').click();
+    await wait();
     assert.equal(view.root.querySelector('img.channel-logo').getAttribute('src'), 'abc.png');
 
     const region = view.root.querySelector('#channelRegion');
@@ -823,7 +832,6 @@ test('the channels page badges the picture a scan measured, not the box\'s HD fl
     const badges = [...view.root.querySelectorAll('.list-group-item .badge')];
     assert.deepEqual(badges.map((b) => b.textContent.trim()), ['1080i'], 'no HD badge from the box\'s list');
     assert.equal(badges[0].getAttribute('title'), '1920 × 1080, interlaced (measured in the scan)');
-    assert.match(view.root.querySelector('[title^="Also listed as"]').getAttribute('title'), /no\. 60 \(576i\)/);
 });
 
 test('a scan can be stopped, and its results forgotten', async () => {

@@ -17,17 +17,20 @@ logger = logging.getLogger(__name__)
 
 MAX_BYTES = 12 * 1024 * 1024  # a picture is read long before this, or not at all
 MAX_SEC = 20
+AUDIO_ONLY = 'audio'  # what measure() finds on a radio station
 WAIT_SEC = 10  # between looks at whether the box is still busy
 
 
-def measure(url: str) -> Optional[stream_check.Picture]:
-    """The picture of the stream at `url`, or None if none can be read"""
+def measure(url: str):
+    """The picture of the stream at `url`, AUDIO_ONLY if it has no video, or None if none can be read"""
     response, _ = box_reader.open_at(url, 0)
     aligner, check, read, started = stream_check.PacketAligner(), stream_check.StreamCheck(None), 0, time.monotonic()
     try:
         for chunk in box_reader.raw_chunks(response):
             check.feed(aligner.feed(chunk))
             read += len(chunk)
+            if check.streams and not check.video:
+                return AUDIO_ONLY
             if check.picture or read >= MAX_BYTES or time.monotonic() - started >= MAX_SEC:
                 break
     finally:
@@ -108,8 +111,8 @@ class PictureScan:
         if not picture:
             return
         with self._lock:
-            self.results[channel_id] = {'width': picture.width, 'height': picture.height,
-                                        'interlaced': picture.interlaced}
+            self.results[channel_id] = {'audio': True} if picture == AUDIO_ONLY else \
+                {'width': picture.width, 'height': picture.height, 'interlaced': picture.interlaced}
             try:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 temporary = self.path.with_suffix('.tmp')
