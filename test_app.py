@@ -1489,6 +1489,19 @@ class ChannelEndpointTests(AppTestCase):
         self.get("/set_channel_region", region="")
         self.assertFalse(self.get("/channels").get_json()["region_set"])
 
+    def test_favourite_channels(self):
+        self.assertEqual(self.get("/channels").get_json()["favourites"], [])
+        for epg_id in ("10", "20", "10"):
+            reply = self.get("/set_favourite", epg_id=epg_id, favourite="true")
+        self.assertEqual(reply.get_json()["favourites"], ["20", "10"])
+        self.get("/set_favourite", epg_id="20", favourite="false")
+        self.assertEqual(self.get("/channels").get_json()["favourites"], ["10"])
+        self.assertEqual(channels.ChannelSettings(app.DATA_DIR / "channels.json").favourites, ["10"])
+        for bad in ({}, {"epg_id": "1"}, {"epg_id": "x" * 65, "favourite": "true"}):
+            self.assertEqual(self.get("/set_favourite", **bad).status_code, 400, bad)
+        with patch.object(channels.ChannelSettings, "_save", side_effect=OSError("full")):
+            self.assertEqual(self.get("/set_favourite", epg_id="1", favourite="true").status_code, 500)
+
     def test_starting_and_stopping_a_scan(self):
         self.assertEqual(self.get("/start_channel_scan", seconds=1).status_code, 400)
         self.assertEqual(self.get("/start_channel_scan", seconds="x").status_code, 400)

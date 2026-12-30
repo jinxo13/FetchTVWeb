@@ -7,6 +7,7 @@ Connects to the FetchTV ecosystem allowing:
 - Sending commands to a Fetch Box
 - Recording free-to-air (FTA) programs
 - Listing and deleting recordings
+- Favourite channels (star them on the Channels tab or in the guide), to show only those in the guide and the channel list
 - Watching recordings and "live" TV in the browser (no VLC needed), with seeking and casting, or in your own player (VLC, Media Player...)
 - A TV guide that can pick out movies, series, news or sport, or one genre, and watch anything that is on now
 - A password login, separate from the Fetch PIN

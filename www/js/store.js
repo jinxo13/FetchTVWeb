@@ -8,6 +8,9 @@ export default function createStore() {
         getSeriesLinks,
         channelChoice,
         setShowAllChannels,
+        favourites,
+        setFavourite,
+        setFavouritesOnly,
         setOwnPlayer
     };
 }
@@ -16,6 +19,7 @@ const { reactive } = Vue
 // whether every channel id is shown (see channelChoice)
 const SHOW_ALL_KEY = 'fetchtvweb.allChannels'
 // whether videos open in the computer's own player (VLC, Media Player...) instead of the page's player
+const FAVOURITES_ONLY_KEY = 'fetchtvweb.favouritesOnly'
 const OWN_PLAYER_KEY = 'fetchtvweb.ownPlayer'
 const state = reactive({
     boxes: {},
@@ -36,6 +40,8 @@ const state = reactive({
     bestChannels: null,
     // show every channel id the box lists, not just the best one per channel
     showAllChannels: loadFlag(SHOW_ALL_KEY),
+    // show only the favourite channels in the guide and the channel picker (when there are any)
+    favouritesOnly: loadFlag(FAVOURITES_ONLY_KEY),
     // play in the computer's own player (see watch.js)
     ownPlayer: loadFlag(OWN_PLAYER_KEY),
     // seek: {url, duration, offset} when the recording can be played from any point (offset is where src starts)
@@ -67,6 +73,24 @@ function saveFlag(key, value) {
 function setShowAllChannels(value) {
     state.showAllChannels = !!value
     saveFlag(SHOW_ALL_KEY, state.showAllChannels)
+}
+
+/** The guide ids of the favourite channels (they come with /channels) */
+function favourites() {
+    return new Set((state.bestChannels?.favourites || []).map(String))
+}
+
+async function setFavourite(request, epgId, favourite) {
+    const response = await request('set_favourite', {epg_id: String(epgId), favourite: !!favourite})
+    if (response.ok && state.bestChannels) {
+        state.bestChannels.favourites = (await response.json()).favourites
+    }
+    return response.ok
+}
+
+function setFavouritesOnly(value) {
+    state.favouritesOnly = !!value
+    saveFlag(FAVOURITES_ONLY_KEY, state.favouritesOnly)
 }
 
 function setOwnPlayer(value) {

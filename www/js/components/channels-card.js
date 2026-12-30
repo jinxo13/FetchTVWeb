@@ -36,6 +36,9 @@ const channelsElement = defineComponent({
         chosen() {
             return this.best?.channels || [];
         },
+        favourites() {
+            return store.favourites();
+        },
         /** A Phoenix box: its channels need no scan or region, and can be watched live */
         canScan() {
             return Object.values(state.boxes).every((box) => box.capabilities?.scan !== false);
@@ -170,6 +173,9 @@ const channelsElement = defineComponent({
             }
         },
         setShowAll: store.setShowAllChannels,
+        toggleFavourite(channel) {
+            return store.setFavourite(utils.request, channel.epg_id, !this.favourites.has(String(channel.epg_id)));
+        },
         async startScan() {
             const yes = await prompt.confirmAction({title: 'Scan the channels?',
                 text: 'The scan makes a ' + SCAN_SECONDS + '-second test recording of each of the <b>' +
@@ -329,6 +335,11 @@ const channelsElement = defineComponent({
               </div>
               <span v-if="channel.alternatives.length" class="small text-body-secondary text-end" :title="'Also listed as ' + others(channel)">
                 +{{ channel.alternatives.length }} other {{ channel.alternatives.length === 1 ? 'id' : 'ids' }}</span>
+              <button v-if="channel.epg_id" type="button" class="btn btn-sm btn-link favourite"
+                      :aria-pressed="favourites.has(String(channel.epg_id))" :aria-label="'favourite ' + channel.name"
+                      :title="favourites.has(String(channel.epg_id)) ? 'Remove from favourites' : 'Add to favourites'"
+                      @click="toggleFavourite(channel)">
+                <i :class="['bi', favourites.has(String(channel.epg_id)) ? 'bi-star-fill text-warning' : 'bi-star']" aria-hidden="true"></i></button>
               <button v-if="canWatch" type="button" class="btn btn-sm btn-primary watch-channel" @click="watchChannel(channel)"
                       :aria-label="'watch ' + channel.name" title="Watch live"><i class="bi bi-play-fill" aria-hidden="true"></i></button>
             </div>

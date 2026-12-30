@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Iterable, Optional
 
 logger = logging.getLogger(__name__)
+MAX_FAVOURITES = 1000
 
 LISTED = 'listed'  # not tested
 WORKING = 'working'
@@ -230,6 +231,7 @@ class ChannelSettings:
         self.scan_time: Optional[str] = None
         self.scan_complete = False
         self.results: list = []
+        self.favourites: list = []  # guide channel ids, in the order they were chosen
         self._load()
 
     def _load(self) -> None:
@@ -241,6 +243,8 @@ class ChannelSettings:
             logger.warning('Ignoring %s: %s', self.path, error)
             return
         self.region = data.get('region') or None
+        favourites = data.get('favourites')
+        self.favourites = [str(f) for f in favourites] if isinstance(favourites, list) else []
         scan = data.get('scan') or {}
         self.scan_time = scan.get('time')
         self.scan_complete = bool(scan.get('complete'))
@@ -252,6 +256,8 @@ class ChannelSettings:
 
     def _save(self) -> None:
         data = {'region': self.region}
+        if self.favourites:
+            data['favourites'] = self.favourites
         if self.results:
             data['scan'] = {'time': self.scan_time, 'complete': self.scan_complete,
                             'results': [asdict(r) for r in self.results]}
@@ -264,6 +270,14 @@ class ChannelSettings:
         with self._lock:
             self.region = region or None
             self._save()
+
+    def set_favourite(self, epg_id: str, favourite: bool) -> list:
+        """Adds or removes a favourite channel, and returns them all"""
+        with self._lock:
+            others = [f for f in self.favourites if f != epg_id]
+            self.favourites = (others + [epg_id] if favourite else others)[-MAX_FAVOURITES:]
+            self._save()
+            return list(self.favourites)
 
     def set_results(self, results: list, complete: bool) -> None:
         with self._lock:

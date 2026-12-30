@@ -40,6 +40,12 @@ const channelElement = defineComponent({
         elementId() {
             return 'channels' + this.box.ip_address.replaceAll('.', '_')
         },
+        favourites() {
+            return store.favourites()
+        },
+        favouritesOnly() {
+            return store.state.favouritesOnly && this.favourites.size > 0
+        },
         filteredChannels() {
             const query = this.query.trim().toLowerCase()
             const kinds = {
@@ -54,6 +60,7 @@ const channelElement = defineComponent({
                 // the best id of each channel only; radio, which the choice leaves out, with the Radio button
                 .filter((c) => !choice || choice.chosen(c.id) || (this.kind === 'radio' && !choice.hidesChannel(c.id)))
                 .filter((c) => kinds[this.kind](c))
+                .filter((c) => !this.favouritesOnly || this.favourites.has(String(c.epg_id)))
                 .filter((c) => !query || [c.name, c.description, String(c.number ?? ''), this.programOn(c)?.title]
                     .some((t) => (t || '').toLowerCase().includes(query)))
                 .sort((a, b) => (number(a) - number(b)) || a.name.localeCompare(b.name))
@@ -70,6 +77,7 @@ const channelElement = defineComponent({
     },
     methods: {
         setShowAll: store.setShowAllChannels,
+        setFavouritesOnly: store.setFavouritesOnly,
         /** The programme on a channel now, if the guide has it and it has not ended */
         programOn(channel) {
             const program = this.onNow[String(channel.epg_id)]
@@ -151,6 +159,10 @@ const channelElement = defineComponent({
               <button v-for="k in [['all', 'All'], ['tv', 'TV'], ['hd', 'HD'], ['radio', 'Radio']]" type="button"
                       @click="filterChannel(k[0])" :aria-pressed="kind === k[0]"
                       :class="['btn', 'btn-sm', 'rounded-pill', kind === k[0] ? 'btn-primary' : 'btn-outline-secondary']">{{ k[1] }}</button>
+              <button v-if="favourites.size" type="button" :aria-pressed="favouritesOnly"
+                      :class="['btn', 'btn-sm', 'rounded-pill', 'favourites-only', favouritesOnly ? 'btn-warning' : 'btn-outline-secondary']"
+                      @click="setFavouritesOnly(!favouritesOnly)">
+                <i class="bi bi-star-fill me-1" aria-hidden="true"></i>Favourites</button>
             </div>
             <div v-if="bestKnown" class="form-check form-switch small mb-2">
               <input class="form-check-input" type="checkbox" role="switch" :id="elementId + 'All'"

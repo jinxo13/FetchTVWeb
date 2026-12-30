@@ -85,11 +85,12 @@ ACTION_ENDPOINTS = frozenset({
     'send_remote_key', 'set_standby', 'change_channel', 'cancel_recording', 'cancel_series', 'record_series',
     'record_program', 'delete_recording', 'delete_recordings', 'download',
     'start_channel_scan', 'stop_channel_scan', 'set_channel_region', 'forget_channel_scan',
-    'save_settings', 'test_settings', 'find_box', 'live', 'live_info',
+    'save_settings', 'test_settings', 'find_box', 'live', 'live_info', 'set_favourite',
 })
 # These work with no box connected: they are how one is set up
 SETTINGS_ENDPOINTS = frozenset({'get_settings', 'save_settings', 'test_settings', 'find_box'})
 
+MAX_ID_LENGTH = 64
 MIN_AD_BREAK_SEC = 20  # anything shorter that is marked is noise, such as the last second of a recording
 
 # Persistent Fetch identity and channel settings (DATA_DIR is /data in Docker)
@@ -1227,6 +1228,7 @@ def best_channels():
     guide_ids = {str(key) for key in (fetchtv.epg_channels or {})}
     result = channels.summary(box.dvb_channels, names, __channel_settings(), guide_ids)
     result['scanning'] = __scanner().running
+    result['favourites'] = __channel_settings().favourites
     return __valid_response(result)
 
 
@@ -1238,6 +1240,21 @@ def set_channel_region():
         return __error_response('Unknown region: ' + region, 400)
     __channel_settings().set_region(region or None)
     return __valid_response({'result': 'region set', 'region': region})
+
+
+@app.get("/set_favourite")
+def set_favourite():
+    """Makes a channel, by its guide id, a favourite or not one"""
+    epg_id = request.args.get('epg_id', default='')
+    favourite = request.args.get('favourite')
+    if not 0 < len(epg_id) <= MAX_ID_LENGTH or favourite not in ('true', 'false'):
+        return __error_response('epg_id and favourite (true or false) are needed', 400)
+    try:
+        favourites = __channel_settings().set_favourite(epg_id, favourite == 'true')
+    except OSError as err:
+        logger.warning('Could not save the favourite channels: %s', err)
+        return __error_response('The favourite could not be saved', 500)
+    return __valid_response({'favourites': favourites})
 
 
 @app.get("/channel_scan")

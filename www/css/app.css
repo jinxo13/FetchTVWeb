@@ -68,7 +68,7 @@ body { min-height: 100vh; }
 .day-heading { position: sticky; top: 3.5rem; z-index: 2; background: var(--bs-body-bg); }
 
 /* The TV guide: times along the top and channels down the side stay put while it scrolls */
-.guide { --slot: 9rem; --row: 3.75rem; --chan: 5.5rem; position: relative; overflow: auto;
+.guide { --slot: 9rem; --row: 3.75rem; --chan: 6rem; position: relative; overflow: auto;
   max-height: calc(100vh - 13rem); border: 1px solid var(--bs-border-color); border-radius: .5rem; }
 .guide-inner { position: relative; width: calc(var(--chan) + 48 * var(--slot)); }
 .guide-times { position: sticky; top: 0; z-index: 3; display: flex; height: 2rem; background: var(--bs-tertiary-bg);

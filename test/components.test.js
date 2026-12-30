@@ -1340,6 +1340,40 @@ test('a partly watched recording offers to resume, and the position is saved as 
     view.unmount();
 });
 
+test('favourite channels are starred, and the guide and picker can show only those', async () => {
+    const store = (await import('../www/js/store.js')).default();
+    const { guideElement } = (await import('../www/js/components/tvguide-grid.js')).default();
+    const { channelElement } = (await import('../www/js/components/modal-channels.js')).default();
+    const calls = stubFetch((path, params) => path === 'set_favourite'
+        ? { favourites: params.favourite === 'true' ? ['2'] : [] } : {});
+    state.bestChannels = { channels: [], favourites: [] };
+    state.epg = [1, 2].map((id) => ({ channel: { id, name: 'Channel ' + id }, programs: [], regionIds: [], regions: [] }));
+    const channel = (id) => ({ id, epg_id: id, number: id, name: 'Channel ' + id, channel_type: 'Television' });
+    const box = addBox();
+    state.boxes[box.terminal_id].channels = { 1: channel(1), 2: channel(2) };
+    const guide = mount(guideElement);
+    const picker = mount(channelElement, { boxId: box.terminal_id, pick: true });
+    await tick();
+    const rows = () => [guide.root.querySelectorAll('.guide-row').length,
+        picker.root.querySelectorAll('.list-group-item').length];
+    assert.equal(guide.root.querySelector('.favourites-only'), null, 'nothing to filter by yet');
+    guide.root.querySelectorAll('.favourite')[1].click();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.deepEqual(calls.at(-1), { path: 'set_favourite', params: { epg_id: '2', favourite: 'true' } });
+    assert.deepEqual(rows(), [2, 2]);
+    guide.root.querySelector('.favourites-only').click();
+    await tick();
+    assert.deepEqual(rows(), [1, 1]);
+    guide.root.querySelector('.favourite').click();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.deepEqual(rows(), [2, 2], 'with no favourites left everything is shown');
+    store.setFavouritesOnly(false);
+    state.bestChannels = null;
+    state.epg = null;
+    guide.unmount();
+    picker.unmount();
+});
+
 test('a Fetch box keeps its remote and now-playing panel, and gains nothing meant for Phoenix', async () => {
     const booking = (await import('../www/js/booking.js')).default();
     const card = mount(boxElement, { box: addBox() });
