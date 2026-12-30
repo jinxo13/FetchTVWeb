@@ -99,6 +99,7 @@ MIN_AD_BREAK_SEC = 20  # anything shorter that is marked is noise, such as the l
 # Persistent Fetch identity and channel settings (DATA_DIR is /data in Docker)
 DATA_DIR = Path(os.getenv('DATA_DIR', 'data'))
 channel_settings: channels.ChannelSettings | None = None
+box_address: tuple | None = None  # where the Fetch box is, when the Settings page says
 scanner: channel_scan.ChannelScan | None = None
 quality_scan: picture_scan.PictureScan | None = None  # measures a Phoenix box's channels
 # Programme pictures from FetchTV-PVR (FETCHTV_PVR_URL in .env), or None for none
@@ -846,7 +847,14 @@ def run_ffmpeg(command: list, release, source=()):
 def __file_url(recording) -> str:
     """Where the box serves a recording's file. The .mpg is needed while it is still being recorded: without it the
     box answers 404 until the recording has finished (as FetchTV-PVR and the channel scan found)."""
-    return getattr(recording, '_file_url', None) or recording.dlna_url + '.mpg'
+    return getattr(recording, '_file_url', None) or __box_url(recording.dlna_url + '.mpg')
+
+
+def __box_url(url: str) -> str:
+    """`url` at the address given on the Settings page, if one was; only with one box, as one address was given"""
+    if box_address is None or len(fetchtv.get_boxes()) > 1:
+        return url
+    return connection.relocate(url, *box_address)
 
 
 def __recording_arg():
@@ -1218,7 +1226,7 @@ def __channel_settings() -> channels.ChannelSettings:
 def __scanner() -> channel_scan.ChannelScan:
     global scanner
     if scanner is None:
-        scanner = channel_scan.ChannelScan(fetchtv, __channel_settings(), DATA_DIR)
+        scanner = channel_scan.ChannelScan(fetchtv, __channel_settings(), DATA_DIR, url_of=__box_url)
     return scanner
 
 
@@ -1451,7 +1459,8 @@ def __phoenix_test(settings: dict) -> dict:
 
 @app.get("/settings")
 def get_settings():
-    return __settings_response(connection.public(connection.load(__connection_file())))
+    return __settings_response(connection.public(connection.load(__connection_file()),
+                                                 seen=connection.last_box(__last_box_file())))
 
 
 @app.post("/settings/test")
@@ -1468,8 +1477,8 @@ def test_settings():
 
 @app.post("/settings/find")
 def find_box():
-    """Looks for Tvheadend servers: the Fetch box's last address, then the network given, or else the one the
-    browser is on"""
+    """Looks for boxes of the type given (Tvheadend servers unless it is fetch): the Fetch box's last address, then
+    the network given, or else the one the browser is on"""
     given = __posted()
     if given is None:
         return __settings_response({'error': 'Send the request as JSON'}, 400)
@@ -1488,7 +1497,10 @@ def find_box():
     if not find_lock.acquire(blocking=False):
         return __settings_response({'error': 'A search is already running'}, 409)
     try:
-        found = discovery.find(addresses)
+        if given.get('type') == connection.FETCH:
+            found = discovery.find(addresses, discovery.FETCH_PORT, ask=discovery.probe_fetch)
+        else:
+            found = discovery.find(addresses)
     finally:
         find_lock.release()
     return __settings_response({'found': found, 'network': str(network) if network else ''})
@@ -1572,11 +1584,14 @@ def create_client():
 
 def start_client(client, settings: dict | None = None):
     """Makes `client` the box connection, with the login in `settings`, or else the Fetch login in .env"""
-    global fetchtv, startup_error
+    global fetchtv, startup_error, box_address
     fetchtv = client
+    box_address = None
     if isinstance(client, phoenix.PhoenixClient):
         startup_error = "DISCONNECTED" if client.login() else client.login_error
         return
+    if (settings or {}).get("address"):
+        box_address = (settings["address"], settings["port"])
     code = (settings or {}).get("activation_code") or os.getenv("ACTIVATION_CODE")
     pin = (settings or {}).get("pin") or os.getenv("PIN")
     if not code or not pin:

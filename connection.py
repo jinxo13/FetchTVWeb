@@ -10,7 +10,9 @@ import json
 import logging
 import os
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
+import discovery
 import tvheadend
 
 logger = logging.getLogger(__name__)
@@ -56,14 +58,9 @@ def phoenix_settings(given: dict, saved: dict) -> dict:
     address = _text(given, 'address').strip()
     username = _text(given, 'username').strip()
     password = _text(given, 'password')
-    try:
-        port = int(given.get('port') or tvheadend.DEFAULT_PORT)
-    except (TypeError, ValueError):
-        port = 0
     if not address:
         raise SettingsError('Give the box\'s address')
-    if not 0 < port < 65536:
-        raise SettingsError('The port is a number from 1 to 65535')
+    port = _port(given.get('port'), tvheadend.DEFAULT_PORT)
     if not username:
         raise SettingsError('Give the username')
     if not password:
@@ -82,17 +79,55 @@ def fetch_settings(given: dict, saved: dict) -> dict:
         value = _text(given, name).strip() or saved.get(name)
         if value:
             result[name] = value
+    # the box's address is not secret and is shown, so a blank one means "as Fetch says" rather than "as before"
+    if 'address' in given:
+        address = _text(given, 'address').strip()
+        port = given.get('port')
+    else:
+        address, port = (saved.get('address', ''), saved.get('port')) if saved.get('type') == FETCH else ('', None)
+    if address:
+        result.update(address=_home_address(address), port=_port(port, discovery.FETCH_PORT))
     return result
 
 
-def public(saved: dict, env=os.environ) -> dict:
+def _home_address(text: str) -> str:
+    try:
+        address = ipaddress.ip_address(text)
+    except ValueError as error:
+        raise SettingsError('The box\'s address is a number such as 192.168.1.10') from error
+    if address.version != 4 or not tvheadend.is_home_address(address):
+        raise SettingsError('The box\'s address has to be on a home network')
+    return str(address)
+
+
+def _port(value, default: int) -> int:
+    try:
+        port = int(value or default)
+    except (TypeError, ValueError):
+        port = 0
+    if not 0 < port < 65536:
+        raise SettingsError('The port is a number from 1 to 65535')
+    return port
+
+
+def relocate(url: str, address: str, port: int) -> str:
+    """`url` with the box's address and port replaced: for a box that is not where Fetch says it is"""
+    parts = urlsplit(url)
+    return urlunsplit(parts._replace(netloc=f'{address}:{port}'))
+
+
+def public(saved: dict, env=os.environ, seen: str = '') -> dict:
     """What a browser may see of the settings: never a password, PIN or activation code"""
     kind = saved.get('type') or FETCH
+    mine, fetch = (saved, {}) if kind == PHOENIX else ({}, saved)
     return {
         'type': kind,
         'saved': bool(saved),
-        'address': saved.get('address', ''),
-        'port': saved.get('port', tvheadend.DEFAULT_PORT),
+        'address': mine.get('address', ''),
+        'port': mine.get('port', tvheadend.DEFAULT_PORT),
+        'fetch_address': fetch.get('address', ''),
+        'fetch_port': fetch.get('port', discovery.FETCH_PORT),
+        'fetch_seen': seen,  # where Fetch last said the box was
         'username': saved.get('username', ''),
         'has_password': bool(saved.get('password')),
         'has_fetch_login': bool((saved.get('activation_code') or env.get('ACTIVATION_CODE')) and

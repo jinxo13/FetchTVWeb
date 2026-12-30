@@ -1715,6 +1715,15 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(run.call_args.kwargs["input"], b"start")
         self.assertNotIn(str(url), run.call_args.args[0])
 
+    def test_a_box_address_given_is_where_recordings_are_read(self):
+        recording = SimpleNamespace(dlna_url="http://192.0.2.1:49152/web/7")
+        client = MagicMock()
+        client.get_boxes.return_value = {"a": 1}
+        with patch.object(app, "fetchtv", client), patch.object(app, "box_address", ("192.0.2.20", 49152)):
+            self.assertEqual(getattr(app, "__file_url")(recording), "http://192.0.2.20:49152/web/7.mpg")
+            client.get_boxes.return_value = {"a": 1, "b": 2}
+            self.assertEqual(getattr(app, "__file_url")(recording), "http://192.0.2.1:49152/web/7.mpg")
+
     def test_find(self):
         def find(body, address="192.168.1.20"):
             return self.http.post("/settings/find", json=body, environ_base={"REMOTE_ADDR": address})
@@ -1730,6 +1739,9 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual(find({}, "8.8.8.8").json["network"], "")
             self.assertEqual(search.call_args.args[0], ["192.0.2.10"])
             self.assertEqual(find({"network": "8.8.8.0/24"}).status_code, 400)
+            find({"type": "fetch", "network": "10.0.0.0/30"})
+            self.assertEqual((search.call_args.args[1], search.call_args.kwargs["ask"]),
+                             (discovery.FETCH_PORT, discovery.probe_fetch))
             with app.find_lock:
                 self.assertEqual(find({}).status_code, 409)
         (app.DATA_DIR / "last-box.json").unlink()

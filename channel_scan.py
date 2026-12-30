@@ -78,11 +78,12 @@ class ChannelScan:
     """One scan at a time, run in a thread; status() says how it is going"""
 
     def __init__(self, client, settings: channels.ChannelSettings, data_dir: Path,
-                 sleep: Callable[[float], None] = time.sleep):
+                 sleep: Callable[[float], None] = time.sleep, url_of: Callable[[str], str] = str):
         self.client = client
         self.settings = settings
         self.state_file = Path(data_dir) / 'scan-state.json'
         self._sleep = sleep
+        self._url_of = url_of  # where the box really is, when the Settings page says so
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -298,7 +299,7 @@ class ChannelScan:
         while True:
             recording = box.recordings.items.get(recording_id) or box.recordings.future.get(recording_id)
             if recording is not None and recording.dlna_url:
-                return recording.dlna_url + '.mpg'
+                return self._url_of(recording.dlna_url + '.mpg')
             if time.monotonic() > deadline:
                 return None
             self._pause(0.5)

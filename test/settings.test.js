@@ -96,3 +96,21 @@ test('a Fetch box asks for its own login', async () => {
     assert.equal(page.root.querySelector('#address'), null);
     page.unmount();
 });
+
+test('finds a Fetch box and saves its address and port', async () => {
+    const found = [{address: '192.0.2.20', port: 49152, name: 'STB 192.0.2.20', version: 'DMS'}];
+    const saved = {type: 'fetch', address: '', port: 9981, fetch_address: '', fetch_port: 49152, fetch_seen: '192.0.2.9'};
+    const page = await open({'GET settings': saved, 'POST settings': saved,
+        'POST settings/find': {found, network: '192.0.2.0/24'}});
+    await page.vm.find();
+    await Vue.nextTick();
+    assert.equal(page.calls.at(-1).body.type, 'fetch');
+    assert.equal(page.vm.form.fetch_address, '192.0.2.20');
+    assert.equal(page.root.querySelector('#fetchAddress').value, '192.0.2.20');
+    assert.match(page.root.querySelector('.found').textContent, /STB 192\.0\.2\.20/);
+    await page.vm.save();
+    assert.deepEqual([page.calls.at(-1).body.address, page.calls.at(-1).body.port], ['192.0.2.20', 49152]);
+    page.vm.form.type = 'phoenix';
+    await Vue.nextTick();
+    assert.equal(page.vm.found, null);
+});

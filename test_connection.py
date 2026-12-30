@@ -69,5 +69,27 @@ class SettingsTests(unittest.TestCase):
         self.assertNotIn('code-1', str(shown))
 
 
+
+class FetchAddressTests(unittest.TestCase):
+    def test_the_box_address_is_kept_cleared_and_checked(self):
+        given = connection.fetch_settings({'address': ' 192.168.1.10 ', 'port': ''}, {})
+        self.assertEqual((given['address'], given['port']), ('192.168.1.10', 49152))
+        self.assertEqual(connection.fetch_settings({}, given), given, 'not sent: as before')
+        self.assertNotIn('address', connection.fetch_settings({'address': ''}, given), 'blank: as Fetch says')
+        self.assertNotIn('address', connection.fetch_settings({}, {'type': 'phoenix', 'address': '192.168.1.10'}))
+        for wrong in ({'address': 'box'}, {'address': '8.8.8.8'}, {'address': '192.168.1.10', 'port': 70000}):
+            with self.assertRaises(connection.SettingsError):
+                connection.fetch_settings(wrong, {})
+
+    def test_each_type_of_box_is_shown_its_own_address(self):
+        fetch = connection.public({'type': 'fetch', 'address': '192.168.1.10', 'port': 49152}, {}, '192.168.1.9')
+        self.assertEqual((fetch['address'], fetch['fetch_address'], fetch['fetch_seen']),
+                         ('', '192.168.1.10', '192.168.1.9'))
+
+    def test_a_link_is_moved_to_the_address_given(self):
+        self.assertEqual(connection.relocate('http://192.0.2.1:49152/web/7.mpg', '192.168.1.10', 8000),
+                         'http://192.168.1.10:8000/web/7.mpg')
+
+
 if __name__ == '__main__':
     unittest.main()

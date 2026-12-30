@@ -1,6 +1,6 @@
 import struct
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import discovery
 from box_fakes import FakeHtsp
@@ -37,6 +37,27 @@ class NetworkTests(unittest.TestCase):
         with patch.object(discovery, 'probe', return_value=None) as probe:
             discovery.find(['192.0.2.10'])
         probe.assert_called_once_with('192.0.2.10', discovery.HTSP_PORT, discovery.TIMEOUT)
+
+
+
+class FetchBoxTests(unittest.TestCase):
+    def answer(self, status, body):
+        response = MagicMock(status_code=status)
+        response.__enter__.return_value = response
+        response.iter_content.return_value = [body.encode()]
+        return response
+
+    def test_a_fetch_box_is_known_by_its_maker(self):
+        described = ('<root><friendlyName>STB 192.0.2.20</friendlyName><manufacturer>Fetch Technologies</manufacturer>'
+                     '<modelName>DMS</modelName></root>')
+        with patch.object(discovery.requests, 'get', return_value=self.answer(200, described)):
+            self.assertEqual(discovery.find(['192.0.2.20'], 49152, ask=discovery.probe_fetch),
+                             [{'address': '192.0.2.20', 'port': 49152, 'name': 'STB 192.0.2.20', 'version': 'DMS'}])
+        for status, body in ((404, described), (200, '<manufacturer>Another</manufacturer>')):
+            with patch.object(discovery.requests, 'get', return_value=self.answer(status, body)):
+                self.assertIsNone(discovery.probe_fetch('192.0.2.20'))
+        with patch.object(discovery.requests, 'get', side_effect=discovery.requests.ConnectionError()):
+            self.assertIsNone(discovery.probe_fetch('192.0.2.20'))
 
 
 if __name__ == '__main__':

@@ -22,7 +22,8 @@ async function send(path, body) {
 const settingsElement = {
     data() {
         return {
-            form: {type: 'fetch', address: '', port: 9981, username: '', password: '', activation_code: '', pin: ''},
+            form: {type: 'fetch', address: '', port: 9981, username: '', password: '', activation_code: '', pin: '',
+                fetch_address: '', fetch_port: 49152},
             saved: null,
             network: '',
             searched: '',
@@ -33,12 +34,21 @@ const settingsElement = {
             message: '',
         };
     },
+    watch: {
+        'form.type'() {
+            this.found = null;  // those found were boxes of the other type
+        },
+    },
     computed: {
         steps() {
             return this.test ? STEPS.map(([key, label]) => ({key, label, done: !!this.test.steps[key]})) : [];
         },
         passwordHint() {
             return this.saved?.has_password ? 'Saved: leave blank to keep it' : '';
+        },
+        /** The address the box found is compared with */
+        chosen() {
+            return this.form.type === 'fetch' ? this.form.fetch_address : this.form.address;
         },
         fetchHint() {
             return this.saved?.has_fetch_login ? 'Set: leave blank to keep it' : '';
@@ -52,7 +62,7 @@ const settingsElement = {
                 return;
             }
             this.saved = answer;
-            for (const name of ['type', 'address', 'port', 'username']) {
+            for (const name of ['type', 'address', 'port', 'username', 'fetch_address', 'fetch_port']) {
                 this.form[name] = answer[name];
             }
         },
@@ -76,7 +86,8 @@ const settingsElement = {
         find() {
             return this.run('find', async () => {
                 this.found = null;
-                const {ok, answer} = await send('settings/find', {network: this.network.trim()});
+                const {ok, answer} = await send('settings/find',
+                    {network: this.network.trim(), type: this.form.type});
                 if (!ok) {
                     this.error = answer.error || 'The search failed';
                     return;
@@ -89,9 +100,17 @@ const settingsElement = {
             });
         },
         choose(server) {
-            this.form.address = server.address;
-            this.form.port = server.port;
+            const fetch = this.form.type === 'fetch';
+            this.form[fetch ? 'fetch_address' : 'address'] = server.address;
+            this.form[fetch ? 'fetch_port' : 'port'] = server.port;
             this.test = null;
+        },
+        /** What the server is sent: the address and port are those of the type of box chosen */
+        settings() {
+            if (this.form.type !== 'fetch') {
+                return this.form;
+            }
+            return {...this.form, address: this.form.fetch_address.trim(), port: this.form.fetch_port};
         },
         runTest() {
             return this.run('test', async () => {
@@ -106,7 +125,7 @@ const settingsElement = {
         },
         save() {
             return this.run('save', async () => {
-                const {ok, answer} = await send('settings', this.form);
+                const {ok, answer} = await send('settings', this.settings());
                 this.test = answer.test || null;
                 if (!ok) {
                     this.error = answer.error || 'The settings were not saved';
@@ -135,33 +154,46 @@ const settingsElement = {
         </div>
       </fieldset>
 
+      <div class="mb-3">
+        <button type="button" class="btn btn-outline-primary" @click="find" :disabled="!!busy">
+          <span v-if="busy === 'find'" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+          <i v-else class="bi bi-search me-1" aria-hidden="true"></i>Find my box</button>
+        <div v-if="found" class="mt-2" role="status">
+          <div v-if="found.length" class="list-group">
+            <button type="button" class="list-group-item list-group-item-action found" v-for="server in found"
+                    :key="server.address" :class="{active: server.address === chosen}" @click="choose(server)">
+              <strong>{{ server.address }}</strong> · {{ form.type === 'fetch' ? server.name : server.name + ' server ' + server.version }}</button>
+          </div>
+          <div v-else class="small text-body-secondary">No box found{{ searched ? ' on ' + searched : '' }}.
+            Type its address, or the network to search.</div>
+          <div class="input-group input-group-sm mt-2">
+            <span class="input-group-text">Network</span>
+            <input class="form-control" id="network" v-model="network" placeholder="192.168.1.0/24" autocomplete="off">
+            <button type="button" class="btn btn-outline-secondary" @click="find" :disabled="!!busy">Search</button>
+          </div>
+        </div>
+      </div>
       <template v-if="form.type === 'fetch'">
         <label class="form-label" for="code">Activation code</label>
         <input class="form-control mb-3" id="code" v-model="form.activation_code" :placeholder="fetchHint" autocomplete="off">
         <label class="form-label" for="pin">PIN</label>
         <input class="form-control mb-3" id="pin" type="password" v-model="form.pin" :placeholder="fetchHint" autocomplete="off">
+        <div class="row g-2">
+          <div class="col-8">
+            <label class="form-label" for="fetchAddress">Box address (optional)</label>
+            <input class="form-control" id="fetchAddress" v-model="form.fetch_address" autocomplete="off"
+                   :placeholder="saved?.fetch_seen ? 'As Fetch says: ' + saved.fetch_seen : 'As Fetch says'">
+          </div>
+          <div class="col-4">
+            <label class="form-label" for="fetchPort">Port</label>
+            <input class="form-control" id="fetchPort" type="number" min="1" max="65535" v-model="form.fetch_port">
+          </div>
+        </div>
+        <div class="form-text mb-3">Fetch's service normally says where the box is. An address here is used instead
+          to play its recordings.</div>
       </template>
 
       <template v-else>
-        <div class="mb-3">
-          <button type="button" class="btn btn-outline-primary" @click="find" :disabled="!!busy">
-            <span v-if="busy === 'find'" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
-            <i v-else class="bi bi-search me-1" aria-hidden="true"></i>Find my box</button>
-          <div v-if="found" class="mt-2" role="status">
-            <div v-if="found.length" class="list-group">
-              <button type="button" class="list-group-item list-group-item-action found" v-for="server in found"
-                      :key="server.address" :class="{active: server.address === form.address}" @click="choose(server)">
-                <strong>{{ server.address }}</strong> · {{ server.name }} server {{ server.version }}</button>
-            </div>
-            <div v-else class="small text-body-secondary">No box found{{ searched ? ' on ' + searched : '' }}.
-              Type its address, or the network to search.</div>
-            <div class="input-group input-group-sm mt-2">
-              <span class="input-group-text">Network</span>
-              <input class="form-control" id="network" v-model="network" placeholder="192.168.1.0/24" autocomplete="off">
-              <button type="button" class="btn btn-outline-secondary" @click="find" :disabled="!!busy">Search</button>
-            </div>
-          </div>
-        </div>
         <div class="row g-2 mb-3">
           <div class="col-8">
             <label class="form-label" for="address">Address</label>

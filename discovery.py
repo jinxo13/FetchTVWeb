@@ -1,13 +1,16 @@
-"""Finding Tvheadend servers (a Phoenix box runs one) on the home network.
+"""Finding boxes on the home network: Tvheadend servers (a Phoenix box runs one) and Fetch boxes.
 
-Tvheadend's HTSP port answers `hello` with its name and version before any login, so a search never sends one.
+Tvheadend's HTSP port answers `hello` with its name and version before any login, so a search never sends one. A Fetch box describes itself as a media server, also without a login.
 """
 from __future__ import annotations
 
 import ipaddress
+import re
 import socket
 import struct
 from concurrent.futures import ThreadPoolExecutor
+
+import requests
 
 import tvheadend
 
@@ -15,6 +18,8 @@ HTSP_PORT = 9982
 TIMEOUT = 0.7
 WORKERS = 64
 MAX_REPLY = 65536
+FETCH_PORT = 49152  # where a Fetch box's media server answers
+FETCH_DESCRIPTION = 'MediaServer.xml'
 _MAP, _S64, _STR = 1, 2, 3
 
 
@@ -71,6 +76,32 @@ def probe(address: str, port: int = HTSP_PORT, timeout: float = TIMEOUT) -> dict
             'version': fields['serverversion'][:80]}
 
 
+def _element(xml: str, name: str) -> str:
+    found = re.search(rf'<{name}>([^<]{{0,200}})</{name}>', xml)
+    return found.group(1).strip() if found else ''
+
+
+def probe_fetch(address: str, port: int = FETCH_PORT, timeout: float = TIMEOUT) -> dict | None:
+    """The Fetch box at `address`, or None"""
+    url = f'http://{address}:{port}/{FETCH_DESCRIPTION}'
+    try:
+        with requests.get(url, timeout=timeout, stream=True, allow_redirects=False) as response:
+            if response.status_code != 200:
+                return None
+            body = b''
+            for part in response.iter_content(4096):
+                body += part
+                if len(body) >= MAX_REPLY:
+                    break
+    except requests.RequestException:
+        return None
+    xml = body.decode('utf-8', 'replace')
+    if not _element(xml, 'manufacturer').startswith('Fetch'):
+        return None
+    return {'address': address, 'port': port, 'name': _element(xml, 'friendlyName')[:80] or 'Fetch box',
+            'version': _element(xml, 'modelName')[:80]}
+
+
 def network_of(text: str) -> ipaddress.IPv4Network:
     """The /24 (at most) of an address or network such as 192.168.1.0/24, if it is on a home network"""
     try:
@@ -85,9 +116,9 @@ def network_of(text: str) -> ipaddress.IPv4Network:
     return network
 
 
-def find(addresses: list, port: int = HTSP_PORT, timeout: float = TIMEOUT) -> list:
-    """The servers among `addresses`, in the order given"""
+def find(addresses: list, port: int = HTSP_PORT, timeout: float = TIMEOUT, ask=None) -> list:
+    """The boxes among `addresses` (Tvheadend servers unless `ask` looks for something else), in the order given"""
     addresses = list(dict.fromkeys(addresses))
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-        found = pool.map(lambda address: probe(address, port, timeout), addresses)
+        found = pool.map(lambda address: (ask or probe)(address, port, timeout), addresses)
         return [server for server in found if server]
