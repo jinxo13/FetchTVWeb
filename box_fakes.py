@@ -145,6 +145,8 @@ class FakeTvheadend(_FakeServer):
 
     def __init__(self, username: str = 'viewer', password: str = 'example-password'):
         self.username, self.password = username, password
+        self.files: dict[str, bytes] = {}  # recordings, channels and logos, served as they are
+        self.ranges: list = []
         self.forbidden: set[str] = set()
         self.paths: list[str] = []
         self.answers = {
@@ -152,6 +154,8 @@ class FakeTvheadend(_FakeServer):
             'api/channel/grid': {'total': 3, 'entries': []},
             'api/epg/events/grid': {'totalCount': 40, 'entries': []},
             'api/dvr/config/grid': {'entries': []},
+            **{f'api/{path}': {'entries': []} for path in (
+                'channeltag/grid', 'dvr/entry/grid_finished', 'dvr/entry/grid_upcoming', 'dvr/autorec/grid')},
             'comet/poll': {'messages': [{'notificationClass': 'accessUpdate', 'freediskspace': 3 * 1024 ** 3,
                                          'totaldiskspace': 4 * 1024 ** 3}]},
         }
@@ -179,6 +183,18 @@ class FakeTvheadend(_FakeServer):
         expected = md5(f'{first}:abc:{given.get("nc")}:{given.get("cnonce")}:auth:{second}')
         return given.get('username') == self.username and given.get('response') == expected
 
+    def _send_file(self, handler, data: bytes):
+        """With byte ranges, as /dvrfile answers them"""
+        wanted = re.match(r'bytes=(\d+)-', handler.headers.get('Range', ''))
+        self.ranges.append(handler.headers.get('Range'))
+        start = int(wanted[1]) if wanted else 0
+        handler.send_response(206 if wanted else 200)
+        if wanted:
+            handler.send_header('Content-Range', f'bytes {start}-{len(data) - 1}/{len(data)}')
+        handler.send_header('Content-Length', str(len(data) - start))
+        handler.end_headers()
+        handler.wfile.write(data[start:])
+
     def answer(self, handler):
         path = handler.path.split('?')[0].lstrip('/')
         header = handler.headers.get('Authorization', '')
@@ -186,6 +202,8 @@ class FakeTvheadend(_FakeServer):
             status, body = 401, b''
         elif not self._login_is_right(handler.command, header) or path in self.forbidden:
             status, body = 403, b''
+        elif path in self.files:
+            return self._send_file(handler, self.files[path])
         elif path not in self.answers:
             status, body = 404, b''
         else:

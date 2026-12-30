@@ -52,23 +52,42 @@ class BoxReadError(Exception):
         self.status = status
 
 
+class LoginUrl(str):
+    """A recording or channel on a server that asks for a login (Tvheadend on a Phoenix box). Unlike a Fetch box,
+    it gives the file's bytes exactly: there are no null packets to drop, and the size it reports is right."""
+
+    def __new__(cls, url: str, auth):
+        self = super().__new__(cls, url)
+        self.auth = auth
+        return self
+
+
+def fetch(url: str, headers: dict):
+    """Asks for `url`, signing in if it needs it (then no redirect is followed, so the login goes nowhere else)"""
+    if isinstance(url, LoginUrl):
+        return requests.get(url, headers=headers, stream=True, timeout=TIMEOUT, auth=url.auth, allow_redirects=False)
+    return requests.get(url, headers=headers, stream=True, timeout=TIMEOUT)
+
+
 def open_at(url: str, offset: int):
     """Ask the box for the file from offset. Returns the response and how many bytes of clean data to skip
     to reach offset (the request starts at the packet boundary before it)."""
-    aligned = offset - offset % PACKET
-    response = requests.get(url, headers={'Range': f'bytes={aligned}-'}, stream=True, timeout=TIMEOUT)
+    aligned = offset if isinstance(url, LoginUrl) else offset - offset % PACKET
+    response = fetch(url, {'Range': f'bytes={aligned}-'})
     if response.status_code == 206 or (response.status_code == 200 and aligned == 0):
         return response, offset - aligned
     response.close()
     raise BoxReadError(f'The box answered {response.status_code} for {url}', response.status_code)
 
 
-def data_size(response) -> Optional[int]:
+def data_size(response, exact: bool = False) -> Optional[int]:
     """The file's size in bytes as it will be read, or None while it is still being recorded"""
     match = CONTENT_RANGE.match(response.headers.get('Content-Range', ''))
     if not match:
         return None
     total = int(match.group(1))
+    if exact:
+        return total
     if total == IN_PROGRESS_SIZE:
         return None
     return max(0, total - total % PACKET - PACKET)
@@ -118,7 +137,8 @@ def read_from(url: str, offset: int = 0, size: Optional[int] = None, first=None,
         response, skip = first if first is not None else open_at(url, position)
         first = None
         try:
-            for data in _answer_data(response, skip, None if size is None else size - position):
+            for data in _answer_data(response, skip, None if size is None else size - position,
+                                     isinstance(url, LoginUrl)):
                 position += len(data)
                 yield data
         finally:
@@ -131,9 +151,10 @@ def read_from(url: str, offset: int = 0, size: Optional[int] = None, first=None,
         logger.info('The box stopped sending %s at %d of %d bytes, resuming', url, position, size)
 
 
-def _answer_data(response, skip: int, room: Optional[int]) -> Iterator[bytes]:
+def _answer_data(response, skip: int, room: Optional[int], exact: bool = False) -> Iterator[bytes]:
     """The clean data of one answer: `skip` bytes dropped, and no more than `room` bytes (None: no limit)"""
-    for data in without_nulls(raw_chunks(response)):
+    chunks = raw_chunks(response)
+    for data in chunks if exact else without_nulls(chunks):
         if skip:
             data, skip = data[skip:], max(0, skip - len(data))
         if room is not None:
@@ -149,7 +170,7 @@ def open_recording(url: str, offset: int = 0) -> tuple[Optional[int], Iterator[b
     """Start reading a recording at offset: its size (None while it is being recorded) and its bytes.
     The box is asked straight away, so an error is raised here rather than part way through."""
     response, skip = open_at(url, offset)
-    size = data_size(response)
+    size = data_size(response, isinstance(url, LoginUrl))
     if size is not None and offset >= size:
         response.close()
         return size, iter(())
@@ -170,7 +191,7 @@ def recording_size(url: str) -> Optional[int]:
     """The file's size (see data_size), or None while it is still being recorded"""
     response, _ = open_at(url, 0)
     response.close()
-    return data_size(response)
+    return data_size(response, isinstance(url, LoginUrl))
 
 
 def clock_readings(data: bytes, pid: Optional[int] = None) -> Iterator[tuple[int, int]]:

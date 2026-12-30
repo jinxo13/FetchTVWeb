@@ -1,10 +1,13 @@
 import logging
+import time
 import unittest
+from datetime import datetime
 from unittest.mock import patch
 
+import box_reader
 import phoenix
 import tvheadend
-from box_fakes import FakeTvheadend
+from box_fakes import FakeTvheadend, clocked_stream
 
 
 def setUpModule():
@@ -13,6 +16,35 @@ def setUpModule():
 
 def tearDownModule():
     logging.disable(logging.NOTSET)
+
+
+NEWS, SPORT, FILM, SPECIAL = 'aaaa000000001' + '0' * 19, 'bbbb000000002' + '0' * 19, 'cccc000000003' + '0' * 19, 'dddd1' * 6
+
+
+def library(fake: FakeTvheadend) -> None:
+    """Two channels, a listing on each, a finished recording, one being made, one booked and a series rule"""
+    now = int(time.time())
+    fake.answers['api/channeltag/grid'] = {'entries': [{'uuid': 'r1', 'name': 'Radio channels'}]}
+    fake.answers['api/channel/grid'] = {'total': 3, 'entries': [
+        {'uuid': NEWS, 'name': 'Example One HD', 'number': 2, 'icon_public_url': 'imagecache/1', 'tags': []},
+        {'uuid': SPORT, 'name': 'Example Radio', 'number': 200, 'tags': ['r1']},
+        {'uuid': FILM, 'name': 'Off', 'number': 3, 'enabled': False}]}
+
+    def event(number, channel, title, **more):
+        return {'eventId': number, 'channelUuid': channel, 'title': title, 'start': now - 600, 'stop': now + 1200, **more}
+    fake.answers['api/epg/events/grid'] = {'totalCount': 3, 'entries': [
+        event(11, NEWS, 'Evening Bulletin', subtitle='Late', description='What happened', genre=[0x20],
+              seasonNumber=2, episodeNumber=5),
+        event(12, SPORT, 'Breakfast'), {'eventId': 13, 'title': 'No channel'}]}
+
+    def entry(uuid, title, status, **more):
+        return {'uuid': uuid, 'disp_title': title, 'sched_status': status, 'channel': NEWS, 'start': now - 600,
+                'stop': now + 1200, 'filesize': 188 * 100, **more}
+    fake.answers['api/dvr/entry/grid_finished'] = {'entries': [
+        entry(FILM, 'A Film', 'completed', episode_disp='Season 3.Episode 7', autorec=SPECIAL, broadcast=99)]}
+    fake.answers['api/dvr/entry/grid_upcoming'] = {'entries': [
+        entry(NEWS, 'Evening Bulletin', 'recording', broadcast=11), entry(SPORT, 'Later', 'scheduled')]}
+    fake.answers['api/dvr/autorec/grid'] = {'entries': [{'uuid': SPECIAL, 'title': 'A Film', 'channel': NEWS}]}
 
 
 class PhoenixTestCase(unittest.TestCase):
@@ -65,7 +97,8 @@ class ClientTests(PhoenixTestCase):
         data = box.to_dict()
         self.assertEqual((data['terminal_id'], data['ip_address'], data['server_version']),
                          ('phoenix', '127.0.0.1', '4.3-test'))
-        self.assertEqual(data['capabilities'], {'remote': False, 'recordings': False})
+        self.assertEqual(data['capabilities'],
+                         {'remote': False, 'booking': False, 'delete': False, 'scan': False, 'live': True})
         self.assertEqual((box.storage.free_space, box.storage.recordings_space), (3, 4))
         self.assertEqual((client.get_epg(), client.find_program('x'), client.messages), ({}, [], []))
         self.assertIsNone(box.get_current_program())
@@ -73,10 +106,11 @@ class ClientTests(PhoenixTestCase):
 
     def test_each_check_says_the_box_is_there(self):
         client = self.client()
-        client.login()
+        with patch.object(client, '_watch'):
+            client.login()
+        client.check()  # reads the guide: the pages load everything again
         client.check()
-        client.check()
-        self.assertEqual([(m.sequence, m.group.name) for m in client.messages], [(1, 'STATE'), (2, 'STATE')])
+        self.assertEqual([(m.sequence, m.group.name) for m in client.messages], [(1, 'BOX'), (2, 'STATE')])
         self.fake.password = 'changed'
         client.check()
         self.assertEqual(len(client.messages), 2)
@@ -104,6 +138,78 @@ class ClientTests(PhoenixTestCase):
                 break
             client._stop.wait(0.01)
         self.assertTrue(client.is_connected)
+
+
+class LibraryTests(PhoenixTestCase):
+    def setUp(self):
+        super().setUp()
+        library(self.fake)
+        self.box_client = self.client()
+        with patch.object(self.box_client, '_watch'):
+            self.box_client.login()
+        self.box_client.read_guide()
+        self.box = self.box_client.get_box(phoenix.TERMINAL_ID)
+        self.news, self.radio = str(phoenix.number(NEWS)), str(phoenix.number(SPORT))
+
+    def test_channels(self):
+        channels = self.box.dvb_channels
+        self.assertEqual(sorted(channels), sorted([self.news, self.radio]))
+        self.assertEqual(channels[self.news].channel_type.name, 'Television')
+        self.assertEqual(channels[self.radio].channel_type.name, 'Radio')
+        self.assertEqual(channels[self.news].image_url, 'logo?channel_id=' + self.news)
+        guide = self.box_client.epg_channels
+        self.assertEqual((guide[self.news].image_url, guide[self.radio].type), ('logo?channel_id=' + self.news, 'radio'))
+        self.assertEqual(guide[self.news].to_dict()['name'], 'Example One HD')
+
+    def test_the_guide_and_search(self):
+        programme = self.box_client.get_epg(datetime.now())[self.news][0]
+        self.assertEqual((programme.title, programme.synopsis, programme.genre, programme.series_no, programme.program_id),
+                         ('Evening Bulletin', 'What happened', 'News', '2', 11))
+        found = self.box_client.find_program('evening bulletin')
+        self.assertEqual((found[0]['program_ids'], found[0]['epg_channels']), ([11], [self.news]))
+
+    def test_recordings_scheduled_and_series(self):
+        items = self.box.recordings.items
+        film = items[phoenix.number(FILM)]
+        self.assertEqual(sorted(items), sorted([phoenix.number(FILM), phoenix.number(NEWS)]))
+        self.assertEqual((film.name, film.season, film.episode, film.channel_id, film.size),
+                         ('A Film', '3', '7', self.news, 18))
+        self.assertNotIn('_file_url', film.to_dict())
+        self.assertEqual(len(self.box.recordings.future), 2)
+        series = self.box.recordings.series[0]
+        self.assertEqual((series.name, series.channel_name, series.id), ('A Film', 'Example One HD', film.series_id))
+
+    def test_a_change_makes_the_pages_reload(self):
+        self.box_client.check()
+        self.box_client.check()
+        self.fake.answers['api/dvr/entry/grid_finished'] = {'entries': []}
+        self.box_client.check()
+        self.assertEqual([m.group.name for m in self.box_client.messages][-2:], ['STATE', 'BOX'])
+
+    def test_two_ids_with_one_number(self):
+        first, second = {'uuid': 'a' * 32}, {'uuid': 'a' * 13 + 'b' * 19}
+        self.assertEqual(list(phoenix.numbered([first, second, {'uuid': 'zz'}, {}]).values()), [first])
+
+    def test_a_recordings_bytes_are_read_exactly_with_the_login(self):
+        data = clocked_stream(4)
+        self.fake.files['dvrfile/' + FILM] = data
+        url = self.box.recordings.items[phoenix.number(FILM)]._file_url
+        self.assertNotIn('example-password', url)
+        size, body = box_reader.open_recording(url)
+        self.assertEqual((size, b''.join(body)), (len(data), data))
+        self.assertEqual(box_reader.read_block(url, 1000, 50), data[1000:1050])
+        self.assertAlmostEqual(box_reader.timeline(url).duration, 3.8, delta=0.1)
+
+    def test_logos(self):
+        self.fake.files['imagecache/1'] = b'\x89PNG...'
+        self.assertEqual(self.box_client.logo(int(self.news)), (b'\x89PNG...', 'image/png'))
+        self.assertIsNone(self.box_client.logo(int(self.radio)))
+        self.assertIsNone(self.box_client.logo(1))
+
+    def test_live_channels(self):
+        url = self.box_client.live_url(int(self.news))
+        self.assertTrue(url.endswith('stream/channel/' + NEWS + '?profile=pass'))
+        self.assertIsNone(self.box_client.live_url(1))
 
 
 if __name__ == '__main__':

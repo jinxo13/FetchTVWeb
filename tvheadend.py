@@ -12,6 +12,8 @@ import socket
 import requests
 from requests.auth import HTTPDigestAuth
 
+from box_reader import LoginUrl
+
 DEFAULT_PORT = 9981
 TIMEOUT = (4, 30)
 NOT_AS_TVHEADEND = 'The server did not answer as Tvheadend does'
@@ -74,6 +76,20 @@ class Tvheadend:
         ip = resolve_home(self.address)
         host = f'[{ip}]' if ':' in ip else ip
         return f'http://{host}:{self.port}/{path}'
+
+    def file_url(self, path: str) -> LoginUrl:
+        """A file or stream to read with box_reader. The login goes with it, never in the link."""
+        return LoginUrl(self.url(path), self.session.auth)
+
+    def content(self, path: str) -> bytes:
+        """A small file, such as a logo"""
+        try:
+            response = self.session.get(self.url(path), timeout=TIMEOUT, allow_redirects=False)
+        except requests.RequestException as error:
+            raise Unreachable(f'No answer from {self.address} port {self.port}') from error
+        if response.status_code != 200:
+            raise NotAllowed(f'The server answered {response.status_code}')
+        return response.content
 
     def request(self, method: str, path: str, params: dict | None = None, signing_in: bool = False) -> dict:
         """A JSON answer. With signing_in, a refusal means the login is wrong, not that it is not allowed."""

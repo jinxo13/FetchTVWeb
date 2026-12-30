@@ -151,9 +151,6 @@ const { defineComponent } = Vue;
         hasRemote() {
             return this.box?.capabilities?.remote !== false
         },
-        hasRecordings() {
-            return this.box?.capabilities?.recordings !== false
-        },
         fetchBoxTitle() {
             if (this.box) {
                 return `${this.box.hardware.name} (${this.box.hardware.type}) - ${this.box.ip_address}`
@@ -197,7 +194,8 @@ const { defineComponent } = Vue;
             return Array.isArray(pending) ? pending.length : pending
         },
         recordingCount() {
-            return this.box.recordings.items - this.pendingDeleteCount
+            // the server sends a count, or an empty object when there are none
+            return (Number(this.box.recordings.items) || 0) - this.pendingDeleteCount
         },
         usedSpace() {
             if (this.box && this.box.storage.recordings_space > 0) {
@@ -258,19 +256,19 @@ const { defineComponent } = Vue;
 
         <div v-if="box?.server_version" class="small text-body-secondary">Tvheadend · {{ box.server_version }}</div>
 
-        <div v-if="box?.storage?.recordings_space > 0 || hasRecordings" class="d-flex justify-content-between small text-body-secondary mt-3 mb-1">
+        <div v-if="box?.storage?.recordings_space > 0 || !box?.capabilities" class="d-flex justify-content-between small text-body-secondary mt-3 mb-1">
           <span><i class="bi bi-hdd me-1" aria-hidden="true"></i>{{ usedSpace }}% used</span>
           <span>{{ usedSpaceLabel }}</span>
         </div>
-        <div v-if="box?.storage?.recordings_space > 0 || hasRecordings" class="progress" style="height: .5rem;" role="progressbar" :aria-valuenow="usedSpace" aria-valuemin="0" aria-valuemax="100"
+        <div v-if="box?.storage?.recordings_space > 0 || !box?.capabilities" class="progress" style="height: .5rem;" role="progressbar" :aria-valuenow="usedSpace" aria-valuemin="0" aria-valuemax="100"
              aria-label="Recording space used">
           <div :class="['progress-bar', spaceClass]" :style="{width: usedSpace + '%'}"></div>
         </div>
-        <div v-if="!hasRecordings" class="small text-body-secondary mt-3" role="note">
-          Connected. The guide and recordings of a Phoenix box are not shown yet.</div>
-        <div v-else class="box-counts small text-body-secondary mt-2">
+        <div v-if="box?.capabilities?.booking === false" class="small text-body-secondary mt-3" role="note">
+          Recordings are booked, cancelled and deleted on the box itself for now.</div>
+        <div class="box-counts small text-body-secondary mt-2">
           <span class="me-3"><strong class="text-body">{{ (this.box) ? this.recordingCount : 'Unknown' }}</strong> recordings</span>
-          <span><strong class="text-body">{{ (this.box) ? this.pendingDeleteCount : 'Unknown' }}</strong> waiting to be deleted</span>
+          <span v-if="!box?.capabilities"><strong class="text-body">{{ (this.box) ? this.pendingDeleteCount : 'Unknown' }}</strong> waiting to be deleted</span>
         </div>
 
         <modal-channels v-if="this.box.channels" :boxId="this.box.terminal_id"/>

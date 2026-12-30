@@ -70,6 +70,9 @@ FFPROBE = os.getenv('FFPROBE', 'ffprobe')
 MAX_STREAMS = int(os.getenv('MAX_STREAMS', '2'))
 PROBE_TIMEOUT_SEC = 20
 STREAM_CHUNK_SIZE = 64 * 1024
+# How much of a recording or channel ffprobe is given when it cannot fetch it itself (it needs a login)
+PROBE_SIZE = 2 * 1024 * 1024
+NOT_ON_PHOENIX = 'Not available on a Phoenix box yet'
 MAX_ENCODED_HEIGHT = 720  # converted video is scaled down to this many lines
 stream_slots = threading.BoundedSemaphore(MAX_STREAMS)
 # Seeking starts a new stream before the server notices that the browser dropped the old one, so a new
@@ -81,7 +84,7 @@ ACTION_ENDPOINTS = frozenset({
     'send_remote_key', 'set_standby', 'change_channel', 'cancel_recording', 'cancel_series', 'record_series',
     'record_program', 'delete_recording', 'delete_recordings', 'download',
     'start_channel_scan', 'stop_channel_scan', 'set_channel_region', 'forget_channel_scan',
-    'save_settings', 'test_settings', 'find_box',
+    'save_settings', 'test_settings', 'find_box', 'live', 'live_info',
 })
 # These work with no box connected: they are how one is set up
 SETTINGS_ENDPOINTS = frozenset({'get_settings', 'save_settings', 'test_settings', 'find_box'})
@@ -172,6 +175,11 @@ def valid_stream_token(args) -> bool:
     return expires >= time.time() and hmac.compare_digest(expected, args.get('token', ''))
 
 
+def valid_live_token(args) -> bool:
+    """As valid_stream_token, for a link to a live channel"""
+    return valid_stream_token({**args.to_dict(), 'recording_id': 'live-' + args.get('channel_id', '')})
+
+
 def public_request() -> bool:
     """The login page and what it needs, and the health check, are open to everyone"""
     if request.endpoint in (None, 'health', 'login', 'login_page', 'static'):
@@ -187,6 +195,8 @@ def require_user():
     if public_request() or session.get('user'):
         return None
     if request.endpoint in ('stream', 'transport_stream') and valid_stream_token(request.args):
+        return None
+    if request.endpoint == 'live' and valid_live_token(request.args):
         return None
     if request.endpoint in ('serve_static', 'home'):
         return flask.redirect('login')
@@ -270,6 +280,8 @@ def __error_response(err: str, status_code: int):
 
 def __not_sent():
     """pyfetchtv sends nothing while its connection to Fetch is down, and does not send it later"""
+    if isinstance(fetchtv, phoenix.PhoenixClient):
+        return __error_response(NOT_ON_PHOENIX, 501)
     return __error_response(NOT_SENT, 503)
 
 
@@ -710,13 +722,19 @@ def pick_streams(info: dict) -> dict | None:
             'progressive': video.get('field_order') == 'progressive', 'height': video.get('height')}
 
 
-def probe_streams(url: str) -> dict | None:
-    """What to play from a recording (see pick_streams), or None if it cannot be read yet"""
-    command = [FFPROBE, '-v', 'error', '-protocol_whitelist', 'http,tcp', '-seekable', '0', '-show_programs',
-               '-show_streams', '-of', 'json', url]
+def probe_streams(url: str, data: bytes | None = None) -> dict | None:
+    """What to play from a recording (see pick_streams), or None if it cannot be read yet. `data` is the start of
+    it, for ffprobe to read instead of fetching `url`: so the login a Phoenix box asks for is never on its
+    command line."""
+    if data is None and isinstance(url, box_reader.LoginUrl):
+        data = box_reader.read_block(url, 0, PROBE_SIZE)
+    source = ['-protocol_whitelist', 'http,tcp', '-seekable', '0'] if data is None else \
+        ['-protocol_whitelist', 'pipe', '-f', 'mpegts']
+    command = [FFPROBE, '-v', 'error', *source, '-show_programs', '-show_streams', '-of', 'json',
+               url if data is None else 'pipe:0']
     result = None
     try:
-        result = subprocess.run(command, capture_output=True, timeout=PROBE_TIMEOUT_SEC)
+        result = subprocess.run(command, input=data, capture_output=True, timeout=PROBE_TIMEOUT_SEC)
         chosen = pick_streams(json.loads(result.stdout))
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError) as err:
         detail = tail(getattr(result, 'stderr', b'')) or err
@@ -818,7 +836,7 @@ def run_ffmpeg(command: list, release, source=()):
 def __file_url(recording) -> str:
     """Where the box serves a recording's file. The .mpg is needed while it is still being recorded: without it the
     box answers 404 until the recording has finished (as FetchTV-PVR and the channel scan found)."""
-    return recording.dlna_url + '.mpg'
+    return getattr(recording, '_file_url', None) or recording.dlna_url + '.mpg'
 
 
 def __recording_arg():
@@ -854,7 +872,9 @@ def stream_info():
         'url': signed_stream_url(request.args['terminal_id'], request.args['recording_id']),
         # the recording straight from the box, for a player of its own such as VLC: on the home network only, no
         # login and no expiry; .mpg plays one that is still being recorded too (see __file_url)
-        'box_url': __file_url(recording),
+        # a Phoenix box asks for a login, so there the link is the app's own
+        'box_url': request.host_url + signed_stream_url(request.args['terminal_id'], request.args['recording_id'], 'ts')
+        if isinstance(__file_url(recording), box_reader.LoginUrl) else __file_url(recording),
         'duration': round(timeline.duration, 1) if timeline else None,
         'seekable': timeline is not None,
     })
@@ -907,6 +927,95 @@ def stream():
         raise
     # A generator that was never started cannot release the slot itself
     response.call_on_close(release)
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@app.get("/logo")
+def logo():
+    """A Phoenix box's channel logo: the box asks for a login, so it comes through the app"""
+    channel_id = __int_arg('channel_id')
+    picture = fetchtv.logo(channel_id) if isinstance(fetchtv, phoenix.PhoenixClient) else None
+    if not picture:
+        return Response(status=404, headers={'Cache-Control': 'no-store'})
+    return Response(picture[0], mimetype=picture[1], headers={
+        'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff',
+        # nothing in a picture may run, even opened on its own
+        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox"})
+
+
+def __live_channel():
+    """(address of the channel named by channel_id, None), or (None, an error response)"""
+    channel_id = __int_arg('channel_id')
+    url = None
+    if isinstance(fetchtv, phoenix.PhoenixClient) and channel_id is not None:
+        url = fetchtv.live_url(channel_id)
+    if url is None:
+        return None, __error_response('No such channel to watch live', 422)
+    return url, None
+
+
+@app.get("/live_info")
+def live_info():
+    """A link to watch a channel with, which also works for a cast device"""
+    _, error = __live_channel()
+    if error:
+        return error
+    channel_id = request.args['channel_id']
+    expires = int(time.time()) + STREAM_TOKEN_SEC
+    token = stream_token(phoenix.TERMINAL_ID, 'live-' + channel_id, expires)
+    return __valid_response({'url': 'live?' + urlencode(
+        {'terminal_id': phoenix.TERMINAL_ID, 'channel_id': channel_id, 'expires': expires, 'token': token})})
+
+
+def __live_source(url: str):
+    """The first PROBE_SIZE bytes of a channel, and all of it from the start (one tuner for both)"""
+    response, _ = box_reader.open_at(url, 0)
+    chunks = box_reader.raw_chunks(response)
+    start = bytearray()
+    for chunk in chunks:
+        start += chunk
+        if len(start) >= PROBE_SIZE:
+            break
+
+    def everything():
+        try:
+            yield bytes(start)
+            yield from chunks
+        finally:
+            response.close()
+    return response, bytes(start), everything()
+
+
+@app.get("/live")
+def live():
+    """Watch a channel of a Phoenix box as it is broadcast"""
+    url, error = __live_channel()
+    if error:
+        return error
+    if not shutil.which(FFMPEG):
+        return __error_response('Watching in the browser needs ffmpeg, which is not installed', 501)
+    if not stream_slots.acquire(timeout=STREAM_WAIT_SEC):
+        return __error_response('Too many streams are playing, close one and try again', 429)
+    release = release_once(stream_slots.release)
+    try:
+        opened, start, source = __live_source(url)
+        chosen = probe_streams(url, start) if start else None
+        if not chosen:
+            opened.close()
+            release()
+            return __error_response('The box sent no picture for this channel. Its tuners may all be busy.', 502)
+        response = Response(stream_with_context(run_ffmpeg(ffmpeg_command(chosen), release, source)),
+                            mimetype='video/mp4')
+    except (requests.RequestException, BoxReadError) as err:
+        release()
+        logger.warning(COULD_NOT_READ, url, err)
+        return __error_response(CANNOT_READ_BOX, 502)
+    except BaseException:
+        release()
+        raise
+    response.call_on_close(release)
+    response.call_on_close(opened.close)
     response.headers['Cache-Control'] = 'no-store'
     return response
 
@@ -1088,6 +1197,8 @@ def start_channel_scan():
     box = __first_box()
     if not box:
         return __error_response(NO_BOX, 422)
+    if isinstance(fetchtv, phoenix.PhoenixClient):
+        return __error_response('A Phoenix box needs no channel scan', 501)
     if not __scanner().start(box, seconds):
         return __error_response('A channel scan is already running', 409)
     return __valid_response({'result': 'scan started'})

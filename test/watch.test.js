@@ -530,3 +530,14 @@ test('live: closing the player while waiting for data stops the wait', async () 
     assert.ok(calls.filter((c) => c.path === 'stream_info').length < watch.READY_POLL_COUNT);
     assert.equal(state.player.error, '');
 });
+
+test('a channel of a Phoenix box is played from its link, or says why not', async () => {
+    const reply = (ok, json) => async () => ({ok, status: ok ? 200 : 502, json: async () => json});
+    assert.equal(await watch.watchChannel(5, 'Example One', {request: reply(true, {url: 'live?channel_id=5'})}), true);
+    assert.equal(state.player.src, 'live?channel_id=5');
+    assert.equal(state.player.live, true);
+    assert.equal(await watch.watchChannel(5, 'Example One', {request: reply(false, {error: 'Tuners busy'})}), false);
+    assert.equal(state.player.error, 'Tuners busy');
+    assert.equal(await watch.watchChannel(5, 'Example One', {request: async () => { throw new Error('offline'); }}), false);
+    watch.closePlayer();
+});

@@ -26,6 +26,7 @@ import phoenix
 import pvr_artwork
 import tvheadend
 from box_fakes import FakeBox, FakeTvheadend, clocked_stream
+from test_phoenix import FILM, NEWS, library
 from pyfetchtv.api.const.message_types import MessageType, MessageTypeIn
 from pyfetchtv.api.const.remote_keys import RemoteKey
 from pyfetchtv.api.fetchtv_box import FetchTvBox
@@ -1611,6 +1612,56 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual((response.status_code, response.json["error"]), (422, "Fetch login failed: ERR_SUSPENDED"))
         self.assertIsInstance(app.fetchtv, phoenix.PhoenixClient)
         self.assertTrue(app.fetchtv.is_connected)
+
+    def test_watching_a_phoenix_box(self):
+        library(self.fake)
+        data = clocked_stream(4)
+        self.fake.files["dvrfile/" + FILM] = data
+        self.fake.files["stream/channel/" + NEWS] = data
+        self.fake.files["imagecache/1"] = b"\x89PNG..."
+        self.assertEqual(self.http.post("/settings", json=self.phoenix_form()).status_code, 200)
+        news, film = phoenix.number(NEWS), phoenix.number(FILM)
+        with self.http.get("/logo", query_string={"channel_id": news}) as logo:
+            self.assertEqual((logo.status_code, logo.mimetype), (200, "image/png"))
+            self.assertIn("sandbox", logo.headers["Content-Security-Policy"])
+        self.assertEqual(self.http.get("/logo?channel_id=1").status_code, 404)
+
+        recording = {"terminal_id": "phoenix", "recording_id": film}
+        info = self.http.get("/stream_info", query_string=recording).json
+        self.assertIn("/ts?", info["box_url"])
+        self.assertNotIn("example-password", str(info))
+        visitor = app.app.test_client()
+        with visitor.get("/" + info["box_url"].split("/", 3)[3]) as whole:
+            self.assertEqual(whole.data, data)
+
+        link = self.http.get("/live_info", query_string={"channel_id": news}).json["url"]
+        self.assertEqual(visitor.get("/live?channel_id=" + str(news)).status_code, 401)
+        chosen = {"codec": "h264", "video": 0, "audio": 1, "progressive": True, "height": 576}
+        with patch.object(app, "probe_streams", return_value=chosen) as probe, \
+                patch.object(app, "ffmpeg_command", return_value=["cat"]), patch("shutil.which", return_value="cat"):
+            with visitor.get("/" + link) as played:
+                self.assertEqual(played.data, data)
+            self.assertEqual(probe.call_args.args[1], data)
+            self.assertEqual(self.http.get("/live?channel_id=1").status_code, 422)
+            probe.return_value = None
+            self.assertEqual(self.http.get("/live", query_string={"channel_id": news}).status_code, 502)
+        self.assertEqual(self.http.get("/live_info?channel_id=x").status_code, 422)
+
+        for path, more in (("/delete_recording", {"recording_id": film}), ("/cancel_recording", {"program_id": 11})):
+            response = self.http.get(path, query_string={"terminal_id": "phoenix", **more})
+            self.assertEqual((response.status_code, response.json["error"]), (501, app.NOT_ON_PHOENIX))
+        self.assertEqual(self.http.get("/start_channel_scan").status_code, 501)
+
+    def test_ffprobe_is_given_the_start_of_a_file_that_needs_a_login(self):
+        url = box_reader.LoginUrl("http://192.0.2.10/dvrfile/1", None)
+        answer = SimpleNamespace(stdout=json.dumps({"streams": [
+            {"codec_type": "video", "codec_name": "h264", "index": 0}]}).encode(), stderr=b"")
+        with patch.object(box_reader, "read_block", return_value=b"start") as read, \
+                patch("subprocess.run", return_value=answer) as run:
+            self.assertEqual(app.probe_streams(url)["codec"], "h264")
+        read.assert_called_once()
+        self.assertEqual(run.call_args.kwargs["input"], b"start")
+        self.assertNotIn(str(url), run.call_args.args[0])
 
     def test_find(self):
         def find(body, address="192.168.1.20"):

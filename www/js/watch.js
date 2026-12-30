@@ -15,6 +15,7 @@ export default function createWatch() {
         watchRecording,
         watchLive,
         watchProgram,
+        watchChannel,
         findProgramRecording,
         idle,
         latestMessageSequence,
@@ -485,5 +486,34 @@ async function play(job, recording, started) {
     }
     state.player.live = true;
     state.player.src = info.url || streamUrl(job.terminalId, recording.id);
+    return true;
+}
+
+/** Watch a channel as it is broadcast (a Phoenix box; a Fetch box can only be watched through a recording) */
+async function watchChannel(channelId, title, deps = {}) {
+    const request = deps.request || utils.request;
+    showPlayer(title, '', {live: true, status: 'Tuning to the channel...'});
+    const session = playerSession;
+    let info = null;
+    let error = 'The channel cannot be watched';
+    try {
+        const response = await request('live_info', {channel_id: channelId});
+        if (response.ok) {
+            info = await response.json();
+        } else {
+            error = await errorOf(response);
+        }
+    } catch (err) {
+        console.log('Could not get the channel: ' + err);
+    }
+    if (session !== playerSession) {
+        return false;
+    }
+    state.player.status = '';
+    if (!info?.url) {
+        state.player.error = error;
+        return false;
+    }
+    state.player.src = info.url;
     return true;
 }

@@ -2,6 +2,7 @@ import myStore from "../store.js";
 import myUtils from "../utils.js";
 import myProgramRecord from "./program-record-card.js";
 import myBooking from "../booking.js";
+import myWatch from "../watch.js";
 const { defineComponent } = Vue;
 const utils = myUtils();
 
@@ -13,6 +14,7 @@ const store = myStore()
 const state = store.state
 const programRecord = myProgramRecord();
 const booking = myBooking();
+const watch = myWatch();
 
 const REGION_ALL = 0
 const HALF_HOUR = 30 * 60 * 1000
@@ -76,6 +78,10 @@ const guideElement = defineComponent({
         },
         choice() {
             return store.channelChoice()
+        },
+        /** A Phoenix box's channels can be watched as they are broadcast */
+        canWatch() {
+            return Object.values(state.boxes).some((box) => box.capabilities?.live)
         },
         filteredChannels() {
             let result = state.epg || []
@@ -166,6 +172,9 @@ const guideElement = defineComponent({
     methods: {
         getTime: utils.getTime,
         setShowAll: store.setShowAllChannels,
+        watchChannel(channel) {
+            return watch.watchChannel(channel.id, channel.name)
+        },
         /** A time as a CSS length from the start of the programmes */
         position(time) {
             return 'calc(var(--slot) * ' + ((time - this.start) / HALF_HOUR).toFixed(4) + ')'
@@ -410,6 +419,9 @@ const guideElement = defineComponent({
                  :alt="channel.channel.description" :title="channel.channel.description"/>
             <img v-else class="channel-logo channel-logo-md channel-logo-plain" :src="channel.channel.image_url" :alt="channel.channel.description"
                  :title="channel.channel.description"/>
+            <button v-if="canWatch" type="button" class="btn btn-sm btn-link p-0 ms-1 watch-channel" title="Watch live"
+                    :aria-label="'watch ' + channel.channel.name" @click="watchChannel(channel.channel)">
+              <i class="bi bi-play-circle" aria-hidden="true"></i></button>
           </div>
           <div class="guide-programs">
             <button v-for="program in sortPrograms(channel.programs)" :key="program.program_id" type="button"

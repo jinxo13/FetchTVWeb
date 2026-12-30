@@ -2,6 +2,7 @@ import myStore from "../store.js";
 import myUtils from "../utils.js";
 import myActions from "../actions.js";
 import myModalPrompt from "./modal-prompt.js";
+import myWatch from "../watch.js";
 
 const { defineComponent } = Vue;
 const store = myStore();
@@ -9,6 +10,7 @@ const state = store.state;
 const utils = myUtils();
 const actions = myActions();
 const prompt = myModalPrompt();
+const watch = myWatch();
 
 export default function channelsCard() {
     return {channelsElement, POLL_MSEC, SCAN_SECONDS};
@@ -33,6 +35,13 @@ const channelsElement = defineComponent({
         },
         chosen() {
             return this.best?.channels || [];
+        },
+        /** A Phoenix box: its channels need no scan or region, and can be watched live */
+        canScan() {
+            return Object.values(state.boxes).every((box) => box.capabilities?.scan !== false);
+        },
+        canWatch() {
+            return Object.values(state.boxes).some((box) => box.capabilities?.live);
         },
         scanning() {
             return !!(this.scan?.running || this.best?.scanning);
@@ -68,6 +77,9 @@ const channelsElement = defineComponent({
         }
     },
     methods: {
+        watchChannel(channel) {
+            return watch.watchChannel(channel.channel_id, channel.name);
+        },
         logo(channelId) {
             return this.boxChannels[channelId]?.image_url || '';
         },
@@ -214,18 +226,19 @@ const channelsElement = defineComponent({
         <div class="card shadow-sm mb-3">
           <div class="card-body">
             <h2 class="h5 card-title">Channels</h2>
-            <p class="mb-2">
+            <p v-if="!canScan" class="mb-2"><strong>{{ chosen.length }}</strong> channels on the box.</p>
+            <p v-else class="mb-2">
               <strong>{{ chosen.length }}</strong> channels, the best id of each, from the <strong>{{ best.ids }}</strong>
               ids the box lists.
             </p>
-            <p v-if="best.source === 'listing'" class="small text-body-secondary mb-3">
+            <p v-if="canScan && best.source === 'listing'" class="small text-body-secondary mb-3">
               Chosen from the box's list: your region, then HD, then the lowest number. The list can't tell which ids
               actually receive at your place, or their picture (1080i, 576i…). A scan checks.
             </p>
-            <p v-else class="small text-body-secondary mb-3">{{ scanSummary }} Only ids that work are used.</p>
+            <p v-else-if="canScan" class="small text-body-secondary mb-3">{{ scanSummary }} Only ids that work are used.</p>
 
-            <label class="form-label small mb-1" for="channelRegion">Region</label>
-            <div class="d-flex gap-2 align-items-center mb-3">
+            <label v-if="canScan" class="form-label small mb-1" for="channelRegion">Region</label>
+            <div v-if="canScan" class="d-flex gap-2 align-items-center mb-3">
               <select id="channelRegion" class="form-select form-select-sm" :disabled="!!ui.busy['channels:region']"
                       :value="best.region_set ? best.region : ''" @change="setRegion($event.target.value)">
                 <option value="">Automatic{{ best.region && !best.region_set ? ' (' + best.region + ')' : '' }}</option>
@@ -242,7 +255,7 @@ const channelsElement = defineComponent({
           </div>
         </div>
 
-        <div class="card shadow-sm">
+        <div v-if="canScan" class="card shadow-sm">
           <div class="card-body">
             <h2 class="h6 card-title d-flex align-items-center gap-2">
               <i class="bi bi-broadcast" aria-hidden="true"></i>Channel scan
@@ -315,6 +328,8 @@ const channelsElement = defineComponent({
               </div>
               <span v-if="channel.alternatives.length" class="small text-body-secondary text-end" :title="'Also listed as ' + others(channel)">
                 +{{ channel.alternatives.length }} other {{ channel.alternatives.length === 1 ? 'id' : 'ids' }}</span>
+              <button v-if="canWatch" type="button" class="btn btn-sm btn-primary watch-channel" @click="watchChannel(channel)"
+                      :aria-label="'watch ' + channel.name" title="Watch live"><i class="bi bi-play-fill" aria-hidden="true"></i></button>
             </div>
           </div>
         </div>
