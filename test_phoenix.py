@@ -298,7 +298,7 @@ class LibraryTests(PhoenixTestCase):
         self.fake.answers['api/status/inputs'] = {'entries': [
             {'stream': 'UHF 41 in Aerial'}, {'stream': 'Channel 7 in Internet'}]}
         self.fake.answers['api/status/subscriptions'] = {'entries': [
-            {'service': 'IPTV #1/Aerial/UHF 41 in Aerial/Example', 'channel': 'Example One', 'title': 'DVR: A Film'}]}
+            {'service': 'IPTV #1/Aerial/UHF 41/Example', 'channel': 'Example One', 'title': 'DVR: A Film'}]}
         self.box_client._guide_read = 0.0
         self.box_client.check()
         busy = [{'channels': ['Example One'], 'use': 'Recording'}]

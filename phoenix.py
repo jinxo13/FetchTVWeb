@@ -120,7 +120,9 @@ def probe(client: tvheadend.Tvheadend) -> dict:
 
 def tuner_use(stream: str, subscriptions: list) -> dict:
     """What is using the tuner that receives `stream`: {channels, use}"""
-    users = [item for item in subscriptions if stream in str(item.get('service', ''))]
+    # an input calls it "<multiplex> in <network>"; a subscription's service is "<input>/<network>/<multiplex>/<channel>"
+    mux, _, network = stream.rpartition(' in ')
+    users = [item for item in subscriptions if f'/{network}/{mux}/' in str(item.get('service', ''))]
     use = WATCHING_USE if users else ''
     if any(str(item.get('title', '')).startswith('DVR') for item in users):
         use = RECORDING_USE
