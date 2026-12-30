@@ -91,5 +91,26 @@ class FetchAddressTests(unittest.TestCase):
                          'http://192.168.1.10:8000/web/7.mpg')
 
 
+
+class BothBoxesTests(unittest.TestCase):
+    def test_changing_type_and_back_keeps_each_login(self):
+        phoenix_box = {'type': 'phoenix', 'address': '192.168.1.10', 'port': 9981, 'username': 'viewer',
+                       'password': 'secret'}
+        saved = connection.keep_both({'type': 'fetch', 'activation_code': 'code', 'pin': '1'}, phoenix_box)
+        self.assertEqual(saved['other'], phoenix_box)
+        seen = connection.public(saved, {})
+        self.assertEqual((seen['type'], seen['address'], seen['username'], seen['has_password'],
+                          seen['has_fetch_login']), ('fetch', '192.168.1.10', 'viewer', True, True))
+        self.assertNotIn('secret', str(seen))
+        again = connection.phoenix_settings({'address': '192.168.1.10', 'username': 'viewer'},
+                                            connection.of_type(saved, 'phoenix'))
+        self.assertEqual(again['password'], 'secret', 'not typed again')
+        back = connection.keep_both(again, saved)
+        self.assertEqual(back['other'], {'type': 'fetch', 'activation_code': 'code', 'pin': '1'})
+        self.assertNotIn('other', back['other'], 'does not nest')
+        self.assertEqual(connection.keep_both(again, {}), again)
+        self.assertEqual(connection.of_type({}, 'fetch'), {})
+
+
 if __name__ == '__main__':
     unittest.main()

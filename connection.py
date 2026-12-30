@@ -2,6 +2,9 @@
 
 It holds a login the app has to use again, so it is readable only by the app and is never sent back to a browser.
 Without the file, the Fetch login in .env is used.
+
+The file holds the settings of the box in use and, under "other", those of the other type of box, so that
+changing from one to the other and back needs no login typed again.
 """
 from __future__ import annotations
 
@@ -44,6 +47,20 @@ def save(path: Path, data: dict) -> None:
     with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w', encoding='utf-8') as file:
         file.write(json.dumps(data, indent=1) + '\n')
     temporary.replace(path)
+
+
+def of_type(saved: dict, kind: str) -> dict:
+    """The settings kept for one type of box, whether or not it is the one in use; {} when there are none"""
+    for settings in (saved, saved.get('other')):
+        if isinstance(settings, dict) and settings.get('type') == kind:
+            return {key: value for key, value in settings.items() if key != 'other'}
+    return {}
+
+
+def keep_both(settings: dict, saved: dict) -> dict:
+    """What to save to use `settings`: with them, the ones `saved` has for the other type of box"""
+    other = of_type(saved, PHOENIX if settings['type'] == FETCH else FETCH)
+    return {**settings, 'other': other} if other else settings
 
 
 def _text(given: dict, name: str) -> str:
@@ -119,7 +136,7 @@ def relocate(url: str, address: str, port: int) -> str:
 def public(saved: dict, env=os.environ, seen: str = '') -> dict:
     """What a browser may see of the settings: never a password, PIN or activation code"""
     kind = saved.get('type') or FETCH
-    mine, fetch = (saved, {}) if kind == PHOENIX else ({}, saved)
+    mine, fetch = of_type(saved, PHOENIX), of_type(saved, FETCH)
     return {
         'type': kind,
         'saved': bool(saved),
@@ -128,10 +145,10 @@ def public(saved: dict, env=os.environ, seen: str = '') -> dict:
         'fetch_address': fetch.get('address', ''),
         'fetch_port': fetch.get('port', discovery.FETCH_PORT),
         'fetch_seen': seen,  # where Fetch last said the box was
-        'username': saved.get('username', ''),
-        'has_password': bool(saved.get('password')),
-        'has_fetch_login': bool((saved.get('activation_code') or env.get('ACTIVATION_CODE')) and
-                                (saved.get('pin') or env.get('PIN'))),
+        'username': mine.get('username', ''),
+        'has_password': bool(mine.get('password')),
+        'has_fetch_login': bool((fetch.get('activation_code') or env.get('ACTIVATION_CODE')) and
+                                (fetch.get('pin') or env.get('PIN'))),
     }
 
 

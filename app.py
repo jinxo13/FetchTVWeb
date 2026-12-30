@@ -1469,7 +1469,8 @@ def test_settings():
     if given is None:
         return __settings_response({'error': 'Send the settings as JSON'}, 400)
     try:
-        settings = connection.phoenix_settings(given, connection.load(__connection_file()))
+        settings = connection.phoenix_settings(
+            given, connection.of_type(connection.load(__connection_file()), connection.PHOENIX))
     except connection.SettingsError as err:
         return __settings_response({'error': str(err)}, 400)
     return __settings_response(__phoenix_test(settings))
@@ -1537,22 +1538,25 @@ def save_settings():
             return __settings_response({'error': 'Stop the channel scan first'}, 409)
         saved = connection.load(__connection_file())
         if given['type'] == connection.PHOENIX:
-            settings = connection.phoenix_settings(given, saved)
+            settings = connection.phoenix_settings(given, connection.of_type(saved, connection.PHOENIX))
             test = __phoenix_test(settings)
             if not test['ok']:
                 return __settings_response({'error': test['message'], 'test': test}, 422)
-            connection.save(__connection_file(), settings)
+            keep = connection.keep_both(settings, saved)
+            connection.save(__connection_file(), keep)
             __connect(settings)
         else:
             # Fetch cannot be tried without logging in, so the box in use comes back if the login fails
-            settings = connection.fetch_settings(given, saved)
+            settings = connection.fetch_settings(given, connection.of_type(saved, connection.FETCH))
             __connect(settings)
             if not fetchtv.is_connected:
                 error = startup_error
                 __connect(saved)
                 return __settings_response({'error': 'Fetch login failed: ' + error}, 422)
-            connection.save(__connection_file(), settings)
-        return __settings_response({'result': 'saved', **connection.public(settings)})
+            keep = connection.keep_both(settings, saved)
+            connection.save(__connection_file(), keep)
+        return __settings_response({'result': 'saved',
+                                    **connection.public(keep, seen=connection.last_box(__last_box_file()))})
     except connection.SettingsError as err:
         return __settings_response({'error': str(err)}, 400)
     finally:
