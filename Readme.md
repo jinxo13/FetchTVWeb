@@ -32,9 +32,9 @@ WEB_PASSWORD=a long passphrase of your own
 ```
 
 The startup log and `/health` show the checked-out release (for example,
-`v2.2.0` becomes `2.2.0`). Between releases Git adds the commit count and
+`v2.1.1` becomes `2.1.1`). Between releases Git adds the commit count and
 short hash. The Docker commands below pass this information into the image.
-For source copies without Git metadata, supply `--build-arg FETCHTVWEB_VERSION=2.2.0`
+For source copies without Git metadata, supply `--build-arg FETCHTVWEB_VERSION=2.1.1`
 using the actual release number. If no version is available the app shows `unknown`.
 
 ### Docker Compose
