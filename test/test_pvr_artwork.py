@@ -5,7 +5,7 @@ import unittest
 import requests
 
 import pvr_artwork
-from pvr_artwork import PvrArtwork, Picture
+from pvr_artwork import Picture, PvrArtwork
 
 PVR = 'http://192.0.2.20:5004'
 

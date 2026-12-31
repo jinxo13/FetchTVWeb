@@ -4,7 +4,6 @@ import json
 import logging
 import threading
 from pathlib import Path
-from typing import Optional
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +25,7 @@ def _load(path: Path) -> dict:
     return saved if isinstance(saved, dict) else {}
 
 
-def get(path: Path, key: str) -> Optional[float]:
+def get(path: Path, key: str) -> float | None:
     """Where to carry on from, in seconds, or None"""
     value = _load(path).get(key)
     return value if isinstance(value, (int, float)) else None

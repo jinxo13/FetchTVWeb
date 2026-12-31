@@ -202,7 +202,7 @@ def mpeg2_picture(data: bytes) -> Picture | None:
     if not width or not height:
         return None
     extension = data.find(MPEG2_EXTENSION, start + 7)
-    while 0 <= extension and extension + 6 <= len(data):
+    while extension >= 0 and extension + 6 <= len(data):
         if data[extension + 4] >> 4 == 1:  # the sequence extension
             return Picture(width, height, not (data[extension + 5] >> 3) & 1)
         extension = data.find(MPEG2_EXTENSION, extension + 4)

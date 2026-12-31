@@ -16,9 +16,9 @@ import logging
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from typing import Callable, Optional
 
 import requests
 from pyfetchtv.api.const.message_types import MessageType, MessageTypeIn
@@ -86,7 +86,7 @@ class ChannelScan:
         self._url_of = url_of  # where the box really is, when the Settings page says so
         self._lock = threading.Lock()
         self._stop = threading.Event()
-        self._thread: Optional[threading.Thread] = None
+        self._thread: threading.Thread | None = None
         self._waiters: list = []
         self._made: set = set()
         self._status = {'running': False, 'stopping': False, 'started': None, 'finished': None, 'seconds': 0,
@@ -98,7 +98,7 @@ class ChannelScan:
     def running(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
 
-    def start(self, box, seconds: float = DEFAULT_SECONDS, only: Optional[set] = None) -> bool:
+    def start(self, box, seconds: float = DEFAULT_SECONDS, only: set | None = None) -> bool:
         """Start a scan of the box's channels (or of the ids in `only`); False if one is running"""
         with self._lock:
             if self.running:
@@ -122,7 +122,7 @@ class ChannelScan:
         self._stop.set()
         return True
 
-    def join(self, timeout: Optional[float] = None) -> None:
+    def join(self, timeout: float | None = None) -> None:
         if self._thread is not None:
             self._thread.join(timeout)
 
@@ -144,7 +144,7 @@ class ChannelScan:
             raise Stopped()
 
     # ---- the run ----
-    def _run(self, box, seconds: float, only: Optional[set]) -> None:
+    def _run(self, box, seconds: float, only: set | None) -> None:
         names = channels.region_names(self.client.epg_regions)
         results = []
         complete = False
@@ -195,7 +195,7 @@ class ChannelScan:
         return [r for r in self.settings.results if r.channel_id not in tested] + results
 
     # ---- waiting for the box to be idle ----
-    def busy_reason(self, box, seconds: float) -> Optional[str]:
+    def busy_reason(self, box, seconds: float) -> str | None:
         """Why a test should wait: another recording is running or about to start"""
         recordings = box.recordings
         active = [i for i in active_ids(recordings) if i not in self._made]
@@ -257,7 +257,7 @@ class ChannelScan:
         return result
 
     @staticmethod
-    def _existing(box, programme) -> Optional[int]:
+    def _existing(box, programme) -> int | None:
         """A recording of the programme the box already has (the user's own, or still running)"""
         program_id = str(programme.program_id)
         active = active_ids(box.recordings)
@@ -269,7 +269,7 @@ class ChannelScan:
                 return recording.id
         return None
 
-    def _book(self, box, channel, programme, result: Result) -> Optional[int]:
+    def _book(self, box, channel, programme, result: Result) -> int | None:
         program_id = str(programme.program_id)
 
         def answered(message) -> bool:
@@ -302,7 +302,7 @@ class ChannelScan:
         self._note(recording_id, program_id)
         return int(recording_id)
 
-    def _url(self, box, recording_id: int) -> Optional[str]:
+    def _url(self, box, recording_id: int) -> str | None:
         deadline = time.monotonic() + STOP_TIMEOUT_SEC
         while True:
             recording = box.recordings.items.get(recording_id) or box.recordings.future.get(recording_id)

@@ -1,0 +1,4 @@
+# For working on the app: what it needs, and what checks it
+-r requirements.txt
+coverage==7.18.0
+ruff==0.17.8

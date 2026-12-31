@@ -16,8 +16,8 @@ from pyfetchtv.api.fetchtv_interface import SubscriberMessage
 import channel_scan
 import channels
 from box_fakes import PACKET, FakeBox
-from stream_check import Picture
 from channels import LISTED, NO_GUIDE, NO_SIGNAL, REFUSED, WORKING, Result
+from stream_check import Picture
 
 HOME, OTHER = 'Adelaide SA', 'Sydney NSW'
 NAMES = {1: HOME, 2: OTHER, 9: 'FetchTV NSW'}
@@ -33,9 +33,9 @@ def tearDownModule():
 
 
 def channel(cid, number, name, epg_id, hd=False, regions=(1,), **over):
-    values = dict(id=cid, number=number, name=name, epg_id=epg_id, high_definition=hd, regions=list(regions),
-                  multiplex=f'mux{number}', service_id=None, channel_type='Television', is_recordable=True,
-                  is_visible=True)
+    values = {'id': cid, 'number': number, 'name': name, 'epg_id': epg_id, 'high_definition': hd, 'regions': list(regions),
+                  'multiplex': f'mux{number}', 'service_id': None, 'channel_type': 'Television', 'is_recordable': True,
+                  'is_visible': True}
     values.update(over)
     return SimpleNamespace(**values)
 

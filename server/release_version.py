@@ -4,7 +4,6 @@ import re
 import subprocess
 from pathlib import Path
 
-
 # Git writes the release here when it makes an archive of the source
 ARCHIVED = '$Format:%(describe:tags,match=v[0-9]*)$'
 

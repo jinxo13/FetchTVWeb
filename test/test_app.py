@@ -2,36 +2,21 @@ import io
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 import threading
 import time
 import unittest
-from tempfile import TemporaryDirectory
 import urllib.parse
+from functools import partial
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 
 import requests
-
-import app
-import release_version
-import box_reader
-import channel_scan
-import channels
-import connection
-import discovery
-import fetch_system
-import phoenix
-import picture_scan
-import phoenix_page
-import phoenix_release
-import pvr_artwork
-import tvheadend
-from box_fakes import FakeBox, FakePhoenixPage, FakeTvheadend, clocked_stream
-from test_phoenix import FILM, NEWS, library
 from pyfetchtv.api.const.message_types import MessageType, MessageTypeIn
 from pyfetchtv.api.const.remote_keys import RemoteKey
 from pyfetchtv.api.fetchtv_box import FetchTvBox
@@ -39,6 +24,23 @@ from pyfetchtv.api.fetchtv_interface import SubscriberMessage
 from pyfetchtv.api.json_objects.epg import Program
 from pyfetchtv.api.json_objects.epg_channel import EpgChannel
 from pyfetchtv.api.json_objects.epg_region import EpgRegion
+
+import app
+import box_reader
+import channel_scan
+import channels
+import connection
+import discovery
+import fetch_system
+import phoenix
+import phoenix_page
+import phoenix_release
+import picture_scan
+import pvr_artwork
+import release_version
+import tvheadend
+from box_fakes import FakeBox, FakePhoenixPage, FakeTvheadend, clocked_stream
+from test_phoenix import FILM, NEWS, library
 
 
 def setUpModule():
@@ -80,6 +82,22 @@ def program_row(program_id="p1", title="News", start=1000, end=2000):
     return [program_id, title, start, end, 1, "PG", "", 0, "News", "SL", "Ep", "1", "2", "SID", "EP1"]
 
 
+def page_actions() -> dict:
+    """What the page can ask to change, from www/js/api.js: {the server's function: [method, address]}"""
+    found = re.findall(r"^    (\w+): \['(\w+)', '([^']+)'\]", (app.BASE_DIR / "js/api.js").read_text(encoding="utf-8"), re.M)
+    return {name: [method, re.sub(r"{(\w+)}", r"<\1>", address)] for name, method, address in found}
+
+
+def act(http, name, params=None, headers=None):
+    """Asks for a change as the page does"""
+    method, address = page_actions()[name]
+    rest = {key: value for key, value in (params or {}).items() if f"<{key}>" not in address}
+    for key, value in (params or {}).items():
+        address = address.replace(f"<{key}>", urllib.parse.quote(str(value), safe=""))
+    sent = {"query_string": rest} if method == "DELETE" else {"json": rest}
+    return http.open("/" + address, method=method, headers=headers, **sent)
+
+
 class AppTestCase(unittest.TestCase):
     """Runs the app against a real FetchTvBox (from pyfetchtv) with a mocked client"""
 
@@ -97,6 +115,9 @@ class AppTestCase(unittest.TestCase):
 
     def get(self, path, **params):
         return self.http.get(path, query_string=params)
+
+    def act(self, name, **params):
+        return act(self.http, name, params)
 
 
 class DeviceIdTests(unittest.TestCase):
@@ -146,8 +167,9 @@ class StartupTests(unittest.TestCase):
 
     def test_rejection(self):
         app.start_client(self.client)
-        for path in ("/health", "/health", "/boxes", "/delete_recording"):
-            response = self.http.get(path)
+        for ask in (*(partial(self.http.get, path) for path in ("/health", "/health", "/boxes")),
+                    partial(act, self.http, "record_program", {})):
+            response = ask()
             self.assertEqual(response.status_code, 503)
             self.assertEqual(response.json["error"], "ERR_SUSPENDED")
         self.client.login.assert_called_once()
@@ -250,17 +272,18 @@ class StaticFileTests(AppTestCase):
 class CrossSiteTests(AppTestCase):
     def test_cross_site_requests_cannot_trigger_actions(self):
         headers = {"Sec-Fetch-Site": "cross-site"}
-        for path in ("/delete_recording", "/send_remote_key", "/record_program", "/download", "/change_channel",
-                     "/cancel_recording", "/cancel_series", "/record_series", "/stream"):
+        given = {"terminal_id": TID, "recording_id": "1", "program_id": "1", "epg_id": "1"}
+        for path in ("/download", "/stream", "/stream_info", "/live", "/live_ts", "/live_info"):
             with self.subTest(path=path):
-                response = self.http.get(path, headers=headers, query_string={"terminal_id": TID, "recording_id": "1"})
-                self.assertEqual(response.status_code, 403)
+                self.assertEqual(self.http.get(path, headers=headers, query_string=given).status_code, 403)
+        for name in page_actions():
+            with self.subTest(name):
+                self.assertEqual(act(self.http, name, given, headers).status_code, 403)
         self.handler.send_delete_recordings.assert_not_called()
 
     def test_same_origin_and_non_browser_clients_are_allowed(self):
         for headers in ({"Sec-Fetch-Site": "same-origin"}, {}):
-            response = self.http.get("/delete_recording", headers=headers,
-                                     query_string={"terminal_id": TID, "recording_id": "1"})
+            response = act(self.http, "delete_recording", {"terminal_id": TID, "recording_id": "1"}, headers)
             self.assertEqual(response.status_code, 200)
 
     def test_cross_site_reads_are_not_blocked(self):
@@ -391,113 +414,138 @@ class ReadEndpointTests(AppTestCase):
 
 class ActionEndpointTests(AppTestCase):
     def test_mandatory_parameters(self):
-        for path in ("/send_remote_key", "/change_channel", "/cancel_recording", "/cancel_series",
-                     "/record_series", "/record_program", "/delete_recording", "/download", "/stream"):
+        for path in ("/download", "/stream"):
             with self.subTest(path=path):
                 self.assertEqual(self.get(path).status_code, 400)
+        for name in ("send_remote_key", "set_standby", "change_channel", "cancel_series", "record_series",
+                     "record_program", "delete_recordings"):
+            with self.subTest(name):
+                self.assertEqual(self.act(name, terminal_id=TID).status_code, 400)
+
+    def test_the_page_and_the_server_agree_on_the_addresses(self):
+        rules = {rule.endpoint: [next(iter(rule.methods - {"HEAD", "OPTIONS"})), rule.rule.strip("/")]
+                 for rule in app.app.url_map.iter_rules()}
+        actions = page_actions()
+        self.assertEqual(len(actions), 15)
+        self.assertEqual({name: rules.get(name) for name in actions}, actions)
+
+    def test_the_addresses(self):
+        self.assertEqual(self.http.delete("/boxes/100%7CAA%3ABB/recordings/1").status_code, 422, "another box")
+        there = "/boxes/" + urllib.parse.quote(TID, safe="")
+        self.assertEqual(self.http.delete(there + "/recordings/1").status_code, 200)
+        self.handler.send_delete_recordings.assert_called_once()
+        self.assertEqual(self.http.put(there + "/channel", json={"channel_id": 10}).status_code, 200)
+        self.assertEqual(self.http.put(there + "/channel", data={"channel_id": 10}).status_code, 400, "only as JSON")
+
+    def test_reading_never_changes_anything(self):
+        for name in ("delete_recording", "record_program", "send_remote_key"):
+            asked = self.http.get("/" + name, query_string={"terminal_id": TID, "recording_id": "1"})
+            self.assertEqual(asked.status_code, 404, "the addresses before v2.2.0")
+            asked.close()
+        self.handler.send_delete_recordings.assert_not_called()
 
     def test_unknown_box(self):
-        cases = {"/send_remote_key": {"remote_key": "Stop"}, "/change_channel": {"channel_id": "1"},
-                 "/cancel_recording": {"program_id": "1"}, "/cancel_series": {"series_link": "S"},
-                 "/delete_recording": {"recording_id": "1"}, "/download": {"recording_id": "1"},
-                 "/stream": {"recording_id": "1"}}
-        for path, params in cases.items():
+        cases = {"send_remote_key": {"remote_key": "Stop"}, "change_channel": {"channel_id": "1"},
+                 "cancel_recording": {"program_id": "1"}, "cancel_series": {"series_link": "S"},
+                 "delete_recording": {"recording_id": "1"}}
+        for name, params in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.act(name, terminal_id="other", **params).status_code, 422)
+        for path in ("/download", "/stream"):
             with self.subTest(path=path):
-                response = self.get(path, terminal_id="other", **params)
-                self.assertEqual(response.status_code, 422)
+                self.assertEqual(self.get(path, terminal_id="other", recording_id="1").status_code, 422)
 
     def test_send_remote_key(self):
-        response = self.get("/send_remote_key", terminal_id=TID, remote_key="Stop")
+        response = self.act("send_remote_key", terminal_id=TID, remote_key="Stop")
         self.assertEqual(response.json, {"result": "key sent"})
         self.handler.send_remote_key.assert_called_with(TID, RemoteKey.Stop)
-        self.assertEqual(self.get("/send_remote_key", terminal_id=TID, remote_key="Nope").status_code, 422)
+        self.assertEqual(self.act("send_remote_key", terminal_id=TID, remote_key="Nope").status_code, 422)
 
     def test_remote_key_record_records_the_current_program(self):
         self.client.get_program.return_value = Program(program_row("p9"), {})
-        self.assertEqual(self.get("/send_remote_key", terminal_id=TID, remote_key="Record").status_code, 200)
+        self.assertEqual(self.act("send_remote_key", terminal_id=TID, remote_key="Record").status_code, 200)
         params = self.handler.record_program.call_args.args[1]
         self.assertEqual((params.channel_id, params.program_id, params.epg_program_id), ("10", "p9", "EP1"))
 
     def test_remote_key_record_without_a_current_program(self):
         self.client.get_program.return_value = None
-        response = self.get("/send_remote_key", terminal_id=TID, remote_key="Record")
+        response = self.act("send_remote_key", terminal_id=TID, remote_key="Record")
         self.assertEqual(response.status_code, 422)
         self.handler.record_program.assert_not_called()
 
     def test_change_channel(self):
-        self.assertEqual(self.get("/change_channel", terminal_id=TID, channel_id="10").status_code, 200)
+        self.assertEqual(self.act("change_channel", terminal_id=TID, channel_id="10").status_code, 200)
         self.handler.play_channel.assert_called_with(TID, "10")
 
     def test_cancel_recording_and_series(self):
-        self.assertEqual(self.get("/cancel_recording", terminal_id=TID, program_id="p1").status_code, 200)
+        self.assertEqual(self.act("cancel_recording", terminal_id=TID, program_id="p1").status_code, 200)
         self.handler.cancel_recording.assert_called_with(TID, "p1")
-        self.assertEqual(self.get("/cancel_series", terminal_id=TID, series_link="S1").status_code, 200)
+        self.assertEqual(self.act("cancel_series", terminal_id=TID, series_link="S1").status_code, 200)
         self.handler.cancel_series.assert_called_with(TID, "", "S1")
 
     def test_record_program(self):
-        response = self.get("/record_program", program_id="p1", epg_program_id="EP1", epg_channel_id="500")
+        response = self.act("record_program", program_id="p1", epg_program_id="EP1", epg_channel_id="500")
         self.assertEqual(response.json, {"result": "program recording"})
         params = self.handler.record_program.call_args.args[1]
         self.assertEqual((params.channel_id, params.program_id), ("10", "p1"))
 
     def test_record_program_for_an_unknown_channel_or_no_box(self):
-        response = self.get("/record_program", program_id="p1", epg_program_id="EP1", epg_channel_id="999")
+        response = self.act("record_program", program_id="p1", epg_program_id="EP1", epg_channel_id="999")
         self.assertEqual(response.status_code, 422)
         self.client.get_boxes.return_value = {}
-        response = self.get("/record_program", program_id="p1", epg_program_id="EP1", epg_channel_id="500")
+        response = self.act("record_program", program_id="p1", epg_program_id="EP1", epg_channel_id="500")
         self.assertEqual(response.status_code, 422)
         self.handler.record_program.assert_not_called()
 
     def test_record_series(self):
-        params = dict(program_id="p1", epg_program_id="EP1", epg_channel_id="500", series_link="SL")
-        self.assertEqual(self.get("/record_series", **params).json, {"result": "series linked"})
+        params = {"program_id": "p1", "epg_program_id": "EP1", "epg_channel_id": "500", "series_link": "SL"}
+        self.assertEqual(self.act("record_series", **params).json, {"result": "series linked"})
         sent = self.handler.record_series.call_args.args[1]
         self.assertEqual((sent.series_link, sent.channel_id), ("SL", "10"))
 
     def test_record_series_for_an_unknown_channel_or_no_box(self):
-        params = dict(program_id="p1", epg_program_id="EP1", series_link="SL")
-        self.assertEqual(self.get("/record_series", epg_channel_id="999", **params).status_code, 422)
+        params = {"program_id": "p1", "epg_program_id": "EP1", "series_link": "SL"}
+        self.assertEqual(self.act("record_series", epg_channel_id="999", **params).status_code, 422)
         self.client.get_boxes.return_value = {}
-        self.assertEqual(self.get("/record_series", epg_channel_id="500", **params).status_code, 422)
+        self.assertEqual(self.act("record_series", epg_channel_id="500", **params).status_code, 422)
         self.handler.record_series.assert_not_called()
 
     def test_delete_recording(self):
-        response = self.get("/delete_recording", terminal_id=TID, recording_id="1")
+        response = self.act("delete_recording", terminal_id=TID, recording_id="1")
         self.assertEqual(response.json, {"result": "recording deleted"})
         self.handler.send_delete_recordings.assert_called_with(TID, [1])
-        self.assertEqual(self.get("/delete_recording", terminal_id=TID, recording_id="x").status_code, 400)
+        self.assertEqual(self.act("delete_recording", terminal_id=TID, recording_id="x").status_code, 400)
 
     def test_delete_several_recordings(self):
-        response = self.get("/delete_recordings", terminal_id=TID, recording_ids="1, 2,2,")
+        response = self.act("delete_recordings", terminal_id=TID, recording_ids="1, 2,2,")
         self.assertEqual(response.json, {"result": "recordings deleted", "count": 2})
         self.handler.send_delete_recordings.assert_called_with(TID, [1, 2])
         for ids in ("", "1,x", "-1", ",".join(["1"] * (app.MAX_DELETE + 1))):
-            self.assertEqual(self.get("/delete_recordings", terminal_id=TID, recording_ids=ids).status_code, 400, ids)
-        self.assertEqual(self.get("/delete_recordings", terminal_id="nope", recording_ids="1").status_code, 422)
-        cross = self.http.get("/delete_recordings", query_string={"terminal_id": TID, "recording_ids": "1"},
-                              headers={"Sec-Fetch-Site": "cross-site"})
+            self.assertEqual(self.act("delete_recordings", terminal_id=TID, recording_ids=ids).status_code, 400, ids)
+        self.assertEqual(self.act("delete_recordings", terminal_id="nope", recording_ids="1").status_code, 422)
+        cross = act(self.http, "delete_recordings", {"terminal_id": TID, "recording_ids": "1"}, {"Sec-Fetch-Site": "cross-site"})
         self.assertEqual(cross.status_code, 403)
 
     def test_nothing_sent_while_reconnecting_is_a_503(self):
         """pyfetchtv returns False when its connection to Fetch is down, and does not send the message later"""
         self.client.get_program.return_value = Program(program_row("p9"), {})
         cases = {
-            "/send_remote_key": ({"terminal_id": TID, "remote_key": "Stop"}, "send_remote_key"),
-            "/send_remote_key?record": ({"terminal_id": TID, "remote_key": "Record"}, "record_program"),
-            "/change_channel": ({"terminal_id": TID, "channel_id": "10"}, "play_channel"),
-            "/cancel_recording": ({"terminal_id": TID, "program_id": "p1"}, "cancel_recording"),
-            "/cancel_series": ({"terminal_id": TID, "series_link": "S1"}, "cancel_series"),
-            "/record_series": ({"program_id": "p1", "epg_program_id": "EP1", "epg_channel_id": "500",
+            "send_remote_key": ({"terminal_id": TID, "remote_key": "Stop"}, "send_remote_key"),
+            "send_remote_key?record": ({"terminal_id": TID, "remote_key": "Record"}, "record_program"),
+            "change_channel": ({"terminal_id": TID, "channel_id": "10"}, "play_channel"),
+            "cancel_recording": ({"terminal_id": TID, "program_id": "p1"}, "cancel_recording"),
+            "cancel_series": ({"terminal_id": TID, "series_link": "S1"}, "cancel_series"),
+            "record_series": ({"program_id": "p1", "epg_program_id": "EP1", "epg_channel_id": "500",
                                 "series_link": "SL"}, "record_series"),
-            "/record_program": ({"program_id": "p1", "epg_program_id": "EP1", "epg_channel_id": "500"},
+            "record_program": ({"program_id": "p1", "epg_program_id": "EP1", "epg_channel_id": "500"},
                                 "record_program"),
-            "/delete_recording": ({"terminal_id": TID, "recording_id": "1"}, "send_delete_recordings"),
-            "/delete_recordings": ({"terminal_id": TID, "recording_ids": "1,2"}, "send_delete_recordings"),
+            "delete_recording": ({"terminal_id": TID, "recording_id": "1"}, "send_delete_recordings"),
+            "delete_recordings": ({"terminal_id": TID, "recording_ids": "1,2"}, "send_delete_recordings"),
         }
         for path, (params, sender) in cases.items():
             with self.subTest(path=path):
                 getattr(self.handler, sender).return_value = False
-                response = self.get(path.split("?")[0], **params)
+                response = self.act(path.split("?")[0], **params)
                 getattr(self.handler, sender).return_value = True
                 self.assertEqual(response.status_code, 503)
                 self.assertEqual(response.json, {"error": fetch_system.NOT_SENT})
@@ -526,7 +574,7 @@ class StandbyTests(AppTestCase):
 
     def test_the_box_is_put_in_standby_and_asked_again_later(self):
         app.STANDBY_RECHECK_SEC = (0.01,)
-        response = self.get("/set_standby", terminal_id=TID, standby="true")
+        response = self.act("set_standby", terminal_id=TID, standby="true")
         self.assertEqual(response.json, {"result": "key sent", "standby": True})
         self.handler.send_remote_key.assert_called_once_with(TID, RemoteKey.Power)
         time.sleep(0.2)
@@ -536,27 +584,27 @@ class StandbyTests(AppTestCase):
         logging.disable(logging.NOTSET)
         self.addCleanup(logging.disable, logging.CRITICAL)
         with self.assertLogs(app.logger, "INFO") as logs:
-            self.get("/set_standby", terminal_id=TID, standby="true")
+            self.act("set_standby", terminal_id=TID, standby="true")
         self.assertIn("Standby asked; the box says standby=False idle=False play_state=PLAYING",
                       [r.getMessage() for r in logs.records])
 
     def test_nothing_is_pressed_when_the_box_is_already_as_asked(self):
         self.standby = True
-        self.assertEqual(self.get("/set_standby", terminal_id=TID, standby="true").json["result"], "unchanged")
-        self.assertEqual(self.get("/set_standby", terminal_id=TID, standby="false").json["result"], "key sent")
+        self.assertEqual(self.act("set_standby", terminal_id=TID, standby="true").json["result"], "unchanged")
+        self.assertEqual(self.act("set_standby", terminal_id=TID, standby="false").json["result"], "key sent")
         self.handler.send_remote_key.assert_called_once_with(TID, RemoteKey.Power)
 
     def test_the_same_box_is_used_once_its_new_state_arrives(self):
         box = self.box
         self.standby = True
-        self.assertEqual(self.get("/set_standby", terminal_id=TID, standby="false").json["result"], "key sent")
+        self.assertEqual(self.act("set_standby", terminal_id=TID, standby="false").json["result"], "key sent")
         self.assertIs(self.box, box, "pyfetchtv updates the box in place")
         self.assertTrue(box.is_in_standby)
 
     def test_no_answer_from_the_box_presses_nothing(self):
         self.handler.send_is_alive.side_effect = None
         self.handler.send_is_alive.return_value = True
-        response = self.get("/set_standby", terminal_id=TID, standby="true")
+        response = self.act("set_standby", terminal_id=TID, standby="true")
         self.assertEqual(response.status_code, 504)
         self.handler.send_remote_key.assert_not_called()
 
@@ -571,27 +619,26 @@ class StandbyTests(AppTestCase):
             return True
 
         self.handler.send_is_alive.side_effect = other_answers
-        self.assertEqual(self.get("/set_standby", terminal_id=TID, standby="true").status_code, 504)
+        self.assertEqual(self.act("set_standby", terminal_id=TID, standby="true").status_code, 504)
         self.handler.send_remote_key.assert_not_called()
 
     def test_nothing_sent_while_reconnecting_is_a_503(self):
         self.handler.send_is_alive.side_effect = None
         self.handler.send_is_alive.return_value = False
-        response = self.get("/set_standby", terminal_id=TID, standby="true")
+        response = self.act("set_standby", terminal_id=TID, standby="true")
         self.assertEqual((response.status_code, response.json), (503, {"error": fetch_system.NOT_SENT}))
         self.handler.send_remote_key.assert_not_called()
 
     def test_a_power_key_not_sent_is_a_503(self):
         self.handler.send_remote_key.return_value = False
-        response = self.get("/set_standby", terminal_id=TID, standby="true")
+        response = self.act("set_standby", terminal_id=TID, standby="true")
         self.assertEqual(response.status_code, 503)
         self.handler.send_remote_key.assert_called_once_with(TID, RemoteKey.Power)
 
     def test_bad_requests(self):
-        self.assertEqual(self.get("/set_standby", terminal_id=TID, standby="maybe").status_code, 400)
-        self.assertEqual(self.get("/set_standby", terminal_id="nope", standby="true").status_code, 422)
-        cross = self.http.get("/set_standby", query_string={"terminal_id": TID, "standby": "true"},
-                              headers={"Sec-Fetch-Site": "cross-site"})
+        self.assertEqual(self.act("set_standby", terminal_id=TID, standby="maybe").status_code, 400)
+        self.assertEqual(self.act("set_standby", terminal_id="nope", standby="true").status_code, 422)
+        cross = act(self.http, "set_standby", {"terminal_id": TID, "standby": "true"}, {"Sec-Fetch-Site": "cross-site"})
         self.assertEqual(cross.status_code, 403)
 
     def test_the_page_is_told_whether_the_box_is_in_standby(self):
@@ -1456,13 +1503,13 @@ class StreamInfoTests(BoxFolderTestCase):
         query = {"terminal_id": TID, "recording_id": "1"}
         with TemporaryDirectory() as folder, patch.object(app, "DATA_DIR", Path(folder)):
             self.assertIsNone(self.get("/stream_info", **query).json["resume"])
-            self.assertEqual(self.get("/save_position", position="300", duration="3000", **query).status_code, 200)
+            self.assertEqual(self.act("save_position", position="300", duration="3000", **query).status_code, 200)
             self.assertEqual(self.get("/stream_info", **query).json["resume"], 300)
             for bad in ({}, {"position": "x", "duration": "1"}, {"position": "nan", "duration": "1"}):
-                self.assertEqual(self.get("/save_position", **query, **bad).status_code, 400, bad)
-            self.assertEqual(self.get("/save_position", terminal_id=TID, recording_id="9").status_code, 422)
+                self.assertEqual(self.act("save_position", **query, **bad).status_code, 400, bad)
+            self.assertEqual(self.act("save_position", terminal_id=TID, recording_id="9").status_code, 422)
             (Path(folder) / "positions.tmp").mkdir()  # cannot be written
-            self.assertEqual(self.get("/save_position", position="400", duration="3000", **query).status_code, 500)
+            self.assertEqual(self.act("save_position", position="400", duration="3000", **query).status_code, 500)
 
     def test_a_recording_still_being_made_plays_from_the_start(self):
         self.add_recording("7", clocked_stream(30))
@@ -1494,7 +1541,7 @@ class ChannelEndpointTests(AppTestCase):
         self.enterContext(patch.object(app, "DATA_DIR", Path(folder)))
         self.enterContext(patch.object(app, "channel_settings", None))
         self.enterContext(patch.object(app, "scanner", None))
-        tv = dict(channel_type="Television", is_recordable=True, is_visible=True, multiplex="m", service_id=1)
+        tv = {"channel_type": "Television", "is_recordable": True, "is_visible": True, "multiplex": "m", "service_id": 1}
         self.channels = {
             "1": SimpleNamespace(id="1", number=6, name="7", epg_id=70, high_definition=False, regions=[1], **tv),
             "2": SimpleNamespace(id="2", number=60, name="7", epg_id=70, high_definition=False, regions=[1], **tv),
@@ -1512,48 +1559,48 @@ class ChannelEndpointTests(AppTestCase):
         self.assertEqual([a["channel_id"] for a in body["channels"][0]["alternatives"]], ["2"])
 
     def test_the_region_can_be_chosen_from_fetchs_regions(self):
-        self.assertEqual(self.get("/set_channel_region", region="Atlantis").status_code, 400)
-        self.assertEqual(self.get("/set_channel_region", region="Sydney NSW").status_code, 200)
+        self.assertEqual(self.act("set_channel_region", region="Atlantis").status_code, 400)
+        self.assertEqual(self.act("set_channel_region", region="Sydney NSW").status_code, 200)
         body = self.get("/channels").get_json()
         self.assertEqual((body["region"], body["region_set"]), ("Sydney NSW", True))
-        self.get("/set_channel_region", region="")
+        self.act("set_channel_region", region="")
         self.assertFalse(self.get("/channels").get_json()["region_set"])
 
     def test_favourite_channels(self):
         self.assertEqual(self.get("/channels").get_json()["favourites"], [])
         for epg_id in ("10", "20", "10"):
-            reply = self.get("/set_favourite", epg_id=epg_id, favourite="true")
+            reply = self.act("set_favourite", epg_id=epg_id, favourite="true")
         self.assertEqual(reply.get_json()["favourites"], ["20", "10"])
-        self.get("/set_favourite", epg_id="20", favourite="false")
+        self.act("set_favourite", epg_id="20", favourite="false")
         self.assertEqual(self.get("/channels").get_json()["favourites"], ["10"])
         self.assertEqual(channels.ChannelSettings(app.DATA_DIR / "channels.json").favourites, ["10"])
         for bad in ({}, {"epg_id": "1"}, {"epg_id": "x" * 65, "favourite": "true"}):
-            self.assertEqual(self.get("/set_favourite", **bad).status_code, 400, bad)
+            self.assertEqual(self.act("set_favourite", **bad).status_code, 400, bad)
         with patch.object(channels.ChannelSettings, "_save", side_effect=OSError("full")):
-            self.assertEqual(self.get("/set_favourite", epg_id="1", favourite="true").status_code, 500)
+            self.assertEqual(self.act("set_favourite", epg_id="1", favourite="true").status_code, 500)
 
     def test_only_what_has_not_been_tested_can_be_asked_for(self):
         app.channel_settings = channels.ChannelSettings(app.DATA_DIR / "channels.json")
         with patch.object(channel_scan.ChannelScan, "start", return_value=True) as start:
-            self.assertEqual(self.get("/start_channel_scan", untested="true").status_code, 200)
+            self.assertEqual(self.act("start_channel_scan", untested="true").status_code, 200)
             everything = start.call_args.args[2]
             self.assertTrue(everything)
             done = sorted(everything)[0]
             app.channel_settings.set_results([channels.Result(done, "1", "One", 0, False, [], status="working")], True)
-            self.get("/start_channel_scan", untested="true")
+            self.act("start_channel_scan", untested="true")
             self.assertEqual(start.call_args.args[2], everything - {done})
 
     def test_starting_and_stopping_a_scan(self):
-        self.assertEqual(self.get("/start_channel_scan", seconds=1).status_code, 400)
-        self.assertEqual(self.get("/start_channel_scan", seconds="x").status_code, 400)
-        self.assertEqual(self.get("/stop_channel_scan").status_code, 409)
+        self.assertEqual(self.act("start_channel_scan", seconds=1).status_code, 400)
+        self.assertEqual(self.act("start_channel_scan", seconds="x").status_code, 400)
+        self.assertEqual(self.act("stop_channel_scan").status_code, 409)
         with patch.object(channel_scan.ChannelScan, "start", return_value=True) as start:
-            self.assertEqual(self.get("/start_channel_scan", seconds=30).status_code, 200)
+            self.assertEqual(self.act("start_channel_scan", seconds=30).status_code, 200)
         start.assert_called_once_with(self.box_stub, 30, None)
         with patch.object(channel_scan.ChannelScan, "start", return_value=False):
-            self.assertEqual(self.get("/start_channel_scan").status_code, 409)
+            self.assertEqual(self.act("start_channel_scan").status_code, 409)
         with patch.object(channel_scan.ChannelScan, "stop", return_value=True):
-            self.assertEqual(self.get("/stop_channel_scan").status_code, 200)
+            self.assertEqual(self.act("stop_channel_scan").status_code, 200)
         self.assertFalse(self.get("/channel_scan").get_json()["running"])
 
     def test_scan_results_can_be_forgotten_but_not_mid_scan(self):
@@ -1561,18 +1608,18 @@ class ChannelEndpointTests(AppTestCase):
         app.channel_settings.set_results([channels.Result("1", "6", "7", 70, False, [], status="working")], True)
         self.assertEqual(self.get("/channels").get_json()["source"], "scan")
         with patch.object(channel_scan.ChannelScan, "running", new=True):
-            self.assertEqual(self.get("/forget_channel_scan").status_code, 409)
-        self.assertEqual(self.get("/forget_channel_scan").status_code, 200)
+            self.assertEqual(self.act("forget_channel_scan").status_code, 409)
+        self.assertEqual(self.act("forget_channel_scan").status_code, 200)
         self.assertEqual(self.get("/channels").get_json()["source"], "listing")
 
     def test_scans_cannot_be_started_from_another_site(self):
-        response = self.http.get("/start_channel_scan", headers={"Sec-Fetch-Site": "cross-site"})
+        response = act(self.http, "start_channel_scan", {}, {"Sec-Fetch-Site": "cross-site"})
         self.assertEqual(response.status_code, 403)
 
     def test_no_box(self):
         with patch.object(app, "__first_box", return_value=None):
             self.assertEqual(self.get("/channels").status_code, 422)
-            self.assertEqual(self.get("/start_channel_scan").status_code, 422)
+            self.assertEqual(self.act("start_channel_scan").status_code, 422)
 
 
 class WholeNumberTests(unittest.TestCase):
@@ -1713,16 +1760,16 @@ class SettingsTests(unittest.TestCase):
         self.enterContext(patch.object(app, "STANDBY_RECHECK_SEC", ()))
         self.http.post("/settings", json=self.phoenix_form())
         ask = {"terminal_id": "phoenix"}
-        self.assertEqual(self.http.get("/set_standby", query_string={**ask, "standby": "true"}).status_code, 501)
+        self.assertEqual(act(self.http, "set_standby", {**ask, "standby": "true"}).status_code, 501)
         self.http.post("/settings/pair/start", json={})
         self.pair()
         self.assertTrue(self.http.get("/boxes").json["phoenix"]["capabilities"]["remote"])
-        self.assertEqual(self.http.get("/change_channel", query_string={
+        self.assertEqual(act(self.http, "change_channel", {
             **ask, "channel_id": phoenix.number(NEWS)}).status_code, 200)
-        self.assertEqual(self.http.get("/send_remote_key", query_string={
+        self.assertEqual(act(self.http, "send_remote_key", {
             **ask, "remote_key": "PlayPause"}).status_code, 200)
         for standby, result in (("false", "unchanged"), ("true", "key sent"), ("true", "unchanged")):
-            answer = self.http.get("/set_standby", query_string={**ask, "standby": standby})
+            answer = act(self.http, "set_standby", {**ask, "standby": standby})
             self.assertEqual(answer.json["result"], result)
         self.assertEqual([sent for _, sent in page.done], [{"channel": NEWS}, {"key": "PAUSE"}, {"key": "POWER"}])
 
@@ -1770,6 +1817,42 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual((response.status_code, response.json["error"]), (422, "Fetch login failed: ERR_SUSPENDED"))
         self.assertIsInstance(app.fetchtv, phoenix.PhoenixClient)
         self.assertTrue(app.fetchtv.is_connected)
+
+    def test_the_page_is_told_that_the_box_is_being_changed(self):
+        self.http.post("/settings", json=self.phoenix_form())
+        connect, seen = app.start_client, []
+
+        def slowly(client, settings=None):
+            # what other requests get meanwhile: with the box as it was, and before the new one has logged in
+            for step in (lambda: setattr(app, "fetchtv", Mock(is_connected=True)), lambda: setattr(app, "fetchtv", Mock(is_connected=False))):
+                step()
+                boxes, health = self.http.get("/boxes"), self.http.get("/health")
+                seen.append((boxes.status_code, boxes.json["error"], health.status_code, health.json["error"]))
+                self.assertEqual(self.http.get("/settings").status_code, 200)
+            connect(client, settings)
+        with patch.object(app, "start_client", slowly):
+            self.assertEqual(self.http.post("/settings", json=self.phoenix_form()).status_code, 200)
+        self.assertEqual(seen, [(503, app.SWITCHING, 503, "SWITCHING")] * 2)
+        self.assertEqual(self.http.get("/boxes").status_code, 200)
+        with patch.object(app, "start_client", side_effect=ZeroDivisionError), \
+                patch.dict(app.app.config, PROPAGATE_EXCEPTIONS=False):
+            self.assertEqual(self.http.post("/settings", json=self.phoenix_form()).status_code, 500)
+        self.assertNotEqual(self.http.get("/health").json["error"], "SWITCHING", "a failure does not leave it so")
+
+    def test_a_request_caught_by_the_change_is_asked_to_try_again(self):
+        self.http.post("/settings", json=self.phoenix_form())
+        current = app.fetchtv
+
+        def changed_under_it():
+            app.fetchtv = None
+            return app.fetchtv.get_boxes()
+        with patch.object(current, "get_boxes", changed_under_it):
+            answer = self.http.get("/recordings")
+        self.assertEqual((answer.status_code, answer.json["error"]), (503, app.SWITCHING))
+        app.fetchtv = current
+        with patch.object(current, "get_boxes", side_effect=ZeroDivisionError), \
+                patch.dict(app.app.config, PROPAGATE_EXCEPTIONS=False):
+            self.assertEqual(self.http.get("/recordings").status_code, 500, "any other mistake is still one")
 
     def test_watching_a_phoenix_box(self):
         library(self.fake)
@@ -1829,23 +1912,23 @@ class SettingsTests(unittest.TestCase):
             slots.acquire()
             self.assertEqual(visitor.get(path).status_code, 429)
 
-        for path, more in (("/cancel_recording", {"program_id": 11}), ("/delete_recording", {"recording_id": film})):
-            response = self.http.get(path, query_string={"terminal_id": "phoenix", **more})
-            self.assertEqual(response.status_code, 200, path)
+        for name, more in (("cancel_recording", {"program_id": 11}), ("delete_recording", {"recording_id": film})):
+            response = act(self.http, name, {"terminal_id": "phoenix", **more})
+            self.assertEqual(response.status_code, 200, name)
         self.assertEqual([path for path, _ in self.fake.posts], ["api/dvr/entry/stop", "api/dvr/entry/remove"])
-        refused = self.http.get("/delete_recording", query_string={"terminal_id": "phoenix", "recording_id": 1})
+        refused = act(self.http, "delete_recording", {"terminal_id": "phoenix", "recording_id": 1})
         self.assertEqual((refused.status_code, refused.json["error"]), (502, phoenix.NOT_ON_BOX))
-        key = self.http.get("/send_remote_key?terminal_id=phoenix&remote_key=Power")
+        key = act(self.http, "send_remote_key", {"terminal_id": "phoenix", "remote_key": "Power"})
         self.assertEqual((key.status_code, key.json["error"]), (501, phoenix.NOT_AVAILABLE), "not the last failure")
         old = app.DATA_DIR / "pictures.json"
-        old.write_text('{"%s": {"width": 1920, "height": 1080, "interlaced": true}}' % news, encoding="utf-8")
+        old.write_text(f'{{"{news}": {{"width": 1920, "height": 1080, "interlaced": true}}}}', encoding="utf-8")
         best = self.http.get("/channels").json
         self.assertIn(("working", 1080), [(c["status"], c["height"]) for c in best["channels"]])
         self.assertFalse(old.exists())
         with patch.object(picture_scan.LiveScan, "start", return_value=True) as scan:
-            self.assertEqual(self.http.get("/start_channel_scan?untested=true").status_code, 200)
+            self.assertEqual(act(self.http, "start_channel_scan", {"untested": True}).status_code, 200)
         self.assertIsNone(scan.call_args.args[2], "none left, so all of them again")
-        self.assertEqual(self.http.get("/forget_channel_scan").status_code, 200)
+        self.assertEqual(act(self.http, "forget_channel_scan").status_code, 200)
 
     def test_ffprobe_is_given_the_start_of_a_file_that_needs_a_login(self):
         url = box_reader.LoginUrl("http://192.0.2.10/dvrfile/1", None)
@@ -1868,7 +1951,8 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual(getattr(app, "__file_url")(recording), "http://192.0.2.1:49152/web/7.mpg")
 
     def test_how_long_a_fetch_box_has_been_silent(self):
-        silent_for = (lambda terminal_id: getattr(app, "__system")().silent_for(terminal_id))
+        def silent_for(terminal_id):
+            return (getattr(app, "__system")().silent_for(terminal_id))
         now = int(time.time())
         client = MagicMock(messages=[SimpleNamespace(terminal_id="a", time=now - 300),
                                      SimpleNamespace(terminal_id="a", time=now - 100),

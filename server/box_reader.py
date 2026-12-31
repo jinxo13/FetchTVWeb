@@ -16,8 +16,8 @@ import re
 import threading
 import time
 from collections import OrderedDict
+from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import Iterator, Optional
 
 import requests
 from urllib3.exceptions import HTTPError as Urllib3Error
@@ -51,7 +51,7 @@ logger = logging.getLogger(__name__)
 class BoxReadError(Exception):
     """The box did not give the recording. `status` is its HTTP answer when it refused (404: not there, or not yet)"""
 
-    def __init__(self, message: str, status: Optional[int] = None):
+    def __init__(self, message: str, status: int | None = None):
         super().__init__(message)
         self.status = status
 
@@ -90,7 +90,7 @@ def is_growing(url: str) -> bool:
     return getattr(url, 'growing', False)
 
 
-def data_size(response, exact: bool = False) -> Optional[int]:
+def data_size(response, exact: bool = False) -> int | None:
     """The file's size in bytes as it will be read, or None while it is still being recorded"""
     match = CONTENT_RANGE.match(response.headers.get('Content-Range', ''))
     if not match:
@@ -133,7 +133,7 @@ def raw_chunks(response) -> Iterator[bytes]:
         yield chunk
 
 
-def read_from(url: str, offset: int = 0, size: Optional[int] = None, first=None,
+def read_from(url: str, offset: int = 0, size: int | None = None, first=None,
               resumes: int = RESUMES) -> Iterator[bytes]:
     """Yield the recording's bytes from offset to its end.
 
@@ -194,7 +194,7 @@ def _added(url: str, position: int, first=None) -> Iterator[bytes]:
         response.close()
 
 
-def _answer_data(response, skip: int, room: Optional[int], exact: bool = False) -> Iterator[bytes]:
+def _answer_data(response, skip: int, room: int | None, exact: bool = False) -> Iterator[bytes]:
     """The clean data of one answer: `skip` bytes dropped, and no more than `room` bytes (None: no limit)"""
     chunks = raw_chunks(response)
     for data in chunks if exact else without_nulls(chunks):
@@ -209,7 +209,7 @@ def _answer_data(response, skip: int, room: Optional[int], exact: bool = False) 
             return
 
 
-def open_recording(url: str, offset: int = 0) -> tuple[Optional[int], Iterator[bytes]]:
+def open_recording(url: str, offset: int = 0) -> tuple[int | None, Iterator[bytes]]:
     """Start reading a recording at offset: its size (None while it is being recorded) and its bytes.
     The box is asked straight away, so an error is raised here rather than part way through."""
     response, skip = open_at(url, offset)
@@ -231,7 +231,7 @@ def read_block(url: str, offset: int, length: int) -> bytes:
     return bytes(data[:length])
 
 
-def recording_size(url: str) -> Optional[int]:
+def recording_size(url: str) -> int | None:
     """The file's size (see data_size), or None while it is still being recorded"""
     response, _ = open_at(url, 0)
     response.close()
@@ -245,7 +245,7 @@ def current_size(url: str) -> int:
     return data_size(response, True) or 0
 
 
-def clock_readings(data: bytes, pid: Optional[int] = None) -> Iterator[tuple[int, int]]:
+def clock_readings(data: bytes, pid: int | None = None) -> Iterator[tuple[int, int]]:
     """(pid, clock in 90 kHz ticks) for each packet of packet-aligned data that carries a PCR"""
     for i in range(0, len(data) - PACKET + 1, PACKET):
         packet = data[i:i + PACKET]
@@ -269,7 +269,7 @@ class Timeline:
     def seconds(self, clock: int) -> float:
         return ((clock - self.first) % PCR_WRAP) / PCR_HZ
 
-    def time_at(self, offset: int) -> Optional[float]:
+    def time_at(self, offset: int) -> float | None:
         """The time at a position, in seconds from the start"""
         block = read_block(self.url, offset, PROBE_BYTES)
         reading = next(clock_readings(block, self.pid), None)
@@ -305,7 +305,7 @@ _timelines: OrderedDict = OrderedDict()
 _timelines_lock = threading.Lock()
 
 
-def timeline(url: str) -> Optional[Timeline]:
+def timeline(url: str) -> Timeline | None:
     """The timeline of a recording, or None if it has no clock, or a Fetch box is still recording it. One a
     Phoenix box is still making has the length it has reached, so is measured each time."""
     growing = is_growing(url)

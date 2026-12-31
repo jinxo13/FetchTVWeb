@@ -43,6 +43,31 @@ test('request sends a GET with the parameters and logs failures', async () => {
     assert.match(logged[0], /503/);
 });
 
+test('a change goes to its own address, with its own method', async () => {
+    const sent = [];
+    globalThis.fetch = async (url, options) => { sent.push([options.method, url, options.body, options.keepalive]); return { ok: true, status: 200 }; };
+    const box = { terminal_id: '100|AA:BB' };
+    await utils.request('delete_recording', { ...box, recording_id: 7 });
+    await utils.request('delete_recordings', { ...box, recording_ids: '7,8' });
+    await utils.request('cancel_series', { ...box, series_link: 'a/b?c', program_id: '' });
+    await utils.request('set_standby', { ...box, standby: 'true' });
+    await utils.request('save_position', { ...box, recording_id: 7, position: 61 }, { keepalive: true });
+    await utils.request('record_program', { program_id: 5 });
+    await utils.request('stop_channel_scan', {});
+    await utils.request('boxes');
+    const at = 'boxes/100%7CAA%3ABB/';
+    assert.deepEqual(sent, [
+        ['DELETE', at + 'recordings/7', undefined, undefined],
+        ['DELETE', at + 'recordings?recording_ids=7%2C8', undefined, undefined],
+        ['DELETE', at + 'series?series_link=a%2Fb%3Fc&program_id=', undefined, undefined],
+        ['PUT', at + 'standby', '{"standby":"true"}', undefined],
+        ['PUT', at + 'recordings/7/position', '{"position":61}', true],
+        ['POST', 'bookings', '{"program_id":5}', undefined],
+        ['DELETE', 'channel_scan', undefined, undefined],
+        ['GET', 'boxes?', undefined, undefined],
+    ]);
+});
+
 test('displayData opens the JSON from a blob, not a data: URL', () => {
     const opened = [];
     window.open = (url) => opened.push(url);

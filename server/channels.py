@@ -15,10 +15,10 @@ import logging
 import re
 import threading
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime
 from pathlib import Path
-from typing import Iterable, Optional
 
 logger = logging.getLogger(__name__)
 MAX_FAVOURITES = 1000
@@ -54,18 +54,18 @@ class Result:
     epg_id: int
     hd: bool
     regions: list = field(default_factory=list)
-    multiplex: Optional[str] = None
+    multiplex: str | None = None
     status: str = LISTED
     detail: str = ''
     seconds: float = 0.0
     megabits: float = 0.0
     errors: int = 0
-    video: Optional[str] = None
+    video: str | None = None
     audio: list = field(default_factory=list)
     # the picture a scan measured: its size, and whether it is interlaced (0 / None until measured)
     width: int = 0
     height: int = 0
-    interlaced: Optional[bool] = None
+    interlaced: bool | None = None
 
     @property
     def working(self) -> bool:
@@ -88,7 +88,7 @@ class Result:
         return self.video in ('H.264', 'HEVC')
 
     @classmethod
-    def from_dict(cls, data: dict) -> 'Result':
+    def from_dict(cls, data: dict) -> Result:
         names = {f.name for f in fields(cls)}
         return cls(**{k: v for k, v in data.items() if k in names})
 
@@ -117,13 +117,13 @@ def number_order(number: str) -> tuple:
     return (0, float(number)) if re.fullmatch(r'\d+(\.\d+)?', str(number)) else (1, 0.0)
 
 
-def candidates(box_channels: dict, only: Optional[set] = None) -> list:
+def candidates(box_channels: dict, only: set | None = None) -> list:
     """The box's channels worth offering (or just those in `only`), in channel number order"""
     chosen = [c for c in box_channels.values() if (str(c.id) in only if only else is_offerable(c))]
     return sorted(chosen, key=lambda c: (number_order(str(c.number)), str(c.id)))
 
 
-def listed(box_channels: dict, names: dict, guide_ids: Optional[set] = None) -> list:
+def listed(box_channels: dict, names: dict, guide_ids: set | None = None) -> list:
     """Every channel id the box offers, untested. Ids with nothing in the guide are left out when it is known."""
     results = [result_for(c, names) for c in candidates(box_channels)]
     if guide_ids:
@@ -183,21 +183,22 @@ def region_votes(results: Iterable[Result]) -> list:
     return votes.most_common()
 
 
-def infer_region(results: Iterable[Result]) -> Optional[str]:
+def infer_region(results: Iterable[Result]) -> str | None:
     votes = region_votes(results)
     return votes[0][0] if votes else None
 
 
-def _elsewhere(result: Result, region: Optional[str]) -> bool:
+def _elsewhere(result: Result, region: str | None) -> bool:
     """Tagged only for other regions (untagged ids are not penalised: some working ids have no tags)"""
     tags = [r for r in result.regions if not is_fetch_region(r)]
     return bool(region and tags and region not in tags)
 
 
-def preference(result: Result, region: Optional[str]) -> tuple:
+def preference(result: Result, region: str | None) -> tuple:
     # HD as measured (or the box's flag), not the codec: some SD channels are H.264 too
-    return (_elsewhere(result, region), not result.working, result.status == NO_ANSWER, result.errors > 0, not result.high_definition,
-            -result.height, bool(result.interlaced), not result.modern_codec, number_order(result.number), result.channel_id)
+    return (_elsewhere(result, region), not result.working, result.status == NO_ANSWER, result.errors > 0,
+            not result.high_definition, -result.height, bool(result.interlaced), not result.modern_codec,
+            number_order(result.number), result.channel_id)
 
 
 @dataclass
@@ -206,7 +207,7 @@ class Choice:
     alternatives: list  # other usable ids of the channel, best first
 
 
-def choose(results: Iterable[Result], region: Optional[str]) -> list:
+def choose(results: Iterable[Result], region: str | None) -> list:
     """One id per channel, in channel number order. Ids that failed a scan are not used."""
     choices = []
     for members in group(r for r in results if usable(r)):
@@ -229,8 +230,8 @@ class ChannelSettings:
     def __init__(self, path: Path):
         self.path = Path(path)
         self._lock = threading.Lock()
-        self.region: Optional[str] = None  # None: worked out from the channels
-        self.scan_time: Optional[str] = None
+        self.region: str | None = None  # None: worked out from the channels
+        self.scan_time: str | None = None
         self.scan_complete = False
         self.results: list = []
         self.favourites: list = []  # guide channel ids, in the order they were chosen
@@ -268,7 +269,7 @@ class ChannelSettings:
         temporary.write_text(json.dumps(data, indent=1) + '\n', encoding='utf-8')
         temporary.replace(self.path)
 
-    def set_region(self, region: Optional[str]) -> None:
+    def set_region(self, region: str | None) -> None:
         with self._lock:
             self.region = region or None
             self._save()
@@ -288,7 +289,7 @@ class ChannelSettings:
             self.scan_time = datetime.now().isoformat(timespec='seconds')
             self._save()
 
-    def forget_scan(self, channel_ids: Optional[set] = None) -> None:
+    def forget_scan(self, channel_ids: set | None = None) -> None:
         """Forgets the scan's results: all of them, or those of `channel_ids` (another box's are then kept)"""
         with self._lock:
             self.results = [] if channel_ids is None else [r for r in self.results if r.channel_id not in channel_ids]
@@ -297,13 +298,13 @@ class ChannelSettings:
 
 
 def current_results(box_channels: dict, names: dict, settings: ChannelSettings,
-                    guide_ids: Optional[set] = None) -> list:
+                    guide_ids: set | None = None) -> list:
     """The box's ids now, with the scan's result for each it tested"""
     tested = {r.channel_id: r for r in settings.results}
     return [tested.get(r.channel_id, r) for r in listed(box_channels, names, guide_ids)]
 
 
-def best_for(box_channels: dict, names: dict, settings: ChannelSettings, epg_id) -> Optional[str]:
+def best_for(box_channels: dict, names: dict, settings: ChannelSettings, epg_id) -> str | None:
     """The id to record a guide channel on: the best of the box's ids with that guide id"""
     matching = [c for c in candidates(box_channels) if str(c.epg_id) == str(epg_id)]
     if not matching:
@@ -317,7 +318,7 @@ def best_for(box_channels: dict, names: dict, settings: ChannelSettings, epg_id)
     return ranked[0].channel_id if ranked else str(matching[0].id)
 
 
-def summary(box_channels: dict, names: dict, settings: ChannelSettings, guide_ids: Optional[set] = None) -> dict:
+def summary(box_channels: dict, names: dict, settings: ChannelSettings, guide_ids: set | None = None) -> dict:
     """The best channels, how they were chosen, and (after a scan) the ids that did not work"""
     results = current_results(box_channels, names, settings, guide_ids)
     tested = {r.channel_id for r in settings.results}

@@ -63,9 +63,9 @@ def pair(address: str, code: str) -> str:
 
 
 def status(address: str, token: str) -> dict:
-    """{version, tv, tuners}: the Phoenix version installed, written as phoenix_release writes the latest one, and what the TV
-    is doing ({standby, playing: {title, live, channel, mode} or None}) and each tuner ({name, state, use, frequency
-    in MHz, strength, quality}; none from a version that does not say)"""
+    """{version, tv, tuners}: the Phoenix version installed, written as phoenix_release writes the latest one, and
+    what the TV is doing ({standby, playing: {title, live, channel, mode} or None}) and each tuner ({name, state, use,
+    frequency in MHz, strength, quality}; none from a version that does not say)"""
     answer, _ = _ask(address, 'GET', 'status', token)
     tv, tuners = answer.get('tv'), answer.get('tuners')
     return {'version': str(answer.get('version') or '')[:MAX_VERSION].replace('-build', ' build '),

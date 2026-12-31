@@ -1,0 +1,13 @@
+# Checks of the Python code: ruff check (requirements-dev.txt has the version GitHub uses)
+line-length = 120
+target-version = "py312"
+src = ["server", "test"]
+
+[lint]
+# mistakes (F, B), style (E, W), import order (I), and older or longer ways of writing things (UP, C4, SIM, PIE)
+select = ["E", "F", "W", "B", "I", "UP", "C4", "SIM", "PIE"]
+# files kept open on purpose (SIM115), and layouts that read better than what is suggested (SIM108, SIM117)
+ignore = ["SIM108", "SIM115", "SIM117"]
+
+[lint.per-file-ignores]
+"test/*" = ["E501"]

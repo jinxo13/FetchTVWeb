@@ -3,6 +3,7 @@ import { JSDOM } from 'jsdom';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { ACTIONS } from '../www/js/api.js';
 
 export const modal = { shown: 0, show() { modal.shown++; }, hide() {} };
 export const tabs = { shown: [] };
@@ -45,12 +46,32 @@ export function setupBrowser() {
 }
 
 /** Replaces fetch. `handler(path, params)` returns {ok, status, json} or a plain object (200). */
+const asText = (values) => Object.fromEntries(Object.entries(values).map(([key, value]) => [key, String(value)]));
+
+/** Which change of api.js a request is, with what its address holds, or null: tests name it, not its address */
+function actionAt(method, address) {
+    for (const [name, [itsMethod, template]] of Object.entries(ACTIONS)) {
+        const keys = [...template.matchAll(/{(\w+)}/g)].map((found) => found[1]);
+        const found = method === itsMethod && address.match('^' + template.replace(/{\w+}/g, '([^/]+)') + '$');
+        if (found) {
+            return { name, params: Object.fromEntries(keys.map((key, i) => [key, decodeURIComponent(found[i + 1])])) };
+        }
+    }
+    return null;
+}
+
 export function stubFetch(handler) {
     const calls = [];
     globalThis.fetch = async (url, options = {}) => {
-        const [path, query = ''] = String(url).split('?');
-        const params = Object.fromEntries(new URLSearchParams(query));
-        calls.push(options.body ? { path, params, body: JSON.parse(options.body) } : { path, params });
+        const [address, query = ''] = String(url).split('?');
+        let path = address;
+        let params = Object.fromEntries(new URLSearchParams(query));
+        const action = actionAt(options.method, address);
+        if (action) {
+            path = action.name;
+            params = { ...action.params, ...asText(JSON.parse(options.body || '{}')), ...params };
+        }
+        calls.push(options.body && !action ? { path, params, body: JSON.parse(options.body) } : { path, params });
         const reply = await handler(path, params, options);
         const ok = reply && reply.ok !== undefined ? reply.ok : true;
         const body = reply && reply.ok !== undefined ? reply.json : reply;

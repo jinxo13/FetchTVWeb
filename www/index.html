@@ -79,7 +79,11 @@
         const panel = document.getElementById("fetch-boxes");
         panel.className = "alert alert-warning";
         panel.setAttribute("role", "alert");
-        panel.textContent = "FetchTV unavailable (" + status.error + "). Check the service logs, or the box's ";
+        const switching = status.error === "SWITCHING";
+        if (switching) {
+            setTimeout(() => globalThis.location.reload(), 3000);
+        }
+        panel.textContent = switching ? "The box is being changed. This page opens by itself when it is ready, or see the " : "FetchTV unavailable (" + status.error + "). Check the service logs, or the box's ";
         const link = document.createElement("a");
         link.href = "settings.html";
         link.className = "alert-link";

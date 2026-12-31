@@ -1,3 +1,5 @@
+import {toRequest} from "./api.js";
+
 export default function utils() {
     return {
         getTime,
@@ -130,12 +132,10 @@ function timeRange(start, end) {
     return getTime(start) + ' – ' + getTime(end)
 }
 
-function request(path, params) {
-    return fetch(path + "?" + new URLSearchParams(params),
-    {
-        "method": "GET",
-        "headers": {}
-    })
+/** Asks the server for `path`, or for one of the changes in api.js. `more` is added to fetch's options. */
+function request(path, params, more = {}) {
+    const {url, options} = toRequest(path, params)
+    return fetch(url, {...options, ...more})
     .then(response => {
         if (response.status === 401) {
             // The login has expired (or the server restarted): log in again

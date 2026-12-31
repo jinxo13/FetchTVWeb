@@ -82,13 +82,43 @@ and then `python server/app.py`. Waitress listens on all interfaces on port 5001
 Restrict network access to trusted users and open http://127.0.0.1:5001/index.html locally.
 Run `python -m unittest` for the offline tests (no box or account needed: `test/box_fakes.py`
 stands in for the box's DLNA server, quirks included; the streaming tests use `ffmpeg` if it is installed).
-For coverage: `python -m pip install coverage`, then
+For coverage and the code checks: `python -m pip install -r requirements-dev.txt`, then `ruff check server test`,
 `coverage run --branch --source=server -m unittest` and `coverage report -m`.
 
 ### JavaScript tests
 
 The front end has `node:test` + jsdom tests (Node 20 or later): `npm install`, then `npm test`
 (or `npm run test:coverage`). They run offline against the files in `www/`.
+
+GitHub runs both sets of tests and Ruff on every push to `main` and every pull request
+(`.github/workflows/checks.yml`).
+
+## Changing things from a script
+
+The page talks to the server with plain HTTP, and so can a script that logs in first (`POST /login` with `password`, then
+its cookie). Reading is a GET, such as `/boxes` or `/recordings`. Everything that changes something is one of these. What
+POST and PUT need is sent as JSON; the page's own list is `www/js/api.js`.
+
+| Request | What it does | Needs |
+|---|---|---|
+| `POST /bookings` | Books a programme, on the first box | `epg_program_id`, `program_id`, `epg_channel_id` |
+| `DELETE /boxes/<box>/bookings/<program>` | Cancels a booking, or stops a recording | |
+| `POST /series` | Records a series, on the first box | as a booking, and `series_link` |
+| `DELETE /boxes/<box>/series?series_link=` | Stops recording a series | |
+| `DELETE /boxes/<box>/recordings/<recording>` | Deletes a recording | |
+| `DELETE /boxes/<box>/recordings?recording_ids=1,2` | Deletes several | |
+| `PUT /boxes/<box>/recordings/<recording>/position` | How far it has been watched, in seconds | `position`, `duration` |
+| `POST /boxes/<box>/keys` | Presses a key of the remote | `remote_key` |
+| `PUT /boxes/<box>/channel` | Changes the channel | `channel_id` |
+| `PUT /boxes/<box>/standby` | Standby, or awake | `standby`: true or false |
+| `PUT /channels/<guide id>/favourite` | Makes a channel a favourite, or not | `favourite`: true or false |
+| `PUT /channels/region` | Chooses the region, or none for automatic | `region` |
+| `POST /channel_scan` | Starts a channel scan | `seconds`, `untested` (both optional) |
+| `DELETE /channel_scan` | Stops it | |
+| `DELETE /channel_scan/results` | Forgets what it found | |
+
+`<box>` is the box's `terminal_id`, percent-encoded (`100|AA:BB` is `100%7CAA%3ABB`). Up to v2.1.3 these were GET requests
+with other addresses, which no longer work.
 
 ## Phoenix boxes
 

@@ -1,6 +1,7 @@
 """Finding boxes on the home network: Tvheadend servers (a Phoenix box runs one) and Fetch boxes.
 
-Tvheadend's HTSP port answers `hello` with its name and version before any login, so a search never sends one. A Fetch box describes itself as a media server, also without a login.
+Tvheadend's HTSP port answers `hello` with its name and version before any login, so a search never sends one.
+A Fetch box describes itself as a media server, also without a login.
 """
 from __future__ import annotations
 

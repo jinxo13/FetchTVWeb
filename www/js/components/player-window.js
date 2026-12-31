@@ -1,7 +1,10 @@
+import myUtils from "../utils.js";
 import myStore from "../store.js";
 import myWatch from "../watch.js";
 import myStreamLink from "./stream-link.js";
 import myPlayerRecord from "./player-record.js";
+
+const utils = myUtils();
 
 const { defineComponent } = Vue;
 
@@ -271,8 +274,7 @@ const playerElement = defineComponent({
             watch.savePosition()
         },
         onPageHide() {
-            watch.savePosition((path, params) =>
-                fetch(path + '?' + new URLSearchParams(params), {keepalive: true}))
+            watch.savePosition((path, params) => utils.request(path, params, {keepalive: true}))
         },
         skipAd() {
             if (this.adBreak) {

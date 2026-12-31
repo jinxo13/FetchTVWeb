@@ -151,7 +151,7 @@ class RemoteTests(PhoenixTestCase):
 
         def tuner(name, state, use='Recording or streaming', *reading):
             return {'name': name, 'state': state, 'use': use,
-                    **dict(zip(('frequency', 'strength', 'quality'), reading or (None,) * 3))}
+                    **dict(zip(('frequency', 'strength', 'quality'), reading or (None,) * 3, strict=False))}
         self.page.tuners = [
             tuner('Tuner 1', 'streaming', 'Recording or streaming', 620.5, 65, 98), tuner('Tuner 2', 'idle'),
             tuner('Tuner 3', 'quarantined'), tuner('Tuner 4 (live TV)', 'streaming', 'Live TV', 620.5, 71, 100)]
@@ -179,7 +179,7 @@ class RemoteTests(PhoenixTestCase):
             {'name': 'UHF 41', 'network': 'Aerial', 'iptv_url': 'http://127.0.0.1:9990/mux/620500000/7'}]}
         self.fake.answers['api/mpegts/service/grid'] = {'entries': [
             {'uuid': 's1', 'network': 'Aerial', 'multiplex': 'UHF 41'}, {'uuid': 's2', 'network': 'Internet'}]}
-        for channel, service in zip(self.fake.answers['api/channel/grid']['entries'], ('s1', 's2')):
+        for channel, service in zip(self.fake.answers['api/channel/grid']['entries'], ('s1', 's2'), strict=False):
             channel['services'] = [service]
         path = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'reception.json'
         self.box_client._reception = phoenix.Reception(path)

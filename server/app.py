@@ -1,3 +1,4 @@
+import contextlib
 import functools
 import hashlib
 import hmac
@@ -5,6 +6,7 @@ import ipaddress
 import json
 import logging
 import math
+import os
 import re
 import secrets
 import shutil
@@ -13,8 +15,6 @@ import subprocess
 import tempfile
 import threading
 import time
-from waitress import serve
-import os
 from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlencode
@@ -22,11 +22,13 @@ from urllib.parse import urlencode
 import flask
 import requests
 from dotenv import load_dotenv
-from flask import Flask, request, Response, session, stream_with_context
+from flask import Flask, Response, request, session, stream_with_context
 from pyfetchtv.api.const.message_types import MessageType
 from pyfetchtv.api.const.remote_keys import RemoteKey
 from pyfetchtv.api.fetchtv import FetchTV, new_device_id
 from pyfetchtv.api.fetchtv_box_interface import RecordProgramParameters, RecordSeriesParameters
+from waitress import serve
+from werkzeug.exceptions import HTTPException
 
 import app_release
 import box_reader
@@ -41,13 +43,14 @@ import picture_scan
 import positions
 import pvr_artwork
 import tvheadend
-from release_version import VERSION
 from box_reader import BoxReadError
 from live_buffer import LiveBuffer
+from release_version import VERSION
 
 MAX_FILENAME = 255
 NO_SUCH_BOX = 'No such Box matching the provided terminal_id'
 NO_BOX = 'No Box is available'
+SWITCHING = 'The box is being changed. Try again in a moment.'
 COULD_NOT_READ = 'Could not read %s: %s'
 CANNOT_READ_BOX = 'The recording cannot be read from the box'
 TOO_MANY_STREAMS = 'Too many streams are playing, close one and try again'
@@ -69,8 +72,6 @@ READY_WAIT_SEC = 20
 READY_POLL_SEC = 1.0
 PLAYLIST_TYPE = 'audio/x-mpegurl'
 TS_TYPE = 'video/mp2t'
-# Routes that change something on the box (or are expensive). A browser tells us when a request
-# was made by a page on another site, which must never trigger these.
 # Watching in the browser: ffmpeg turns the box's MPEG transport stream into fragmented MP4
 # (H.264 video and AAC audio), which every browser can play. H.264 video is copied as it is, other
 # video (standard definition is often MPEG-2) is re-encoded, and the audio is always re-encoded.
@@ -110,14 +111,10 @@ direct_slots = threading.BoundedSemaphore(MAX_DIRECT_STREAMS)
 # stream waits a little for a slot. Each stream holds a server thread while it plays: leave enough for the rest.
 STREAM_WAIT_SEC = 5
 SERVER_THREADS = MAX_STREAMS * 2 + MAX_DIRECT_STREAMS + 6
-ACTION_ENDPOINTS = frozenset({
-    'stream', 'stream_info', 'save_position', 'login', 'logout',
-    'send_remote_key', 'set_standby', 'change_channel', 'cancel_recording', 'cancel_series', 'record_series',
-    'record_program', 'delete_recording', 'delete_recordings', 'download',
-    'start_channel_scan', 'stop_channel_scan', 'set_channel_region', 'forget_channel_scan',
-    'save_settings', 'test_settings', 'find_box', 'show_pairing_code', 'pair_box', 'live', 'live_ts',
-    'live_info', 'set_favourite',
-})
+# A browser that can be trusted to tell (over HTTPS) says when a request was made by a page on another site. That must
+# never change anything (any method but the safe ones), nor start one of these.
+EXPENSIVE_ENDPOINTS = frozenset({'stream', 'stream_info', 'download', 'live', 'live_ts', 'live_info'})
+SAFE_METHODS = frozenset({'GET', 'HEAD', 'OPTIONS'})
 # These work with no box connected: they are how one is set up
 SETTINGS_ENDPOINTS = frozenset({'get_settings', 'save_settings', 'test_settings', 'find_box', 'show_pairing_code',
                                 'pair_box'})
@@ -141,14 +138,15 @@ app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax',
                   PERMANENT_SESSION_LIFETIME=timedelta(days=SESSION_DAYS))
 fetchtv: FetchTV | None = None
 startup_error = "NOT_STARTED"
+switching = False  # while the Settings page changes the box: the connection comes and goes
 release_check = app_release.ReleaseCheck(VERSION)
 
 
 @app.get("/health")
 def health():
-    if fetchtv and fetchtv.is_connected:
+    if not switching and fetchtv and fetchtv.is_connected:
         return {"status": "authenticated", "version": VERSION}
-    return {"status": "unavailable", "error": startup_error, "version": VERSION}, 503
+    return {"status": "unavailable", "error": "SWITCHING" if switching else startup_error, "version": VERSION}, 503
 
 
 @app.get("/app_release")
@@ -158,7 +156,8 @@ def newest_app_release():
 
 @app.before_request
 def reject_cross_site_actions():
-    if request.endpoint in ACTION_ENDPOINTS and request.headers.get('Sec-Fetch-Site') == 'cross-site':
+    changes = request.method not in SAFE_METHODS or request.endpoint in EXPENSIVE_ENDPOINTS
+    if changes and request.headers.get('Sec-Fetch-Site') == 'cross-site':
         return __error_response('Cross-site requests are not allowed', 403)
 
 
@@ -290,8 +289,25 @@ def logout():
 def require_login():
     if request.endpoint not in (None, "health", "serve_static", "static", "login", "login_page", "logout", "home",
                                 "newest_app_release"):
-        if request.endpoint not in SETTINGS_ENDPOINTS and (not fetchtv or not fetchtv.is_connected):
+        flask.g.fetchtv = fetchtv
+        if request.endpoint in SETTINGS_ENDPOINTS:
+            return None
+        if switching:
+            return __error_response(SWITCHING, 503)
+        if not fetchtv or not fetchtv.is_connected:
             return health()
+    return None
+
+
+@app.errorhandler(Exception)
+def failed(err: Exception):
+    """A request that fails because the box was changed while it was being answered is to be tried again"""
+    if isinstance(err, HTTPException):
+        return err
+    if flask.g.get('fetchtv') is not fetchtv and request.endpoint not in SETTINGS_ENDPOINTS:
+        logger.warning('%s failed as the box was changed: %r', request.path, err)
+        return __error_response(SWITCHING, 503)
+    raise err
 
 
 logging.basicConfig(
@@ -346,6 +362,19 @@ def __int_arg(name: str, default=None):
         return int(request.args.get(name, default=default))
     except (TypeError, ValueError):
         return None
+
+
+def __posted() -> dict | None:
+    """The JSON sent. Requiring JSON means another site's page cannot send it without asking first."""
+    given = request.get_json(silent=True) if request.is_json else None
+    return given if isinstance(given, dict) else None
+
+
+def __sent(*names: str) -> list[str]:
+    """These values from the JSON sent, as text: true and false for yes and no, '' for one that was not sent"""
+    given = __posted() or {}
+    return [str(value).lower() if isinstance(value, bool) else '' if value is None else str(value)
+            for value in map(given.get, names)]
 
 
 def __first_box():
@@ -403,14 +432,14 @@ def epg():
     results = []
     epg_channels = sorted(fetchtv.epg_channels.values(), key=lambda x: x.name)
     for epg_channel in epg_channels:
-        if str(epg_channel.id) not in my_epg.keys():
+        if str(epg_channel.id) not in my_epg:
             continue
         results.append({
             'channel': epg_channel.to_dict(),
             'regionIds': epg_channel.regions,
             'regions': [region.to_dict() for region in fetchtv.epg_regions.values()
                         if int(region.id) in epg_channel.regions],
-            'programs': [{**prog.to_dict(), **{'epg_channel_id': str(epg_channel.id)}}
+            'programs': [{**prog.to_dict(), 'epg_channel_id': str(epg_channel.id)}
                          for prog in my_epg[str(epg_channel.id)]]
         })
     return __valid_response(results)
@@ -468,12 +497,11 @@ def serve_static(filename):
     return flask.send_from_directory(BASE_DIR, filename)
 
 
-@app.get("/send_remote_key")
-def send_remote_key():
-    remote_key = request.args.get('remote_key', default='')
-    terminal_id = request.args.get('terminal_id', default='')
-    if not remote_key or not terminal_id:
-        return __error_response('remote_key and terminal_id are mandatory parameters', 400)
+@app.post("/boxes/<terminal_id>/keys")
+def send_remote_key(terminal_id: str):
+    remote_key, = __sent('remote_key')
+    if not remote_key:
+        return __error_response('remote_key is needed', 400)
     box = fetchtv.get_box(terminal_id)
     if not box:
         return __error_response(NO_SUCH_BOX, 422)
@@ -572,17 +600,16 @@ def __ask_state_later(terminal_id: str) -> None:
         timer.start()
 
 
-@app.get("/set_standby")
-def set_standby():
+@app.put("/boxes/<terminal_id>/standby")
+def set_standby(terminal_id: str):
     """Puts the box in standby (standby=true) or wakes it (standby=false).
 
     The box only has a power key, which toggles. So it is asked whether it is in standby first, and the key is
     pressed only when it is not already as asked: it can never be toggled the wrong way by a stale state.
     """
-    terminal_id = request.args.get('terminal_id', default='')
-    standby = request.args.get('standby', default='')
-    if not terminal_id or standby not in ('true', 'false'):
-        return __error_response('terminal_id and standby (true or false) are mandatory parameters', 400)
+    standby, = __sent('standby')
+    if standby not in ('true', 'false'):
+        return __error_response('standby (true or false) is needed', 400)
     box = fetchtv.get_box(terminal_id)
     if not box:
         return __error_response(NO_SUCH_BOX, 422)
@@ -616,12 +643,11 @@ def dvb_channels():
     return response
 
 
-@app.get("/change_channel")
-def change_channel():
-    terminal_id = request.args.get('terminal_id', default='')
-    channel_id = request.args.get('channel_id', default='')
-    if not channel_id or not terminal_id:
-        return __error_response('channel_id and terminal_id are mandatory parameters', 400)
+@app.put("/boxes/<terminal_id>/channel")
+def change_channel(terminal_id: str):
+    channel_id, = __sent('channel_id')
+    if not channel_id:
+        return __error_response('channel_id is needed', 400)
     box = fetchtv.get_box(terminal_id)
     if not box:
         return __error_response(NO_SUCH_BOX, 422)
@@ -630,12 +656,8 @@ def change_channel():
     return __valid_response({'result': 'channel changed'})
 
 
-@app.get("/cancel_recording")
-def cancel_recording():
-    terminal_id = request.args.get('terminal_id', default='')
-    program_id = request.args.get('program_id', default='')
-    if not program_id or not terminal_id:
-        return __error_response('program_id and terminal_id are mandatory parameters', 400)
+@app.delete("/boxes/<terminal_id>/bookings/<program_id>")
+def cancel_recording(terminal_id: str, program_id: str):
     box = fetchtv.get_box(terminal_id)
     if not box:
         return __error_response(NO_SUCH_BOX, 422)
@@ -644,13 +666,12 @@ def cancel_recording():
     return __valid_response({'result': 'recording cancelled'})
 
 
-@app.get("/cancel_series")
-def cancel_series():
-    terminal_id = request.args.get('terminal_id', default='')
+@app.delete("/boxes/<terminal_id>/series")
+def cancel_series(terminal_id: str):
     program_id = request.args.get('program_id', default='')
     series_link = request.args.get('series_link', default='')
-    if not terminal_id or not series_link:
-        return __error_response('series_link and terminal_id are mandatory parameters', 400)
+    if not series_link:
+        return __error_response('series_link is needed', 400)
     box = fetchtv.get_box(terminal_id)
     if not box:
         return __error_response(NO_SUCH_BOX, 422)
@@ -659,13 +680,11 @@ def cancel_series():
     return __valid_response({'result': 'series cancelled'})
 
 
-@app.get("/record_series")
+@app.post("/series")
 def record_series():
-    program_id = request.args.get('program_id', default='')
-    series_link = request.args.get('series_link', default='')
-    epg_program_id = request.args.get('epg_program_id', default='')
-    epg_channel_id = request.args.get('epg_channel_id', default='')
-
+    """Records a series, on the first box"""
+    program_id, series_link, epg_program_id, epg_channel_id = __sent(
+        'program_id', 'series_link', 'epg_program_id', 'epg_channel_id')
     if not series_link or not program_id or not epg_program_id:
         return __error_response('series_link, program_id, epg_program_id are mandatory parameters', 400)
     box = __first_box()
@@ -685,11 +704,10 @@ def record_series():
     return __valid_response({'result': 'series linked'})
 
 
-@app.get("/record_program")
+@app.post("/bookings")
 def record_program():
-    epg_program_id = request.args.get('epg_program_id', default='')
-    program_id = request.args.get('program_id', default='')
-    epg_channel_id = request.args.get('epg_channel_id', default='')
+    """Books a programme, on the first box"""
+    epg_program_id, program_id, epg_channel_id = __sent('epg_program_id', 'program_id', 'epg_channel_id')
     if not epg_channel_id or not epg_program_id or not program_id:
         return __error_response('epg_channel_id, epg_program_id and program_id are mandatory parameters', 400)
     box = __first_box()
@@ -706,12 +724,8 @@ def record_program():
     return __valid_response({'result': 'program recording'})
 
 
-@app.get("/delete_recording")
-def delete_recording():
-    terminal_id = request.args.get('terminal_id', default='')
-    recording_id = request.args.get('recording_id', default='')
-    if not recording_id or not terminal_id:
-        return __error_response('recording_id and terminal_id are mandatory parameters', 400)
+@app.delete("/boxes/<terminal_id>/recordings/<recording_id>")
+def delete_recording(terminal_id: str, recording_id: str):
     box = fetchtv.get_box(terminal_id)
     if not box:
         return __error_response(NO_SUCH_BOX, 422)
@@ -726,13 +740,12 @@ def delete_recording():
 MAX_DELETE = 1000
 
 
-@app.get("/delete_recordings")
-def delete_recordings():
+@app.delete("/boxes/<terminal_id>/recordings")
+def delete_recordings(terminal_id: str):
     """Deletes several recordings on one box at once: recording_ids is a comma-separated list"""
-    terminal_id = request.args.get('terminal_id', default='')
     ids = [part.strip() for part in request.args.get('recording_ids', default='').split(',') if part.strip()]
-    if not ids or not terminal_id:
-        return __error_response('recording_ids and terminal_id are mandatory parameters', 400)
+    if not ids:
+        return __error_response('recording_ids is needed', 400)
     if not all(part.isdigit() for part in ids):
         return __error_response('recording_ids must be numbers', 400)
     if len(ids) > MAX_DELETE:
@@ -850,10 +863,8 @@ def feed(source, pipe):
         close = getattr(source, 'close', None)
         if close:
             close()
-        try:
+        with contextlib.suppress(OSError):
             pipe.close()
-        except OSError:
-            pass
 
 
 def fill(held: LiveBuffer, output):
@@ -920,6 +931,11 @@ def __recording_arg():
     recording_id = request.args.get('recording_id', default='')
     if not recording_id or not terminal_id:
         return None, __error_response('recording_id and terminal_id are mandatory parameters', 400)
+    return __recording(terminal_id, recording_id)
+
+
+def __recording(terminal_id: str, recording_id: str):
+    """A box's recording, or an error response"""
     box = fetchtv.get_box(terminal_id)
     if not box:
         return None, __error_response(NO_SUCH_BOX, 422)
@@ -953,7 +969,8 @@ def stream_info():
         'duration': round(timeline.duration, 1) if timeline else None,
         'seekable': timeline is not None,
         'breaks': __ad_breaks(recording),
-        'resume': positions.get(__positions_file(), __position_key()),
+        'resume': positions.get(__positions_file(), __position_key(
+            request.args['terminal_id'], request.args['recording_id'])),
     })
 
 
@@ -961,24 +978,24 @@ def __positions_file() -> Path:
     return DATA_DIR / 'positions.json'
 
 
-def __position_key() -> str:
-    return f"{request.args['terminal_id']}/{request.args['recording_id']}"
+def __position_key(terminal_id: str, recording_id: str) -> str:
+    return f"{terminal_id}/{recording_id}"
 
 
-@app.route('/save_position', methods=['GET'])
-def save_position():
+@app.put("/boxes/<terminal_id>/recordings/<recording_id>/position")
+def save_position(terminal_id: str, recording_id: str):
     """How far a recording has been watched"""
-    _, error = __recording_arg()
+    _, error = __recording(terminal_id, recording_id)
     if error:
         return error
     try:
-        position, duration = float(request.args['position']), float(request.args['duration'])
-    except (KeyError, ValueError):
+        position, duration = map(float, __sent('position', 'duration'))
+    except ValueError:
         position = duration = math.nan
     if not (math.isfinite(position) and math.isfinite(duration) and position >= 0):
         return __error_response('position and duration must be numbers of seconds', 400)
     try:
-        positions.save(__positions_file(), __position_key(), position, duration)
+        positions.save(__positions_file(), __position_key(terminal_id, recording_id), position, duration)
     except OSError as err:
         logger.warning('Could not save %s: %s', __positions_file(), err)
         return __error_response('The position could not be saved', 500)
@@ -1370,9 +1387,9 @@ def best_channels():
     return __valid_response(result)
 
 
-@app.get("/set_channel_region")
+@app.put("/channels/region")
 def set_channel_region():
-    region = request.args.get('region', default='').strip()
+    region = __sent('region')[0].strip()
     names = set(channels.region_names(fetchtv.epg_regions).values())
     if region and region not in names:
         return __error_response('Unknown region: ' + region, 400)
@@ -1380,13 +1397,12 @@ def set_channel_region():
     return __valid_response({'result': 'region set', 'region': region})
 
 
-@app.get("/set_favourite")
-def set_favourite():
+@app.put("/channels/<epg_id>/favourite")
+def set_favourite(epg_id: str):
     """Makes a channel, by its guide id, a favourite or not one"""
-    epg_id = request.args.get('epg_id', default='')
-    favourite = request.args.get('favourite')
-    if not 0 < len(epg_id) <= MAX_ID_LENGTH or favourite not in ('true', 'false'):
-        return __error_response('epg_id and favourite (true or false) are needed', 400)
+    favourite, = __sent('favourite')
+    if len(epg_id) > MAX_ID_LENGTH or favourite not in ('true', 'false'):
+        return __error_response('A channel id and favourite (true or false) are needed', 400)
     try:
         favourites = __channel_settings().set_favourite(epg_id, favourite == 'true')
     except OSError as err:
@@ -1400,17 +1416,21 @@ def channel_scan_status():
     return __valid_response(__scanner().status())
 
 
-@app.get("/start_channel_scan")
+@app.post("/channel_scan")
 def start_channel_scan():
-    seconds = __int_arg('seconds', channel_scan.DEFAULT_SECONDS)
-    if seconds is None or not channel_scan.MIN_SECONDS <= seconds <= channel_scan.MAX_SECONDS:
+    seconds, untested = __sent('seconds', 'untested')
+    try:
+        seconds = int(seconds or channel_scan.DEFAULT_SECONDS)
+    except ValueError:
+        seconds = 0
+    if not channel_scan.MIN_SECONDS <= seconds <= channel_scan.MAX_SECONDS:
         return __error_response(f'seconds must be a number from {channel_scan.MIN_SECONDS} to '
                                 f'{channel_scan.MAX_SECONDS}', 400)
     box = __first_box()
     if not box:
         return __error_response(NO_BOX, 422)
     only = None
-    if request.args.get('untested') == 'true':
+    if untested == 'true':
         __take_old_results(box, channels.region_names(fetchtv.epg_regions))
         only = __untested_ids(box) or None  # none left: all of them again
     if not __scanner().start(box, seconds, only):
@@ -1418,14 +1438,14 @@ def start_channel_scan():
     return __valid_response({'result': 'scan started'})
 
 
-@app.get("/stop_channel_scan")
+@app.delete("/channel_scan")
 def stop_channel_scan():
     if not __scanner().stop():
         return __error_response('No channel scan is running', 409)
     return __valid_response({'result': 'stopping'})
 
 
-@app.get("/forget_channel_scan")
+@app.delete("/channel_scan/results")
 def forget_channel_scan():
     if __scanner().running:
         return __error_response('Stop the channel scan first', 409)
@@ -1522,12 +1542,6 @@ def __settings_response(body: dict, status: int = 200):
     return response
 
 
-def __posted() -> dict | None:
-    """The JSON sent. Requiring JSON means another site's page cannot send it without asking first."""
-    given = request.get_json(silent=True) if request.is_json else None
-    return given if isinstance(given, dict) else None
-
-
 def __phoenix_test(settings: dict) -> dict:
     server = tvheadend.Tvheadend(settings['address'], settings['port'], settings['username'], settings['password'])
     try:
@@ -1618,6 +1632,7 @@ def __connect(settings: dict) -> None:
 @app.post("/settings")
 def save_settings():
     """Tests the settings, keeps them and switches to that box. Settings that do not work are not kept."""
+    global switching
     given = __posted()
     if given is None or given.get('type') not in (connection.FETCH, connection.PHOENIX):
         return __settings_response({'error': 'Send the settings as JSON, with type fetch or phoenix'}, 400)
@@ -1634,10 +1649,12 @@ def save_settings():
                 return __settings_response({'error': test['message'], 'test': test}, 422)
             keep = connection.keep_both(settings, saved)
             connection.save(__connection_file(), keep)
+            switching = True
             __connect(settings)
         else:
             # Fetch cannot be tried without logging in, so the box in use comes back if the login fails
             settings = connection.fetch_settings(given, connection.of_type(saved, connection.FETCH))
+            switching = True
             __connect(settings)
             if not fetchtv.is_connected:
                 error = startup_error
@@ -1650,6 +1667,7 @@ def save_settings():
     except connection.SettingsError as err:
         return __settings_response({'error': str(err)}, 400)
     finally:
+        switching = False
         switch_lock.release()
 
 

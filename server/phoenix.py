@@ -152,7 +152,8 @@ def probe(client: tvheadend.Tvheadend) -> dict:
 
 def tuner_use(stream: str, subscriptions: list) -> dict:
     """What is using the tuner that receives `stream`: {channels, use}"""
-    # an input calls it "<multiplex> in <network>"; a subscription's service is "<input>/<network>/<multiplex>/<channel>"
+    # an input calls it "<multiplex> in <network>"; a subscription's service is
+    # "<input>/<network>/<multiplex>/<channel>"
     mux, _, network = stream.rpartition(' in ')
     users = [item for item in subscriptions if f'/{network}/{mux}/' in str(item.get('service', ''))]
     use = WATCHING_USE if users else ''
@@ -325,7 +326,7 @@ class PhoenixRecordings(Recordings):
 
 
 class PhoenixBox(SetTopBox):
-    def __init__(self, client: 'PhoenixClient', ip_address: str, version: str):
+    def __init__(self, client: PhoenixClient, ip_address: str, version: str):
         super().__init__({
             'sysInfo': {'terminalId': TERMINAL_ID, 'label': 'Phoenix', 'hardwareName': 'Phoenix',
                         'hardwareType': 'Tvheadend'},
@@ -896,7 +897,7 @@ class PhoenixClient:
         busy = [tuner_use(stream, subscriptions) for stream in streams[:total]]
         box.tuners = {'total': total, 'in_use': len(busy), 'busy': busy}
         self._tuner_uses = {self._frequencies.get(stream.rpartition(' in ')[0]): use
-                            for stream, use in zip(streams, busy)}
+                            for stream, use in zip(streams, busy, strict=False)}
 
     def _set_slots(self, box: PhoenixBox, tuners: list) -> None:
         """Takes each tuner as the box's own page gives it, the one kept for the TV as well"""

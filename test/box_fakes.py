@@ -1,4 +1,5 @@
 """A stand-in for the Fetch box's DLNA server, with its quirks (see box_reader), for the tests"""
+import contextlib
 import hashlib
 import http.server
 import json
@@ -106,10 +107,8 @@ class FakeBox:
         handler.send_header('Content-Length', str(total - start))  # more than it sends: it never sends it all
         handler.send_header('Connection', 'close')
         handler.end_headers()
-        try:
+        with contextlib.suppress(OSError):
             handler.wfile.write(body)
-        except OSError:
-            pass
         handler.close_connection = True
 
     def url(self, name: str) -> str:
