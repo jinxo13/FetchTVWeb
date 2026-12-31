@@ -1,1 +1,1 @@
-release_version.py export-subst
+server/release_version.py export-subst

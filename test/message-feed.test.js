@@ -15,7 +15,7 @@ function feedFor(server) {
         }
         let after = Number(params.after ?? 0);
         if (after > Math.max(0, ...server.kept.map((m) => m.sequence))) {
-            after = 0;  // as app.py: the numbering began again, so all that are kept
+            after = 0;  // as server/app.py: the numbering began again, so all that are kept
         }
         const list = server.kept.filter((m) => m.sequence > after);
         return { ok: true, json: async () => list };

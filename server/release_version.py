@@ -7,7 +7,7 @@ from pathlib import Path
 
 def release_version():
     tag = os.getenv('FETCHTVWEB_VERSION') or '$Format:%(describe:tags,match=v[0-9]*)$'
-    root = Path(__file__).resolve().parent
+    root = Path(__file__).resolve().parent.parent
     if tag.startswith('$Format:') and (root / '.git').exists():
         try:
             tag = subprocess.check_output(

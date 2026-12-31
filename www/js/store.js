@@ -122,7 +122,7 @@ function channelChoice() {
     }
 }
 
-// what a box can do if it does not say: what a Fetch box can (as fetch_system.py says of one)
+// what a box can do if it does not say: what a Fetch box can (as server/fetch_system.py says of one)
 const FETCH_ABILITIES = {remote: true, live: false, pending_delete: true, storage: true,
     series_one_channel: false, regions: true, scan_records: true, channel_from_menu: false}
 

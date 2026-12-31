@@ -47,7 +47,8 @@ NO_SUCH_BOX = 'No such Box matching the provided terminal_id'
 NO_BOX = 'No Box is available'
 COULD_NOT_READ = 'Could not read %s: %s'
 CANNOT_READ_BOX = 'The recording cannot be read from the box'
-BASE_DIR = 'www'
+ROOT = Path(__file__).resolve().parent.parent  # holds server/, www/ and, outside Docker, .env
+BASE_DIR = ROOT / 'www'
 LOGIN_PAGE = 'login.html'
 # Logging in: WEB_PASSWORD from .env (not the Fetch PIN). Wrong passwords from one address, or from
 # everywhere, lock logins for a while.
@@ -218,7 +219,7 @@ def home():
 
 @app.get('/login')
 def login_page():
-    page = flask.send_from_directory(os.path.join(app.root_path, BASE_DIR), LOGIN_PAGE)
+    page = flask.send_from_directory(BASE_DIR, LOGIN_PAGE)
     page.headers['Cache-Control'] = 'no-store'
     return page
 
@@ -429,7 +430,7 @@ def find_program():
 @app.get('/<path:filename>')
 def serve_static(filename):
     # send_from_directory refuses paths that escape the directory (404) and unknown files (404)
-    return flask.send_from_directory(os.path.join(app.root_path, BASE_DIR), filename)
+    return flask.send_from_directory(BASE_DIR, filename)
 
 
 @app.get("/send_remote_key")
@@ -1666,7 +1667,7 @@ def shutdown(signum, frame):
 
 
 if __name__ == "__main__":
-    load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
+    load_dotenv(ROOT / ".env")
     DATA_DIR = Path(os.getenv('DATA_DIR', DATA_DIR))
     signal.signal(signal.SIGTERM, shutdown)
     check_web_password()

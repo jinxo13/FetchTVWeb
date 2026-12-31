@@ -1,22 +1,9 @@
 *
 !requirements.txt
-!app.py
-!fetch_system.py
-!release_version.py
-!box_reader.py
-!channels.py
-!channel_scan.py
-!pvr_artwork.py
-!stream_check.py
-!connection.py
-!discovery.py
-!phoenix.py
-!phoenix_page.py
-!phoenix_release.py
-!positions.py
-!picture_scan.py
-!tvheadend.py
+!server/
 !www/
 **/.env*
+**/__pycache__
+**/*.pyc
 
 !local-wheels/
