@@ -27,6 +27,7 @@ from pyfetchtv.api.const.remote_keys import RemoteKey
 from pyfetchtv.api.fetchtv import FetchTV, new_device_id
 from pyfetchtv.api.fetchtv_box_interface import RecordProgramParameters, RecordSeriesParameters
 
+import app_release
 import box_reader
 import channel_scan
 import channels
@@ -113,6 +114,7 @@ app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax',
                   PERMANENT_SESSION_LIFETIME=timedelta(days=SESSION_DAYS))
 fetchtv: FetchTV | None = None
 startup_error = "NOT_STARTED"
+release_check = app_release.ReleaseCheck(VERSION)
 
 
 @app.get("/health")
@@ -120,6 +122,11 @@ def health():
     if fetchtv and fetchtv.is_connected:
         return {"status": "authenticated", "version": VERSION}
     return {"status": "unavailable", "error": startup_error, "version": VERSION}, 503
+
+
+@app.get("/app_release")
+def newest_app_release():
+    return release_check.answer()
 
 
 @app.before_request
@@ -254,7 +261,8 @@ def logout():
 
 @app.before_request
 def require_login():
-    if request.endpoint not in (None, "health", "serve_static", "static", "login", "login_page", "logout", "home"):
+    if request.endpoint not in (None, "health", "serve_static", "static", "login", "login_page", "logout", "home",
+                                "newest_app_release"):
         if request.endpoint not in SETTINGS_ENDPOINTS and (not fetchtv or not fetchtv.is_connected):
             return health()
 

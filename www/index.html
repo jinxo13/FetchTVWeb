@@ -67,9 +67,12 @@
 </main>
 
 <script type="module">
+    import appRelease from "./js/app-release.js";
+
     const response = await fetch("health", {cache: "no-store"});
     const status = await response.json();
     document.getElementById("appVersion").textContent = status.version ? "v" + status.version : "";
+    appRelease().check(document.querySelector(".navbar-brand"));  // not waited for: GitHub may be slow to answer
     if (response.ok) {
         await import("./js/fetch-boxes.js");
     } else {

@@ -37,6 +37,9 @@ short hash. The Docker commands below pass this information into the image.
 For source copies without Git metadata, supply `--build-arg FETCHTVWEB_VERSION=2.1.1`
 using the actual release number. If no version is available the app shows `unknown`.
 
+Beside its version the app says whether it is up to date, or links to the newer release. For that it asks GitHub for
+the latest release when a page is opened, at most every six hours; nothing about you or the box is sent.
+
 ### Docker Compose
 
 With Docker and Compose installed, build the image and start the service.

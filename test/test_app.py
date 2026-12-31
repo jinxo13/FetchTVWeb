@@ -268,6 +268,13 @@ class CrossSiteTests(AppTestCase):
 
 
 class ReadEndpointTests(AppTestCase):
+    def test_the_newest_release_of_the_app(self):
+        answer = {"latest": "9.0.0", "url": "https://example.com", "update": True}
+        with patch.object(app, "release_check", Mock(answer=Mock(return_value=answer))):
+            self.assertEqual(self.get("/app_release").json, answer)
+            with patch.object(app, "fetchtv", None):
+                self.assertEqual(self.get("/app_release").json, answer, "with no box connected too")
+
     def test_health(self):
         self.assertEqual(self.get("/health").json, {"status": "authenticated", "version": app.VERSION})
         self.assertTrue(app.VERSION)
