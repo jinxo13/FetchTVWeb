@@ -7,7 +7,7 @@ import config
 from backends.base import Backend
 from release_version import VERSION
 from scanning import channel_scan, channels
-from services import app_release, pvr_artwork
+from services import app_release, enhancer_artwork
 
 stream_slots = threading.BoundedSemaphore(config.MAX_STREAMS)
 direct_slots = threading.BoundedSemaphore(config.MAX_DIRECT_STREAMS)
@@ -15,8 +15,8 @@ direct_slots = threading.BoundedSemaphore(config.MAX_DIRECT_STREAMS)
 DATA_DIR = Path(os.getenv('DATA_DIR', 'data'))
 channel_settings: channels.ChannelSettings | None = None
 scanner: channel_scan.ChannelScan | None = None
-# Programme pictures from FetchTV-PVR (FETCHTV_PVR_URL in .env), or None for none
-pictures: pvr_artwork.PvrArtwork | None = None
+# Programme pictures from EPG-Art-Enhancer (EPG_ART_ENHANCER_URL in .env), or None for none
+pictures: enhancer_artwork.EnhancerArtwork | None = None
 backend: Backend | None = None  # the box in use
 startup_error = "NOT_STARTED"
 switching = False  # while the Settings page changes the box: the connection comes and goes

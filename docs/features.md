@@ -165,10 +165,12 @@ measured. The best picture is chosen to start with; click another logo to record
 
 - **Watch live** while it is on, **Record** or **Cancel recording**, **Record series** or **Cancel series**.
   Cancelling asks first. Once something is booked, its channel stays highlighted and cannot be changed.
-- **About the show** opens more of what TMDB says about it, when FetchTV-PVR is set up (see
+- **About the show** opens more of what TMDB says about it, when EPG-Art-Enhancer is set up (see
   [Programme pictures](#programme-pictures)).
 
 ### Pictures from a Phoenix box's guide
+
+[Set Phoenix to use the enhanced guide](phoenix.md) to have them on the box too.
 
 A Phoenix box keeps the pictures of its guide with its listings and recordings, and FetchTVWeb shows those first:
 posters and wide stills, each in a frame of its own shape. It needs no setting. Where a programme has none, or it
@@ -180,29 +182,28 @@ An old recording's picture lasts as long as the box keeps it.
 Optionally, the recordings (on each show's heading when grouped by show), and the scheduled and series recordings
 show a poster of the show or movie, and what is on the TV (on Home), the guide's search results and a programme's
 own view (opened to record it) a larger one. The pictures come from
-[FetchTV-PVR](https://github.com/jinxo13/FetchTV-PVR), which looks titles up on TMDB: set `TMDB_API_KEY` there (see
-its "Show and movie pictures (TMDB)" section). Then set its address in `.env`:
+[EPG-Art-Enhancer](https://github.com/jinxo13/epg-art-enhancer), which looks titles up on TMDB: it starts with Docker Compose
+and needs only a TMDB key (see [Setting up](setup.md#better-pictures-and-show-details)). To use one you run elsewhere:
 
 ```dotenv
-FETCHTV_PVR_URL=http://192.168.1.10:5004
+EPG_ART_ENHANCER_URL=http://192.168.1.10:5006
 ```
 
-Only FetchTV-PVR serves these pictures; other PVRs do not. FetchTVWeb fetches each picture from the PVR and passes
-it on, so the browser never needs to reach the PVR, and a page served over HTTPS still shows them. When the PVR does
-not answer, FetchTVWeb stops asking it for a minute and the pages show no pictures until it is back. News and sport
-get no picture. A title's first lookup waits for TMDB, so a long list fills in gradually the first time. Correct a
-wrong match on the PVR's `/artwork` page.
+It works with a Fetch box and with Phoenix. FetchTVWeb fetches each picture from the enhancer and passes it on, so
+the browser never needs to reach it, and a page served over HTTPS still shows them. When it does not answer,
+FetchTVWeb stops asking it for a minute and the pages show no pictures until it is back. News and sport get no
+picture. A title's first lookup waits for TMDB, so a long list fills in gradually the first time. Correct a wrong
+match on the enhancer's `/artwork` page.
 
 A programme's own view and a search result show, under the picture, the show's or movie's TMDB user score, its genres
 and a link to TMDB: to the episode's page when TMDB has it (found by its title, else its description,
 else its season and episode numbers), otherwise to the show or movie. **About the show** (or **movie**) opens the years, seasons, episodes and
-network, or the year and length, the leading cast with their photos (each opens the actor's IMDb page), and what TMDB's overview adds to the guide's synopsis. All of it comes from the PVR's
-`/artwork/details` (a FetchTV-PVR new enough to have it; the episode's page needs a server that gives
-`episode_link`). A recording's or search result's own picture is the episode's where TMDB has it
+network, or the year and length, the leading cast with their photos (each opens the actor's IMDb page), and what TMDB's overview adds to the guide's synopsis. All of it comes from the enhancer's
+`/artwork/details` (the episode's page needs its `episode_link`). A recording's or search result's own picture is the episode's where TMDB has it
 (`/artwork/still`). The show's or movie's wide picture stands behind each search result and recording, faded. Across the
 top of a programme's own view is the episode's picture, else that wide one. Where there is neither, the page looks as it does without one. A recording and a show in the recordings have the same score, genres, facts and overview, with a
 movie's overview behind **More from TMDB**. News and sport get none. A show in the recordings keeps the cast under **More from TMDB**. **Wrong match?**, under **About the show** (or
-**More from TMDB**), searches TMDB and keeps the show or movie you choose (on the PVR, through
+**More from TMDB**), searches TMDB and keeps the show or movie you choose (on the enhancer, through
 its `/artwork` page's requests); the title's pictures and details are then fetched again, and TMDB's replace the
 guide's own picture for it in this browser. This product uses the TMDB API but is not
 endorsed or certified by TMDB.

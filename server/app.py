@@ -16,7 +16,7 @@ import state
 from backends import power
 from release_version import VERSION
 from routes import auth, boxes, channels, guide, playing, recordings, settings
-from services import pvr_artwork
+from services import enhancer_artwork
 from storage import saved_connection
 
 app = Flask(__name__)
@@ -49,7 +49,7 @@ if __name__ == "__main__":
     signal.signal(signal.SIGTERM, shutdown)
     security.check_web_password()
     config.logger.info('FetchTV Web %s starting', VERSION)
-    state.pictures = pvr_artwork.PvrArtwork.from_setting(os.getenv('FETCHTV_PVR_URL'))
+    state.pictures = enhancer_artwork.EnhancerArtwork.from_setting(os.getenv('EPG_ART_ENHANCER_URL'))
     app.wsgi_app = security.ForwardedFor(app.wsgi_app, security.trusted_networks(os.getenv('TRUSTED_PROXIES', '')))
     connections.connect(saved_connection.load(connections.connection_file()))
 

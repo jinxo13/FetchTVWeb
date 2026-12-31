@@ -29,13 +29,18 @@ You need Docker, on the same network as the box.
 
 Keep it on your home network: it controls your box, so do not forward the port to the internet.
 
-## Optional: posters and show details
+## Pictures and show details
 
-Point it at a [FetchTV-PVR](https://github.com/jinxo13/FetchTV-PVR) with a TMDB key, then restart:
+![A search result without and with EPG-Art-Enhancer: the poster, rating and cast appear](screenshots/enhancer_compare.png)
+
+[EPG-Art-Enhancer](https://github.com/jinxo13/epg-art-enhancer) starts with FetchTVWeb. Add a free
+[TMDB API key](https://www.themoviedb.org/settings/api) to `.env`, then run `./restart.sh`:
 
 ```dotenv
-FETCHTV_PVR_URL=http://192.168.1.10:5004
+TMDB_API_KEY=your-key
 ```
+
+Using Phoenix? [Give its guide the same pictures](docs/phoenix.md).
 
 ## More
 

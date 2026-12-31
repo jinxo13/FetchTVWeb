@@ -150,3 +150,27 @@ The wheel is ignored by Git and stays in effect on subsequent local builds, incl
 
 The web client serves Bootstrap 5.3.9, Bootstrap Icons 1.13.2 and Vue 3.5.47
 from `www/js/ext/`.
+
+## Better pictures and show details
+
+With Docker Compose, [EPG-Art-Enhancer](https://github.com/jinxo13/epg-art-enhancer) starts beside FetchTVWeb. For
+posters, show details and cast it needs only a free [TMDB API key](https://www.themoviedb.org/settings/api) in `.env`:
+
+```dotenv
+TMDB_API_KEY=your-key
+```
+
+To have it also make an enhanced TV guide, for Phoenix or another player, add your XMLTV guide and this computer's
+address (change `192.168.1.10`):
+
+```dotenv
+SOURCE_URL=http://guide.example.lan/guide.xml
+PUBLIC_URL=http://192.168.1.10:5006
+BIND_ADDRESS=192.168.1.10
+```
+
+Run `./restart.sh` after changing `.env`. Wrong pictures can be corrected on the programme in FetchTVWeb, or at
+`http://192.168.1.10:5006/artwork`.
+
+If you already run it elsewhere, or use `start.sh`, set `EPG_ART_ENHANCER_URL` to its address. To leave it out
+altogether, run `docker compose up -d fetchtvweb`.

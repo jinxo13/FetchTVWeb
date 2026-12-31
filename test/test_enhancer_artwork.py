@@ -5,14 +5,14 @@ from unittest.mock import Mock
 
 import requests
 
-from services import pvr_artwork
-from services.pvr_artwork import Picture, PvrArtwork
+from services import enhancer_artwork
+from services.enhancer_artwork import EnhancerArtwork, Picture
 
-PVR = 'http://192.0.2.20:5004'
+ENHANCER = 'http://192.0.2.20:5006'
 
 
 def setUpModule():
-    logging.disable(logging.CRITICAL)  # a PVR that does not answer is logged
+    logging.disable(logging.CRITICAL)  # an enhancer that does not answer is logged
 
 
 def tearDownModule():
@@ -36,7 +36,7 @@ class FakeAnswer:
             yield self.body[start:start + size]
 
 
-class FakePvr:
+class FakeEnhancer:
     """Stands in for requests.get: records each request and gives the next answer (or raises it)"""
 
     def __init__(self, *answers):
@@ -61,15 +61,15 @@ class Clock:
 
 class SettingTests(unittest.TestCase):
     def test_unset_means_no_pictures(self):
-        self.assertIsNone(PvrArtwork.from_setting(None))
-        self.assertIsNone(PvrArtwork.from_setting('  '))
+        self.assertIsNone(EnhancerArtwork.from_setting(None))
+        self.assertIsNone(EnhancerArtwork.from_setting('  '))
 
     def test_an_address_that_is_not_http_is_refused(self):
-        for value in ('192.0.2.20:5004', 'ftp://192.0.2.20/', 'http://'):
-            self.assertIsNone(PvrArtwork.from_setting(value), value)
+        for value in ('192.0.2.20:5006', 'ftp://192.0.2.20/', 'http://'):
+            self.assertIsNone(EnhancerArtwork.from_setting(value), value)
 
     def test_the_trailing_slash_is_dropped(self):
-        self.assertEqual(PvrArtwork.from_setting(f' {PVR}/ ').base_url, PVR)
+        self.assertEqual(EnhancerArtwork.from_setting(f' {ENHANCER}/ ').base_url, ENHANCER)
 
 
 class PictureTests(unittest.TestCase):
@@ -77,25 +77,25 @@ class PictureTests(unittest.TestCase):
         self.clock = Clock()
 
     def artwork(self, *answers):
-        self.pvr = FakePvr(*answers)
-        return PvrArtwork(PVR + '/', get=self.pvr, clock=self.clock)
+        self.enhancer = FakeEnhancer(*answers)
+        return EnhancerArtwork(ENHANCER + '/', get=self.enhancer, clock=self.clock)
 
     def test_a_poster_is_passed_on(self):
         picture = self.artwork(FakeAnswer(content_type='image/jpeg; charset=binary')).picture('poster', ' Danger Man ')
         self.assertEqual(picture, Picture(b'jpeg bytes', 'image/jpeg'))
-        self.assertEqual(self.pvr.requests, [(PVR + '/artwork/poster', {'title': 'Danger Man'}, True)])
+        self.assertEqual(self.enhancer.requests, [(ENHANCER + '/artwork/poster', {'title': 'Danger Man'}, True)])
 
     def test_a_landscape_picture(self):
         artwork = self.artwork(FakeAnswer(body=b'png', content_type='image/png'))
         self.assertEqual(artwork.picture('landscape', 'Show'), Picture(b'png', 'image/png'))
-        self.assertEqual(self.pvr.requests[0][0], PVR + '/artwork/landscape')
+        self.assertEqual(self.enhancer.requests[0][0], ENHANCER + '/artwork/landscape')
 
     def test_nothing_is_asked_for_a_bad_kind_or_no_title(self):
         artwork = self.artwork()
         self.assertIsNone(artwork.picture('banner', 'Show'))
         self.assertIsNone(artwork.picture('poster', '  '))
         self.assertIsNone(artwork.picture('poster', None))
-        self.assertEqual(self.pvr.requests, [])
+        self.assertEqual(self.enhancer.requests, [])
 
     def test_no_picture_is_not_a_failure(self):
         artwork = self.artwork(FakeAnswer(status=404), FakeAnswer())
@@ -105,15 +105,15 @@ class PictureTests(unittest.TestCase):
     def test_an_empty_picture_is_none(self):
         self.assertIsNone(self.artwork(FakeAnswer(body=b'')).picture('poster', 'Show'))
 
-    def test_a_pvr_that_does_not_answer_is_left_alone_for_a_while(self):
+    def test_an_enhancer_that_does_not_answer_is_left_alone_for_a_while(self):
         artwork = self.artwork(requests.ConnectTimeout('no answer'), FakeAnswer())
         self.assertIsNone(artwork.picture('poster', 'Show'))
-        self.clock.now += pvr_artwork.RETRY_SEC - 1
+        self.clock.now += enhancer_artwork.RETRY_SEC - 1
         self.assertIsNone(artwork.picture('poster', 'Show'))
-        self.assertEqual(len(self.pvr.requests), 1)
+        self.assertEqual(len(self.enhancer.requests), 1)
         self.clock.now += 1
         self.assertIsNotNone(artwork.picture('poster', 'Show'))
-        self.assertEqual(len(self.pvr.requests), 2)
+        self.assertEqual(len(self.enhancer.requests), 2)
 
     def test_errors_and_wrong_answers_count_as_failures(self):
         for answer in (FakeAnswer(status=500), FakeAnswer(content_type='text/html'), FakeAnswer(content_type=''),
@@ -122,10 +122,10 @@ class PictureTests(unittest.TestCase):
                 artwork = self.artwork(answer, FakeAnswer())
                 self.assertIsNone(artwork.picture('poster', 'Show'))
                 self.assertIsNone(artwork.picture('poster', 'Show'))
-                self.assertEqual(len(self.pvr.requests), 1)
+                self.assertEqual(len(self.enhancer.requests), 1)
 
     def test_a_picture_that_is_too_big_is_dropped(self):
-        body = b'x' * (pvr_artwork.MAX_BYTES + 1)
+        body = b'x' * (enhancer_artwork.MAX_BYTES + 1)
         self.assertIsNone(self.artwork(FakeAnswer(body=body)).picture('poster', 'Show'))
 
 
@@ -134,59 +134,59 @@ class DetailsTests(unittest.TestCase):
         self.clock = Clock()
 
     def artwork(self, *answers):
-        self.pvr = FakePvr(*answers)
-        return PvrArtwork(PVR, get=self.pvr, clock=self.clock)
+        self.enhancer = FakeEnhancer(*answers)
+        return EnhancerArtwork(ENHANCER, get=self.enhancer, clock=self.clock)
 
     def test_details_are_passed_on(self):
         body = json.dumps({'name': 'Bluey', 'genres': ['Animation']}).encode()
         details = self.artwork(FakeAnswer(body=body, content_type='application/json')).details(' Bluey ')
         self.assertEqual(details, {'name': 'Bluey', 'genres': ['Animation']})
-        self.assertEqual(self.pvr.requests, [(PVR + '/artwork/details', {'title': 'Bluey'}, True)])
+        self.assertEqual(self.enhancer.requests, [(ENHANCER + '/artwork/details', {'title': 'Bluey'}, True)])
 
     def test_an_episode_is_passed_on(self):
         artwork = self.artwork(FakeAnswer(body=b'{}', content_type='application/json'))
         artwork.details('Bluey', {'season': '2', 'episode': '5'})
-        self.assertEqual(self.pvr.requests[0][1], {'title': 'Bluey', 'season': '2', 'episode': '5'})
+        self.assertEqual(self.enhancer.requests[0][1], {'title': 'Bluey', 'season': '2', 'episode': '5'})
 
     def test_nothing_known_or_no_title(self):
         artwork = self.artwork(FakeAnswer(status=404), FakeAnswer(body=b'{}'))
         self.assertIsNone(artwork.details('Nothing'))
         self.assertIsNone(artwork.details('  '))
-        self.assertEqual(len(self.pvr.requests), 1)
+        self.assertEqual(len(self.enhancer.requests), 1)
         self.assertEqual(artwork.details('Next'), {}, 'a 404 is not a failure')
 
     def test_bad_answers_give_nothing(self):
-        for body in (b'not json', b'[1, 2]', b'', b'x' * (pvr_artwork.MAX_DETAILS_BYTES + 1)):
+        for body in (b'not json', b'[1, 2]', b'', b'x' * (enhancer_artwork.MAX_DETAILS_BYTES + 1)):
             with self.subTest(body=body[:10]):
                 self.assertIsNone(self.artwork(FakeAnswer(body=body)).details('Show'))
 
-    def test_a_pvr_that_does_not_answer_is_left_alone_for_a_while(self):
+    def test_an_enhancer_that_does_not_answer_is_left_alone_for_a_while(self):
         artwork = self.artwork(requests.ConnectTimeout('no answer'), FakeAnswer(status=500))
         self.assertIsNone(artwork.details('Show'))
         self.assertIsNone(artwork.picture('poster', 'Show'), 'pictures rest too')
-        self.assertEqual(len(self.pvr.requests), 1)
-        self.clock.now += pvr_artwork.RETRY_SEC
+        self.assertEqual(len(self.enhancer.requests), 1)
+        self.clock.now += enhancer_artwork.RETRY_SEC
         self.assertIsNone(artwork.details('Show'))
         self.assertIsNone(artwork.details('Show'), 'a server error rests it again')
-        self.assertEqual(len(self.pvr.requests), 2)
+        self.assertEqual(len(self.enhancer.requests), 2)
 
 
 class MatchTests(unittest.TestCase):
     def test_searching(self):
-        pvr = FakePvr(FakeAnswer(body=b'{"results": [{"tmdb": "tv/9"}]}'), FakeAnswer(status=502),
+        enhancer = FakeEnhancer(FakeAnswer(body=b'{"results": [{"tmdb": "tv/9"}]}'), FakeAnswer(status=502),
                       FakeAnswer(body=b'[]'), OSError('off'))
-        artwork = pvr_artwork.PvrArtwork('http://pvr.example.lan', get=pvr)
+        artwork = enhancer_artwork.EnhancerArtwork('http://enhancer.example.lan', get=enhancer)
         self.assertEqual(artwork.matches('Show', 'words'), [{'tmdb': 'tv/9'}])
-        self.assertEqual(pvr.requests[0][:2],
-                         ('http://pvr.example.lan/artwork/search.json', {'title': 'Show', 'q': 'words'}))
+        self.assertEqual(enhancer.requests[0][:2],
+                         ('http://enhancer.example.lan/artwork/search.json', {'title': 'Show', 'q': 'words'}))
         for _ in range(3):
             self.assertIsNone(artwork.matches('Show', 'words'))
 
     def test_an_actor(self):
         imdb = 'https://www.imdb.com/name/nm0000007/'
-        pvr = FakePvr(FakeAnswer(body=b'{"link": "%s"}' % imdb.encode()), FakeAnswer(status=404),
+        enhancer = FakeEnhancer(FakeAnswer(body=b'{"link": "%s"}' % imdb.encode()), FakeAnswer(status=404),
                       FakeAnswer(body=b'{"link": "https://evil.example/"}'), OSError('off'))
-        artwork = pvr_artwork.PvrArtwork('http://pvr.example.lan', get=pvr)
+        artwork = enhancer_artwork.EnhancerArtwork('http://enhancer.example.lan', get=enhancer)
         self.assertEqual(artwork.person(7), imdb)
         for _ in range(3):
             self.assertEqual(artwork.person(7), 'https://www.themoviedb.org/person/7')
@@ -194,9 +194,9 @@ class MatchTests(unittest.TestCase):
     def test_keeping_a_choice(self):
         answers = [Mock(status_code=303), Mock(status_code=400), OSError('off')]
         post = Mock(side_effect=answers)
-        artwork = pvr_artwork.PvrArtwork('http://pvr.example.lan', post=post)
+        artwork = enhancer_artwork.EnhancerArtwork('http://enhancer.example.lan', post=post)
         self.assertEqual([artwork.choose('Show', 'set', 'tv/9') for _ in answers], [True, False, False])
-        self.assertEqual(post.call_args.args, ('http://pvr.example.lan/artwork',))
+        self.assertEqual(post.call_args.args, ('http://enhancer.example.lan/artwork',))
         self.assertEqual(post.call_args.kwargs['data'], {'title': 'Show', 'action': 'set', 'reference': 'tv/9'})
 
 

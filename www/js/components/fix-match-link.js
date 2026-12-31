@@ -6,7 +6,7 @@ const state = myStore().state
 const utils = myUtils()
 
 /**
- * For a title matched to the wrong show or movie: searches TMDB and keeps the one chosen (on FetchTV-PVR), after
+ * For a title matched to the wrong show or movie: searches TMDB and keeps the one chosen (on EPG-Art-Enhancer), after
  * which the title's pictures and details are fetched again.
  */
 export default function fixMatchLink() {

@@ -1,8 +1,8 @@
-"""Programme pictures from FetchTV-PVR (https://github.com/jinxo13/FetchTV-PVR).
+"""Programme pictures from EPG-Art-Enhancer (https://github.com/jinxo13/epg-art-enhancer).
 
-FetchTV-PVR looks titles up on TMDB and serves their pictures at /artwork/poster and /artwork/landscape. This
-server passes them on, so the browser needs neither the PVR's address nor a way to reach it, and an HTTPS page does
-not load pictures over plain HTTP. When the PVR does not answer, it is not asked again for a while, so pages stay
+EPG-Art-Enhancer looks titles up on TMDB and serves their pictures at /artwork/poster and /artwork/landscape. This
+server passes them on, so the browser needs neither the enhancer's address nor a way to reach it, and an HTTPS page does
+not load pictures over plain HTTP. When the enhancer does not answer, it is not asked again for a while, so pages stay
 quick while it is off.
 """
 from __future__ import annotations
@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 KINDS = ('poster', 'landscape', 'still')  # 'still' is a picture from an episode
 TIMEOUT_SEC = (2, 15)  # connecting, then each read: a first lookup waits for TMDB
-RETRY_SEC = 60  # after the PVR failed to answer, do not ask it again for this long
+RETRY_SEC = 60  # after the enhancer failed to answer, do not ask it again for this long
 MAX_BYTES = 5 * 1024 * 1024
 MAX_DETAILS_BYTES = 64 * 1024
 IMAGE_TYPES = ('image/jpeg', 'image/png', 'image/webp')
@@ -33,8 +33,8 @@ class Picture:
     content_type: str
 
 
-class PvrArtwork:
-    """Asks a FetchTV-PVR at base_url for programme pictures"""
+class EnhancerArtwork:
+    """Asks an EPG-Art-Enhancer at base_url for programme pictures"""
 
     def __init__(self, base_url: str, get=requests.get, clock=time.monotonic, post=requests.post):
         self.base_url = base_url.rstrip('/')
@@ -45,19 +45,19 @@ class PvrArtwork:
         self._down_until = 0.0
 
     @staticmethod
-    def from_setting(value: str | None) -> PvrArtwork | None:
-        """The PVR named by FETCHTV_PVR_URL, or None when it is not set (or is not an http(s) address)"""
+    def from_setting(value: str | None) -> EnhancerArtwork | None:
+        """The enhancer named by EPG_ART_ENHANCER_URL, or None when it is not set (or is not an http(s) address)"""
         value = (value or '').strip()
         if not value:
             return None
         if urlsplit(value).scheme not in ('http', 'https') or not urlsplit(value).netloc:
-            logger.error('FETCHTV_PVR_URL is not an http(s) address, so there are no programme pictures')
+            logger.error('EPG_ART_ENHANCER_URL is not an http(s) address, so there are no programme pictures')
             return None
-        return PvrArtwork(value)
+        return EnhancerArtwork(value)
 
     def picture(self, kind: str, title: str, episode: dict | None = None) -> Picture | None:
         """The picture of a title ('poster' or 'landscape'), or with an episode's numbers, title and description its
-        'still'; None when there is none or the PVR is unavailable"""
+        'still'; None when there is none or the enhancer is unavailable"""
         title = (title or '').strip()
         if kind not in KINDS or not title or self._resting():
             return None
@@ -65,7 +65,7 @@ class PvrArtwork:
             with self._get(f'{self.base_url}/artwork/{kind}', params={'title': title, **(episode or {})},
                            timeout=TIMEOUT_SEC, stream=True) as answer:
                 if answer.status_code == 404:
-                    return None  # no picture for this title, or the PVR has no TMDB key
+                    return None  # no picture for this title, or the enhancer has no TMDB key
                 if answer.status_code != 200:
                     raise requests.HTTPError(f'answered {answer.status_code}')
                 content_type = answer.headers.get('Content-Type', '').split(';')[0].strip().lower()
@@ -78,8 +78,8 @@ class PvrArtwork:
         return Picture(body, content_type) if body else None
 
     def details(self, title: str, episode: dict | None = None) -> dict | None:
-        """What TMDB says about a title's show or movie (FetchTV-PVR's /artwork/details), or None when there is
-        nothing or the PVR is unavailable. With an episode's numbers, title and description, a server that can tell
+        """What TMDB says about a title's show or movie (EPG-Art-Enhancer's /artwork/details), or None when there is
+        nothing or the enhancer is unavailable. With an episode's numbers, title and description, a server that can tell
         also gives the episode's own page (episode_link)."""
         title = (title or '').strip()
         if not title or self._resting():
@@ -88,7 +88,7 @@ class PvrArtwork:
             with self._get(f'{self.base_url}/artwork/details', params={'title': title, **(episode or {})},
                            timeout=TIMEOUT_SEC, stream=True) as answer:
                 if answer.status_code == 404:
-                    return None  # no match, or a PVR without TMDB or too old to have details
+                    return None  # no match, or an enhancer without TMDB or too old to have details
                 if answer.status_code != 200:
                     raise requests.HTTPError(f'answered {answer.status_code}')
                 body = self._read(answer, MAX_DETAILS_BYTES)
@@ -97,49 +97,49 @@ class PvrArtwork:
             self._rest(err)
             return None
         except ValueError:
-            logger.warning('FetchTV-PVR sent details of %s that are not JSON', title)
+            logger.warning('EPG-Art-Enhancer sent details of %s that are not JSON', title)
             return None
         return details if isinstance(details, dict) else None
 
     def matches(self, title: str, query: str) -> list | None:
         """TMDB's shows and movies for `query`, from which the right one for `title` can be chosen; None when the
-        PVR cannot say"""
+        enhancer cannot say"""
         try:
             with self._get(f'{self.base_url}/artwork/search.json', params={'title': title, 'q': query},
                            timeout=TIMEOUT_SEC, stream=True) as answer:
                 if answer.status_code != 200:
-                    logger.warning('FetchTV-PVR could not search TMDB: it answered %s', answer.status_code)
+                    logger.warning('EPG-Art-Enhancer could not search TMDB: it answered %s', answer.status_code)
                     return None
                 body = self._read(answer, MAX_DETAILS_BYTES)
             results = json.loads(body)['results'] if body else None
         except (OSError, ValueError, KeyError, TypeError) as err:
-            logger.warning('FetchTV-PVR could not search TMDB: %s', err)
+            logger.warning('EPG-Art-Enhancer could not search TMDB: %s', err)
             return None
         return results if isinstance(results, list) else None
 
     def choose(self, title: str, action: str, reference: str = '') -> bool:
-        """Keeps a title's match on the PVR: 'set' to a TMDB show or movie, or back to 'automatic'"""
+        """Keeps a title's match on the enhancer: 'set' to a TMDB show or movie, or back to 'automatic'"""
         try:
             answer = self._post(f'{self.base_url}/artwork', data={'title': title, 'action': action,
                                                                  'reference': reference},
                                 timeout=TIMEOUT_SEC, allow_redirects=False)
         except OSError as err:
-            logger.warning('FetchTV-PVR did not take the match: %s', err)
+            logger.warning('EPG-Art-Enhancer did not take the match: %s', err)
             return False
         if answer.status_code != 303:  # it sends the browser back to its page when the change is made
-            logger.warning('FetchTV-PVR did not take the match: it answered %s', answer.status_code)
+            logger.warning('EPG-Art-Enhancer did not take the match: it answered %s', answer.status_code)
             return False
         return True
 
     def person(self, person: int) -> str:
-        """An actor's IMDb page, as the PVR knows it; TMDB's page of them when it cannot say"""
+        """An actor's IMDb page, as the enhancer knows it; TMDB's page of them when it cannot say"""
         try:
             with self._get(f'{self.base_url}/artwork/person', params={'id': person}, timeout=TIMEOUT_SEC,
                            stream=True) as answer:
                 body = self._read(answer, MAX_DETAILS_BYTES) if answer.status_code == 200 else None
             link = str(json.loads(body)['link']) if body else ''
         except (OSError, ValueError, KeyError, TypeError) as err:
-            logger.warning('FetchTV-PVR could not say where to read about an actor: %s', err)
+            logger.warning('EPG-Art-Enhancer could not say where to read about an actor: %s', err)
             link = ''
         if link.startswith(('https://www.imdb.com/name/', 'https://www.themoviedb.org/person/')):
             return link
@@ -151,7 +151,7 @@ class PvrArtwork:
         for chunk in answer.iter_content(64 * 1024):
             body += chunk
             if len(body) > limit:
-                logger.warning('An answer from FetchTV-PVR is over %d bytes: not used', limit)
+                logger.warning('An answer from EPG-Art-Enhancer is over %d bytes: not used', limit)
                 return None
         return bytes(body)
 
@@ -162,4 +162,4 @@ class PvrArtwork:
     def _rest(self, err: Exception) -> None:
         with self._lock:
             self._down_until = self._clock() + RETRY_SEC
-        logger.warning('FetchTV-PVR did not give a picture (%s): not asking again for %d seconds', err, RETRY_SEC)
+        logger.warning('EPG-Art-Enhancer did not give a picture (%s): not asking again for %d seconds', err, RETRY_SEC)

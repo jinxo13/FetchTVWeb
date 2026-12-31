@@ -10,7 +10,7 @@ export default function programmeAbout() {
     return {aboutElement};
 }
 
-// news and sport get no details (FetchTV-PVR does not match their generic titles)
+// news and sport get no details (EPG-Art-Enhancer does not match their generic titles)
 const SKIPPED_GENRES = ['news', 'sport']
 const ENDED = new Set(['Ended', 'Canceled'])
 
@@ -63,7 +63,7 @@ const castList = {
 };
 
 /**
- * What TMDB says about a programme's show or movie, from FetchTV-PVR (through /artwork_details): its score, genres,
+ * What TMDB says about a programme's show or movie, from EPG-Art-Enhancer (through /artwork_details): its score, genres,
  * years, seasons, network and overview. Nothing is shown while there are none. The guide's description, which may be
  * given as the content, stands before the overview and is shown whatever TMDB has.
  */

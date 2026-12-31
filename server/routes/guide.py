@@ -8,7 +8,7 @@ from flask import Blueprint, Response, request
 
 import replies
 import state
-from services import pvr_artwork
+from services import enhancer_artwork
 
 bp = Blueprint('guide', __name__)
 
@@ -92,23 +92,23 @@ def _asked_episode() -> dict:
 
 @bp.get("/artwork_status")
 def artwork_status():
-    """Whether programme pictures can be asked for: FETCHTV_PVR_URL is set"""
+    """Whether programme pictures can be asked for: EPG_ART_ENHANCER_URL is set"""
     return replies.valid_response({'enabled': state.pictures is not None})
 
 
 @bp.get("/artwork")
 def artwork():
-    """A programme's picture from FetchTV-PVR: kind 'poster' (portrait) or 'landscape' by title, or 'still' from an
+    """A programme's picture from EPG-Art-Enhancer: kind 'poster' (portrait) or 'landscape' by title, or 'still' from an
     episode, by title, season, episode and subtitle"""
     kind = request.args.get('kind', 'poster')
-    if kind not in pvr_artwork.KINDS:
+    if kind not in enhancer_artwork.KINDS:
         return replies.error_response('kind must be poster, landscape or still', 400)
     episode = _asked_episode() if kind == 'still' else {}
     picture = state.pictures.picture(kind, request.args.get('title', ''), episode) if state.pictures else None
     if picture is None:
         return Response(status=404, headers={'Cache-Control': 'no-store'})
     return Response(picture.body, mimetype=picture.content_type,
-                    headers={'Cache-Control': 'private, ' + pvr_artwork.CACHE_CONTROL})
+                    headers={'Cache-Control': 'private, ' + enhancer_artwork.CACHE_CONTROL})
 
 
 @bp.get("/artwork_matches")
@@ -150,7 +150,7 @@ def cast_link():
 
 @bp.get("/artwork_details")
 def artwork_details():
-    """What TMDB says about a programme's show or movie, from FetchTV-PVR, by title"""
+    """What TMDB says about a programme's show or movie, from EPG-Art-Enhancer, by title"""
     details = state.pictures.details(request.args.get('title', ''), _asked_episode()) if state.pictures else None
     if details is None:
         return Response(status=404, headers={'Cache-Control': 'no-store'})

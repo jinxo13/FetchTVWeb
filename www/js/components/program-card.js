@@ -21,7 +21,7 @@ export default function programCard() {
     return {programElement};
 }
 
-// news and sport have no details to show (FetchTV-PVR does not match their generic titles)
+// news and sport have no details to show (EPG-Art-Enhancer does not match their generic titles)
 const NO_DETAILS = ['news', 'sport']
 
 /**

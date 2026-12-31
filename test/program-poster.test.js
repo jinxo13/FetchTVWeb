@@ -41,7 +41,7 @@ test('a poster is asked for by title, and loads only when it scrolls into view',
     assert.equal(img.getAttribute('alt'), '');
 });
 
-test('there are no posters while the server has no FETCHTV_PVR_URL', () => {
+test('there are no posters while the server has no EPG_ART_ENHANCER_URL', () => {
     state.artworkEnabled = false;
     view = mount(posterElement, { title: 'Bluey' });
     assert.equal(poster(view.root), null);
@@ -156,7 +156,7 @@ test('a recording shows the picture from its episode, or else the guide\'s', asy
     assert.equal(src(), 'guide_picture?id=3');
 });
 
-test('the guide\'s own picture is shown first, whatever the genre and without FETCHTV_PVR_URL', () => {
+test('the guide\'s own picture is shown first, whatever the genre and without EPG_ART_ENHANCER_URL', () => {
     state.artworkEnabled = false;
     view = mount(posterElement, { title: 'ABC News', genre: 'News', picture: 'guide_picture?id=7' });
     assert.equal(poster(view.root).getAttribute('src'), 'guide_picture?id=7');
@@ -205,7 +205,7 @@ test('the picture behind a recording is the show\'s, or none', async () => {
     assert.equal(backdrop(view.root), null);
 });
 
-test('there is no picture behind anything without FETCHTV_PVR_URL', () => {
+test('there is no picture behind anything without EPG_ART_ENHANCER_URL', () => {
     state.artworkEnabled = false;
     view = mount(recordingElement, { recording: recording(), type: 'stored' });
     assert.equal(backdrop(view.root), null);

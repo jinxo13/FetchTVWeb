@@ -7,6 +7,9 @@ services:
     restart: always
     env_file:
       - .env
+    environment:
+      # The enhancer below, unless .env names another
+      EPG_ART_ENHANCER_URL: ${EPG_ART_ENHANCER_URL:-http://epg-art-enhancer:8080}
     # The channel scan's results and the chosen region
     volumes:
       - fetchtvweb-data:/data
@@ -27,5 +30,26 @@ services:
           cpus: "4.0"
           memory: 768M
 
+  # Pictures, show details and an enhanced TV guide: it needs TMDB_API_KEY in .env, and does nothing without it.
+  # See "Better pictures and show details" in docs/setup.md
+  epg-art-enhancer:
+    build: https://github.com/jinxo13/epg-art-enhancer.git#main
+    restart: unless-stopped
+    environment:
+      SOURCE_URL: ${SOURCE_URL:-}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
+      IPTV_URL: ${IPTV_URL:-}
+      TZ: ${TZ:-UTC}
+    # For Phoenix and other players. Its corrections page has no login: a LAN address only
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${EPG_PORT:-5006}:8080"
+    volumes:
+      - epg-art-enhancer-data:/data
+    logging:
+      options: {max-size: "10m", max-file: "3"}
+    mem_limit: 768m
+
 volumes:
   fetchtvweb-data:
+  epg-art-enhancer-data:

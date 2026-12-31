@@ -9,16 +9,16 @@ export default function programPoster() {
     return {posterElement};
 }
 
-// titles FetchTV-PVR had no picture for, so they are not asked for again while the page is open
+// titles EPG-Art-Enhancer had no picture for, so they are not asked for again while the page is open
 const missing = new Set()
-// news and sport get no picture (FetchTV-PVR would not match their generic titles)
+// news and sport get no picture (EPG-Art-Enhancer would not match their generic titles)
 const SKIPPED_GENRES = ['news', 'sport']
 
 /**
  * A programme's picture. With an `episode`, the picture from that episode comes first, when the server can tell which
  * it is (/artwork?kind=still). Otherwise, `picture` is the guide's own (a Phoenix box has one for listings and recordings), shown in
  * a frame of its shape: wide stills as well as posters. Without one, or when it fails to load, the show's or movie's
- * poster from FetchTV-PVR (through /artwork), shown when the server has FETCHTV_PVR_URL set. It disappears when
+ * poster from EPG-Art-Enhancer (through /artwork), shown when the server has EPG_ART_ENHANCER_URL set. It disappears when
  * there is neither. `large` is twice the size.
  */
 const posterElement = defineComponent({

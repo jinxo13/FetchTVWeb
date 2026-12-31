@@ -61,7 +61,7 @@ const state = reactive({
     recordings: [],
     // false until the list of recordings has first arrived from the server
     recordingsLoaded: false,
-    // the server passes on programme pictures from FetchTV-PVR (from /artwork_status)
+    // the server passes on programme pictures from EPG-Art-Enhancer (from /artwork_status)
     artworkEnabled: false,
     // for each title whose match was changed, a number that goes into its picture addresses, so that the browser
     // does not show the old pictures it kept

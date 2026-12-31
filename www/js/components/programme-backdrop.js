@@ -11,13 +11,13 @@ export default function programmeBackdrop() {
 
 // pictures the server did not have, so they are not asked for again while the page is open
 const missing = new Set()
-// news and sport get none (FetchTV-PVR does not match their generic titles)
+// news and sport get none (EPG-Art-Enhancer does not match their generic titles)
 const SKIPPED_GENRES = ['news', 'sport']
 
 /**
  * A picture to stand behind a programme or recording: the episode's own, when the server can tell which episode it
  * is, else the show's or movie's wide picture. Nothing is shown when there is neither, or while the server has no
- * FETCHTV_PVR_URL. `shown` says whether there is one on the page.
+ * EPG_ART_ENHANCER_URL. `shown` says whether there is one on the page.
  */
 const backdropElement = defineComponent({
     props: {

@@ -1,7 +1,7 @@
 # Screenshots
 
 The boxes, channels, listings and recordings shown are made up; the shows are real. The posters and show details are
-from TMDB, and appear when [FetchTV-PVR](https://github.com/jinxo13/FetchTV-PVR) is connected (`FETCHTV_PVR_URL`).
+from TMDB, and appear when [EPG-Art-Enhancer](https://github.com/jinxo13/epg-art-enhancer) is connected (`EPG_ART_ENHANCER_URL`).
 The dark theme follows the system's setting (the half-circle button at the top right switches it); the last one shows
 the light theme.
 

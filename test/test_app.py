@@ -38,7 +38,7 @@ from backends.fetch import FetchBackend
 from box_fakes import FakeBox, FakePhoenixPage, FakeTvheadend, clocked_stream
 from routes import playing, recordings
 from scanning import channel_scan, channels, picture_scan
-from services import phoenix_release, pvr_artwork
+from services import enhancer_artwork, phoenix_release
 from storage import saved_connection
 from streaming import box_reader, ffmpeg
 from test_phoenix import FILM, NEWS, library
@@ -205,7 +205,7 @@ class StartupTests(unittest.TestCase):
 
 class ArtworkTests(AppTestCase):
     def use_pictures(self, picture):
-        pictures = Mock(spec=pvr_artwork.PvrArtwork)
+        pictures = Mock(spec=enhancer_artwork.EnhancerArtwork)
         pictures.picture.return_value = picture
         self.enterContext(patch.object(state, "pictures", pictures))
         return pictures
@@ -241,13 +241,13 @@ class ArtworkTests(AppTestCase):
         self.enterContext(patch.object(state, "pictures", None))
         self.assertEqual(self.get("/cast_link", id="7").status_code, 404)
 
-    def test_off_without_fetchtv_pvr_url(self):
+    def test_off_without_an_enhancer_url(self):
         self.enterContext(patch.object(state, "pictures", None))
         self.assertEqual(self.get("/artwork_status").json, {"enabled": False})
         self.assertEqual(self.get("/artwork", title="Show").status_code, 404)
 
     def test_a_poster_is_passed_on(self):
-        pictures = self.use_pictures(pvr_artwork.Picture(b"jpeg", "image/jpeg"))
+        pictures = self.use_pictures(enhancer_artwork.Picture(b"jpeg", "image/jpeg"))
         self.assertEqual(self.get("/artwork_status").json, {"enabled": True})
         response = self.get("/artwork", title="Show")
         self.assertEqual((response.status_code, response.data, response.mimetype), (200, b"jpeg", "image/jpeg"))
@@ -272,7 +272,7 @@ class ArtworkTests(AppTestCase):
         self.assertEqual((response.status_code, response.json), (200, {"name": "Bluey", "seasons": 3}))
         self.assertEqual(response.headers["Cache-Control"], "private, max-age=3600")
         pictures.details.assert_called_once_with("Bluey", {})
-        pictures.picture.return_value = pvr_artwork.Picture(b"jpeg", "image/jpeg")
+        pictures.picture.return_value = enhancer_artwork.Picture(b"jpeg", "image/jpeg")
         self.get("/artwork", kind="still", title="Bluey", season="2", episode="5")
         pictures.picture.assert_called_with("still", "Bluey", {"season": "2", "episode": "5"})
         self.get("/artwork_details", title="Bluey", season="2", episode="5", other="x")
@@ -280,12 +280,12 @@ class ArtworkTests(AppTestCase):
         pictures.details.return_value = None
         self.assertEqual(self.get("/artwork_details", title="News").status_code, 404)
 
-    def test_no_details_without_fetchtv_pvr_url(self):
+    def test_no_details_without_an_enhancer_url(self):
         self.enterContext(patch.object(state, "pictures", None))
         self.assertEqual(self.get("/artwork_details", title="Bluey").status_code, 404)
 
     def test_needs_a_login(self):
-        self.use_pictures(pvr_artwork.Picture(b"jpeg", "image/jpeg"))
+        self.use_pictures(enhancer_artwork.Picture(b"jpeg", "image/jpeg"))
         with self.http.session_transaction() as session:
             session.clear()
         self.assertEqual(self.get("/artwork", title="Show").status_code, 401)
