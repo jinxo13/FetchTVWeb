@@ -74,6 +74,10 @@ class Backend(ABC):
     def moved(self, url: str) -> str:
         """An address the box gives, as it should be asked for"""
 
+    def picture(self, image_id: int) -> tuple | None:
+        """(picture, type) for a programme's picture the app has to serve, or None"""
+        return None
+
     def live_url(self, channel_id: int):
         """Where to read a channel as it is broadcast, or None when it cannot be watched so"""
         return None

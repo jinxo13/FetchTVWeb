@@ -1629,3 +1629,25 @@ test('a Phoenix box says whether a newer version is out', () => {
     assert.equal(show('', '2026.01.31 build 10'), 'Latest Phoenix release: 2026.01.31 build 10', 'not paired');
     assert.equal(view.root.querySelector('.box-release a').getAttribute('href'), url);
 });
+
+test('the Channels page shows what is on each channel now', async () => {
+    const { channelsElement } = (await import('../www/js/components/channels-card.js')).default();
+    const channel = (id) => ({ channel_id: String(id), epg_id: id, number: String(id), name: 'Channel ' + id,
+        status: 'listed', hd: false, alternatives: [] });
+    const now = Date.now();
+    stubFetch((path) => {
+        if (path === 'on_now') {
+            return { 1: { title: 'The News', start: now - 60000, end: now + 60000 },
+                2: { title: 'Over', start: now - 120000, end: now - 60000 } };
+        }
+        return path === 'channels' ? { source: 'listing', ids: 2, regions: [], not_working: [],
+            channels: [channel(1), channel(2)] } : {};
+    });
+    const view = mount(channelsElement);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const on = [...view.root.querySelectorAll('.item-row .programme-title')];
+    assert.equal(on.length, 1, 'only what has not ended');
+    assert.match(on[0].textContent, /The News\s+· Until /);
+    state.bestChannels = null;
+    view.unmount();
+});

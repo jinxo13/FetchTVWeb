@@ -17,6 +17,33 @@ export default function createStore() {
     };
 }
 
+const VERSIONS_KEY = 'artworkVersions'
+
+function keptVersions() {
+    try {
+        const kept = JSON.parse(globalThis.localStorage?.getItem(VERSIONS_KEY) || '{}')
+        return kept && typeof kept === 'object' ? kept : {}
+    } catch {
+        return {}
+    }
+}
+
+/** Call after a title's match has changed: its pictures and details are then asked for afresh */
+export function artworkChanged(state, title) {
+    state.artworkVersions[title] = Date.now()
+    try {
+        globalThis.localStorage?.setItem(VERSIONS_KEY, JSON.stringify(state.artworkVersions))
+    } catch (err) {
+        console.log('The change is not remembered: ' + err)
+    }
+}
+
+/** What to add to the address of a title's pictures or details */
+export function artworkVersion(state, title) {
+    const v = state.artworkVersions[title]
+    return v ? {v} : {}
+}
+
 const { reactive } = Vue
 // whether every channel id is shown (see channelChoice)
 const SHOW_ALL_KEY = 'fetchtvweb.allChannels'
@@ -36,6 +63,9 @@ const state = reactive({
     recordingsLoaded: false,
     // the server passes on programme pictures from FetchTV-PVR (from /artwork_status)
     artworkEnabled: false,
+    // for each title whose match was changed, a number that goes into its picture addresses, so that the browser
+    // does not show the old pictures it kept
+    artworkVersions: keptVersions(),
     // the day the guide shows ('' for today), as sent to the server
     epgForDate: '',
     // the best id for each channel, from /channels (null until it arrives)

@@ -210,6 +210,37 @@ class ArtworkTests(AppTestCase):
         self.enterContext(patch.object(state, "pictures", pictures))
         return pictures
 
+    def test_a_wrong_match_is_put_right(self):
+        pictures = self.use_pictures(None)
+        pictures.matches.return_value = [{"tmdb": "tv/9"}]
+        self.assertEqual(self.get("/artwork_matches", title="Show").json, {"results": [{"tmdb": "tv/9"}]})
+        pictures.matches.assert_called_with("Show", "Show")
+        pictures.matches.return_value = None
+        self.assertEqual(self.get("/artwork_matches", title="Show", q="x").status_code, 502)
+        put = self.http.put
+        pictures.choose.return_value = True
+        chosen = {"title": "Show", "action": "set", "reference": "tv/9"}
+        self.assertEqual(put("/artwork_match", json=chosen).status_code, 200)
+        pictures.choose.assert_called_with("Show", "set", "tv/9")
+        for wrong in ({**chosen, "title": ""}, {**chosen, "reference": "tv/../1"}, {**chosen, "action": "none"}, []):
+            self.assertEqual(put("/artwork_match", json=wrong).status_code, 400, wrong)
+        self.assertEqual(put("/artwork_match", json=chosen, headers={"Sec-Fetch-Site": "cross-site"}).status_code, 403)
+        pictures.choose.return_value = False
+        self.assertEqual(put("/artwork_match", json=chosen).status_code, 502)
+        self.enterContext(patch.object(state, "pictures", None))
+        self.assertEqual(put("/artwork_match", json=chosen).status_code, 404)
+        self.assertEqual(self.get("/artwork_matches", title="Show").status_code, 404)
+
+    def test_an_actor_is_linked_to(self):
+        pictures = self.use_pictures(None)
+        pictures.person.return_value = "https://www.imdb.com/name/nm0000007/"
+        response = self.get("/cast_link", id="7")
+        self.assertEqual((response.status_code, response.location), (302, pictures.person.return_value))
+        pictures.person.assert_called_with(7)
+        self.assertEqual(self.get("/cast_link", id="x").status_code, 404)
+        self.enterContext(patch.object(state, "pictures", None))
+        self.assertEqual(self.get("/cast_link", id="7").status_code, 404)
+
     def test_off_without_fetchtv_pvr_url(self):
         self.enterContext(patch.object(state, "pictures", None))
         self.assertEqual(self.get("/artwork_status").json, {"enabled": False})
@@ -221,13 +252,13 @@ class ArtworkTests(AppTestCase):
         response = self.get("/artwork", title="Show")
         self.assertEqual((response.status_code, response.data, response.mimetype), (200, b"jpeg", "image/jpeg"))
         self.assertEqual(response.headers["Cache-Control"], "private, max-age=86400")
-        pictures.picture.assert_called_once_with("poster", "Show")
+        pictures.picture.assert_called_once_with("poster", "Show", {})
 
     def test_a_landscape_picture_and_no_picture(self):
         pictures = self.use_pictures(None)
         response = self.get("/artwork", kind="landscape", title="News")
         self.assertEqual((response.status_code, response.headers["Cache-Control"]), (404, "no-store"))
-        pictures.picture.assert_called_once_with("landscape", "News")
+        pictures.picture.assert_called_once_with("landscape", "News", {})
 
     def test_a_bad_kind_is_refused(self):
         pictures = self.use_pictures(None)
@@ -240,7 +271,12 @@ class ArtworkTests(AppTestCase):
         response = self.get("/artwork_details", title="Bluey")
         self.assertEqual((response.status_code, response.json), (200, {"name": "Bluey", "seasons": 3}))
         self.assertEqual(response.headers["Cache-Control"], "private, max-age=3600")
-        pictures.details.assert_called_once_with("Bluey")
+        pictures.details.assert_called_once_with("Bluey", {})
+        pictures.picture.return_value = pvr_artwork.Picture(b"jpeg", "image/jpeg")
+        self.get("/artwork", kind="still", title="Bluey", season="2", episode="5")
+        pictures.picture.assert_called_with("still", "Bluey", {"season": "2", "episode": "5"})
+        self.get("/artwork_details", title="Bluey", season="2", episode="5", other="x")
+        pictures.details.assert_called_with("Bluey", {"season": "2", "episode": "5"})
         pictures.details.return_value = None
         self.assertEqual(self.get("/artwork_details", title="News").status_code, 404)
 
@@ -282,6 +318,8 @@ GET /active_recordings 401 no yes 503
 GET /app_release 401 no yes yes
 GET /artwork 401 no yes 503
 GET /artwork_details 401 no yes 503
+PUT /artwork_match 401 no 403 503
+GET /artwork_matches 401 no yes 503
 GET /artwork_status 401 no yes 503
 POST /bookings 401 no 403 503
 GET /boxes 401 no yes 503
@@ -293,6 +331,7 @@ DELETE /boxes/<terminal_id>/recordings/<recording_id> 401 no 403 503
 PUT /boxes/<terminal_id>/recordings/<recording_id>/position 401 no 403 503
 DELETE /boxes/<terminal_id>/series 401 no 403 503
 PUT /boxes/<terminal_id>/standby 401 no 403 503
+GET /cast_link 401 no yes 503
 DELETE /channel_scan 401 no 403 503
 GET /channel_scan 401 no yes 503
 POST /channel_scan 401 no 403 503
@@ -306,6 +345,7 @@ GET /dvb_channels 401 no yes 503
 GET /epg 401 no yes 503
 GET /epg_regions 401 no yes 503
 GET /find_program 401 no yes 503
+GET /guide_picture 401 no yes 503
 GET /health yes yes yes yes
 GET /live 401 yes 403 503
 GET /live.m3u 401 no yes 503
@@ -519,7 +559,7 @@ class ActionEndpointTests(AppTestCase):
         rules = {rule.endpoint.rpartition(".")[2]: [next(iter(rule.methods - {"HEAD", "OPTIONS"})), rule.rule.strip("/")]
                  for rule in app.app.url_map.iter_rules()}
         actions = page_actions()
-        self.assertEqual(len(actions), 15)
+        self.assertEqual(len(actions), 16)
         self.assertEqual({name: rules.get(name) for name in actions}, actions)
 
     def test_the_addresses(self):
@@ -1959,6 +1999,12 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual((logo.status_code, logo.mimetype), (200, "image/png"))
             self.assertIn("sandbox", logo.headers["Content-Security-Policy"])
         self.assertEqual(self.http.get("/logo?channel_id=1").status_code, 404)
+        self.fake.files["imagecache/7"] = b"\xff\xd8\xff..."
+        with self.http.get("/guide_picture?id=7") as picture:
+            self.assertEqual((picture.status_code, picture.mimetype), (200, "image/jpeg"))
+            self.assertIn("sandbox", picture.headers["Content-Security-Policy"])
+        for query in ("?id=8", "?id=x", "?id=-1", ""):
+            self.assertEqual(self.http.get("/guide_picture" + query).status_code, 404, query)
 
         recording = {"terminal_id": "phoenix", "recording_id": film}
         info = self.http.get("/stream_info", query_string=recording).json

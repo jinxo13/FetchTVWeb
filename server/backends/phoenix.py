@@ -52,6 +52,7 @@ ALL = 100_000  # Tvheadend's lists give 50 entries unless asked for more
 FIND_MIN_MATCH = 0.2
 UUID = re.compile(r'[0-9a-f]{32}')
 IMAGE_PATH = re.compile(r'imagecache/\d+')
+MAX_PICTURE_BYTES = 5 * 1024 * 1024  # a programme's picture over this is not passed on
 # what a logo starts with; anything else is not passed on
 IMAGE_TYPES = ((b'\x89PNG', 'image/png'), (b'\xff\xd8\xff', 'image/jpeg'), (b'GIF8', 'image/gif'),
                (b'<svg', 'image/svg+xml'), (b'<?xml', 'image/svg+xml'))
@@ -243,12 +244,39 @@ class PhoenixGuideChannel(EpgChannel):
         return self._logo
 
 
+def picture_link(image) -> str:
+    """The app's link for a listing's or recording's picture, '' when the box keeps none"""
+    image = str(image or '')
+    return 'guide_picture?id=' + image.rpartition('/')[2] if IMAGE_PATH.fullmatch(image) else ''
+
+
+def image_type(body: bytes) -> str | None:
+    return next((kind for start, kind in IMAGE_TYPES if body.startswith(start)), None)
+
+
+class PhoenixProgram(Program):
+    """A listing, which also has the guide's picture of it (to_dict gives public properties to the pages)"""
+
+    def __init__(self, row: list, synopses: dict, pictures: dict):
+        super().__init__(row, synopses)
+        self._picture = pictures.get(str(self.synopsis_id), '')
+
+    @property
+    def picture(self) -> str:
+        return self._picture
+
+
 class PhoenixRecording(Recording):
-    """A recording, which also knows where its file is"""
+    """A recording, which also knows where its file is and has the guide's picture of it"""
 
     def __init__(self, box, json: dict, file_url):
         super().__init__(box, json)
         self._file_url = file_url
+        self._picture = json.get('picture', '')
+
+    @property
+    def picture(self) -> str:
+        return self._picture
 
 
 def channel_json(key: int, channel: dict, radio: bool) -> dict:
@@ -277,6 +305,7 @@ def recording_json(key: int, entry: dict, links: dict) -> dict:
         'startDate': entry.get('start_real', start) * 1000, 'endDate': entry.get('stop_real', stop) * 1000,
         # in KB, as a Fetch box gives it; one only just started counts, so that it is listed
         'size': max(1, entry.get('filesize', 0) // 1024),
+        'picture': picture_link(entry.get('image')),
     }
 
 
@@ -427,6 +456,7 @@ class PhoenixClient(Backend):
         self._channels: dict = {}  # by number
         self._guide: dict = {}  # guide channel id: rows, in time order
         self._synopses: dict = {}
+        self._pictures: dict = {}  # event id: the app's link for its picture
         self._guide_read = 0.0
         self._shown = None  # what the recordings looked like last time
         self._upcoming: dict = {}  # Tvheadend's entries and rules, by number
@@ -465,14 +495,15 @@ class PhoenixClient(Backend):
         start = int(for_date.timestamp() * 1000)
         end = int((for_date + timedelta(days=2)).timestamp() * 1000)
         begin, finish = DEFAULT_PROGRAM_FIELDS.index('start'), DEFAULT_PROGRAM_FIELDS.index('end')
-        guide, synopses = self._guide, self._synopses
-        return {key: [Program(row, synopses) for row in rows if row[finish] >= start and row[begin] <= end]
+        guide, synopses, pictures = self._guide, self._synopses, self._pictures
+        return {key: [PhoenixProgram(row, synopses, pictures) for row in rows
+                      if row[finish] >= start and row[begin] <= end]
                 for key, rows in guide.items()}
 
     def find_program(self, name: str) -> list:
         """One result for each time a programme is on, with each channel showing it then. A repeat is another
         listing to record, not another channel; feeds differ in their capitals."""
-        guide, synopses = self._guide, self._synopses
+        guide, synopses, pictures = self._guide, self._synopses, self._pictures
         recorded = {number(rule['channel']) for rule in self._rules.values() if rule.get('channel')}
 
         def preferred(item):
@@ -483,7 +514,7 @@ class PhoenixClient(Backend):
         results: dict = {}
         for epg_id, rows in sorted(guide.items(), key=preferred):
             channel_name = self._channels.get(int(epg_id), {}).get('name') or epg_id
-            for program in (Program(row, synopses) for row in rows):
+            for program in (PhoenixProgram(row, synopses, pictures) for row in rows):
                 match = max(trigram_similarity(program.title or '', name),
                             trigram_similarity(program.episode_title or '', name))
                 if match > FIND_MIN_MATCH:
@@ -504,7 +535,7 @@ class PhoenixClient(Backend):
             except tvheadend.TvheadendError as error:
                 logger.info('Phoenix --> no logo at %s: %s', path, error)
                 return None
-            kind = next((kind for start, kind in IMAGE_TYPES if body.startswith(start)), None)
+            kind = image_type(body)
             self._logos[path] = (body, kind) if kind else None
         return self._logos[path]
 
@@ -596,6 +627,17 @@ class PhoenixClient(Backend):
         self._boxes = {TERMINAL_ID: box}
         logger.info('Phoenix --> connected, Tvheadend %s, %d channels', box.server_version, len(self._channels))
         return True
+
+    def picture(self, image_id: int) -> tuple | None:
+        """(bytes, content type) of a programme's picture, or None. Not kept here: there are thousands, and the
+        browser keeps those it shows."""
+        try:
+            body = self.server.content(f'imagecache/{int(image_id)}')
+        except tvheadend.TvheadendError as error:
+            logger.debug('Phoenix --> no picture %s: %s', image_id, error)
+            return None
+        kind = image_type(body)
+        return (body, kind) if kind and len(body) <= MAX_PICTURE_BYTES else None
 
     def _list(self, path: str) -> list:
         """A list from Tvheadend; empty when this user may not see it"""
@@ -874,9 +916,9 @@ class PhoenixClient(Backend):
         """What the guide has on a channel now"""
         now = time.time() * 1000
         begin, finish = DEFAULT_PROGRAM_FIELDS.index('start'), DEFAULT_PROGRAM_FIELDS.index('end')
-        guide, synopses = self._guide, self._synopses
+        guide, synopses, pictures = self._guide, self._synopses, self._pictures
         row = next((row for row in guide.get(channel_id, []) if row[begin] <= now < row[finish]), None)
-        return None if row is None else Program(row, synopses)
+        return None if row is None else PhoenixProgram(row, synopses, pictures)
 
     def _read_tuner_networks(self) -> None:
         """The networks that use a tuner; internet channels use none"""
@@ -914,7 +956,7 @@ class PhoenixClient(Backend):
                       'in_use': sum(not slot['free'] for slot in shared), 'slots': slots}
 
     def read_guide(self) -> None:
-        rows, synopses = {}, {}
+        rows, synopses, pictures = {}, {}, {}
         for event in self._list('epg/events/grid'):
             try:
                 key = str(number(event['channelUuid']))
@@ -924,10 +966,11 @@ class PhoenixClient(Backend):
             except (KeyError, ValueError, TypeError):
                 continue
             synopses[str(event['eventId'])] = event.get('description') or event.get('summary') or ''
+            pictures[str(event['eventId'])] = picture_link(event.get('image'))
         start = DEFAULT_PROGRAM_FIELDS.index('start')
         for programmes in rows.values():
             programmes.sort(key=lambda row: row[start])
-        self._guide, self._synopses = rows, synopses
+        self._guide, self._synopses, self._pictures = rows, synopses, pictures
         self._guide_read = time.monotonic()
         logger.info('Phoenix --> guide read, %d listings', len(synopses))
 

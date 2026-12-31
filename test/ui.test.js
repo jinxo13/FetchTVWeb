@@ -548,11 +548,16 @@ test('a search result shows what TMDB says about it, with its buttons below, and
         view.root.querySelector('.list-group-item').click();
         await wait();
         assert.equal(modal.shown, shown, 'clicking the row opens no dialog');
-        assert.equal(view.root.querySelector('button[aria-expanded]'), null, 'no About toggle');
         assert.deepEqual(calls.filter((c) => c.path === 'artwork_details').map((c) => c.params), [{ title: 'Vera' }]);
+        const score = view.root.querySelector('.program-art .program-score');
+        assert.match(text(score), /Drama.*TMDB/, 'under the picture, without opening anything');
+        assert.doesNotMatch(text(view.root), /About the show\./);
+        view.root.querySelector('.about-more').click();
+        await wait();
         assert.match(text(view.root), /About the show\./);
+        assert.equal(modal.shown, shown);
         const actions = view.root.querySelector('.program-actions');
-        assert.ok(view.root.querySelector('.programme-about').compareDocumentPosition(actions) & 4, 'buttons after the details');
+        assert.ok(actions.compareDocumentPosition(view.root.querySelector('.programme-about')) & 4, 'details after the buttons');
         assert.equal(actions.parentElement, view.root.querySelector('.programme-about').parentElement, 'in the same column');
         view.unmount();
         calls.length = 0;

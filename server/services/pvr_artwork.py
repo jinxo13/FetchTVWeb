@@ -18,7 +18,7 @@ import requests
 
 logger = logging.getLogger(__name__)
 
-KINDS = ('poster', 'landscape')
+KINDS = ('poster', 'landscape', 'still')  # 'still' is a picture from an episode
 TIMEOUT_SEC = (2, 15)  # connecting, then each read: a first lookup waits for TMDB
 RETRY_SEC = 60  # after the PVR failed to answer, do not ask it again for this long
 MAX_BYTES = 5 * 1024 * 1024
@@ -36,9 +36,10 @@ class Picture:
 class PvrArtwork:
     """Asks a FetchTV-PVR at base_url for programme pictures"""
 
-    def __init__(self, base_url: str, get=requests.get, clock=time.monotonic):
+    def __init__(self, base_url: str, get=requests.get, clock=time.monotonic, post=requests.post):
         self.base_url = base_url.rstrip('/')
         self._get = get
+        self._post = post
         self._clock = clock
         self._lock = threading.Lock()
         self._down_until = 0.0
@@ -54,14 +55,15 @@ class PvrArtwork:
             return None
         return PvrArtwork(value)
 
-    def picture(self, kind: str, title: str) -> Picture | None:
-        """The picture of a title ('poster' or 'landscape'), or None when there is none or the PVR is unavailable"""
+    def picture(self, kind: str, title: str, episode: dict | None = None) -> Picture | None:
+        """The picture of a title ('poster' or 'landscape'), or with an episode's numbers, title and description its
+        'still'; None when there is none or the PVR is unavailable"""
         title = (title or '').strip()
         if kind not in KINDS or not title or self._resting():
             return None
         try:
-            with self._get(f'{self.base_url}/artwork/{kind}', params={'title': title}, timeout=TIMEOUT_SEC,
-                           stream=True) as answer:
+            with self._get(f'{self.base_url}/artwork/{kind}', params={'title': title, **(episode or {})},
+                           timeout=TIMEOUT_SEC, stream=True) as answer:
                 if answer.status_code == 404:
                     return None  # no picture for this title, or the PVR has no TMDB key
                 if answer.status_code != 200:
@@ -75,15 +77,16 @@ class PvrArtwork:
             return None
         return Picture(body, content_type) if body else None
 
-    def details(self, title: str) -> dict | None:
+    def details(self, title: str, episode: dict | None = None) -> dict | None:
         """What TMDB says about a title's show or movie (FetchTV-PVR's /artwork/details), or None when there is
-        nothing or the PVR is unavailable"""
+        nothing or the PVR is unavailable. With an episode's numbers, title and description, a server that can tell
+        also gives the episode's own page (episode_link)."""
         title = (title or '').strip()
         if not title or self._resting():
             return None
         try:
-            with self._get(f'{self.base_url}/artwork/details', params={'title': title}, timeout=TIMEOUT_SEC,
-                           stream=True) as answer:
+            with self._get(f'{self.base_url}/artwork/details', params={'title': title, **(episode or {})},
+                           timeout=TIMEOUT_SEC, stream=True) as answer:
                 if answer.status_code == 404:
                     return None  # no match, or a PVR without TMDB or too old to have details
                 if answer.status_code != 200:
@@ -97,6 +100,50 @@ class PvrArtwork:
             logger.warning('FetchTV-PVR sent details of %s that are not JSON', title)
             return None
         return details if isinstance(details, dict) else None
+
+    def matches(self, title: str, query: str) -> list | None:
+        """TMDB's shows and movies for `query`, from which the right one for `title` can be chosen; None when the
+        PVR cannot say"""
+        try:
+            with self._get(f'{self.base_url}/artwork/search.json', params={'title': title, 'q': query},
+                           timeout=TIMEOUT_SEC, stream=True) as answer:
+                if answer.status_code != 200:
+                    logger.warning('FetchTV-PVR could not search TMDB: it answered %s', answer.status_code)
+                    return None
+                body = self._read(answer, MAX_DETAILS_BYTES)
+            results = json.loads(body)['results'] if body else None
+        except (OSError, ValueError, KeyError, TypeError) as err:
+            logger.warning('FetchTV-PVR could not search TMDB: %s', err)
+            return None
+        return results if isinstance(results, list) else None
+
+    def choose(self, title: str, action: str, reference: str = '') -> bool:
+        """Keeps a title's match on the PVR: 'set' to a TMDB show or movie, or back to 'automatic'"""
+        try:
+            answer = self._post(f'{self.base_url}/artwork', data={'title': title, 'action': action,
+                                                                 'reference': reference},
+                                timeout=TIMEOUT_SEC, allow_redirects=False)
+        except OSError as err:
+            logger.warning('FetchTV-PVR did not take the match: %s', err)
+            return False
+        if answer.status_code != 303:  # it sends the browser back to its page when the change is made
+            logger.warning('FetchTV-PVR did not take the match: it answered %s', answer.status_code)
+            return False
+        return True
+
+    def person(self, person: int) -> str:
+        """An actor's IMDb page, as the PVR knows it; TMDB's page of them when it cannot say"""
+        try:
+            with self._get(f'{self.base_url}/artwork/person', params={'id': person}, timeout=TIMEOUT_SEC,
+                           stream=True) as answer:
+                body = self._read(answer, MAX_DETAILS_BYTES) if answer.status_code == 200 else None
+            link = str(json.loads(body)['link']) if body else ''
+        except (OSError, ValueError, KeyError, TypeError) as err:
+            logger.warning('FetchTV-PVR could not say where to read about an actor: %s', err)
+            link = ''
+        if link.startswith(('https://www.imdb.com/name/', 'https://www.themoviedb.org/person/')):
+            return link
+        return f'https://www.themoviedb.org/person/{person}'
 
     @staticmethod
     def _read(answer, limit: int = MAX_BYTES) -> bytes | None:

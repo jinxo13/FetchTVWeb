@@ -108,7 +108,7 @@ const liveElement = defineComponent({
     <div>
       <modal-channels :boxId="box.terminal_id" pick @choose="choose"/>
       <div v-if="channel" class="live-now d-flex align-items-start gap-3 p-2 mt-3 rounded-3 bg-body-tertiary">
-        <program-poster :title="program?.title" :genre="program?.genre" large/>
+        <program-poster :title="program?.title" :genre="program?.genre" :picture="program?.picture" large/>
         <div class="flex-grow-1 min-w-0 align-self-stretch d-flex flex-column">
           <span class="small text-body-secondary text-uppercase">On now · {{ channel.name }}</span>
           <div class="h5 fw-semibold mb-0 mt-1 line-clamp-2">{{ program?.title || 'No listing' }}</div>

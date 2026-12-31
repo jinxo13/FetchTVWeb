@@ -16,6 +16,7 @@ export const ACTIONS = {
     start_channel_scan: ['POST', 'channel_scan'],
     stop_channel_scan: ['DELETE', 'channel_scan'],
     forget_channel_scan: ['DELETE', 'channel_scan/results'],
+    set_artwork_match: ['PUT', 'artwork_match'],
 };
 
 const withQuery = (address, params) => {

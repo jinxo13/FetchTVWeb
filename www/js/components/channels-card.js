@@ -22,6 +22,7 @@ const SCAN_SECONDS = 20;
 const OVERHEAD_SECONDS = 20;
 // What opening a channel and seeing its picture takes, more or less
 const LIVE_SECONDS = 6;
+const ON_NOW_MSEC = 60 * 1000;
 
 /** The best id of each channel, how it was chosen, and the channel scan that checks which ids work here */
 const channelsElement = defineComponent({
@@ -29,7 +30,8 @@ const channelsElement = defineComponent({
         return {state, ui: actions.ui};
     },
     data() {
-        return {scan: null, showLog: false};
+        // what is on now, by guide channel id (from /on_now, as the channel chooser shows it)
+        return {scan: null, showLog: false, onNow: {}, now: Date.now()};
     },
     computed: {
         best() {
@@ -108,6 +110,28 @@ const channelsElement = defineComponent({
         }
     },
     methods: {
+        /** The programme on a channel now, if the guide has it and it has not ended */
+        programOn(channel) {
+            const program = this.onNow[String(channel.epg_id)];
+            return program && program.start <= this.now && this.now < program.end ? program : null;
+        },
+        programDetail(program) {
+            return 'Until ' + utils.getTime(program.end);
+        },
+        programProgress(program) {
+            return Math.round((this.now - program.start) / (program.end - program.start) * 100);
+        },
+        async loadOnNow() {
+            this.now = Date.now();
+            try {
+                const response = await utils.request('on_now', {});
+                if (response.ok) {
+                    this.onNow = (await response.json()) || {};
+                }
+            } catch (err) {
+                console.log('Could not get what is on now: ' + err);
+            }
+        },
         watchChannel(channel) {
             return watch.watchChannel(channel.channel_id, channel.name);
         },
@@ -272,11 +296,14 @@ const channelsElement = defineComponent({
         }
     },
     mounted() {
+        this.loadOnNow();
+        this.onNowTimer = setInterval(() => this.loadOnNow(), ON_NOW_MSEC);
         this.onTab = (event) => this.tabShown(event);
         document.addEventListener('fetchtv:tab', this.onTab);
         this.refresh();
     },
     beforeUnmount() {
+        clearInterval(this.onNowTimer);
         clearTimeout(this.timer);
         document.removeEventListener('fetchtv:tab', this.onTab);
     },
@@ -389,6 +416,12 @@ const channelsElement = defineComponent({
               <img loading="lazy" class="channel-logo channel-logo-md" :src="logo(channel.channel_id)" :alt="channel.name" :title="channel.name">
               <div class="flex-grow-1 min-w-0">
                 <div class="fw-semibold text-truncate">{{ channel.name }}</div>
+                <template v-if="programOn(channel)">
+                  <div class="small text-truncate programme-title" :title="programOn(channel).title">{{ programOn(channel).title }}
+                    <span class="text-body-secondary">· {{ programDetail(programOn(channel)) }}</span></div>
+                  <div class="progress mt-1" style="height: 3px;" role="presentation">
+                    <div class="progress-bar" :style="{width: programProgress(programOn(channel)) + '%'}"></div></div>
+                </template>
                 <div v-if="picture(channel) || source(channel)" class="d-flex flex-wrap gap-1 mt-1 channel-labels">
                   <span v-if="picture(channel)" class="badge text-bg-secondary channel-picture" :title="pictureTitle(channel)">{{ picture(channel) }}</span>
                   <span v-if="source(channel)" :class="['badge', 'channel-source', source(channel) === 'IPTV' ? 'text-bg-info' : 'text-bg-success']"

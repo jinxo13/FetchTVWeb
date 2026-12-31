@@ -295,8 +295,15 @@ measured. The best picture is chosen to start with; click another logo to record
 
 - **Watch live** while it is on, **Record** or **Cancel recording**, **Record series** or **Cancel series**.
   Cancelling asks first. Once something is booked, its channel stays highlighted and cannot be changed.
-- **About** opens what TMDB says about the programme, when FetchTV-PVR is set up (see
+- **About the show** opens more of what TMDB says about it, when FetchTV-PVR is set up (see
   [Programme pictures](#programme-pictures)).
+
+### Pictures from a Phoenix box's guide
+
+A Phoenix box keeps the pictures of its guide with its listings and recordings, and FetchTVWeb shows those first:
+posters and wide stills, each in a frame of its own shape. It needs no setting. Where a programme has none, or it
+does not load, the poster below is shown instead, and recordings grouped by show and series rules always use it.
+An old recording's picture lasts as long as the box keeps it.
 
 ## Programme pictures
 
@@ -316,12 +323,18 @@ not answer, FetchTVWeb stops asking it for a minute and the pages show no pictur
 get no picture. A title's first lookup waits for TMDB, so a long list fills in gradually the first time. Correct a
 wrong match on the PVR's `/artwork` page.
 
-A programme's own view, a search result's About and a show opened in the recordings (grouped by show) also show
-what TMDB says about its show or movie, from the PVR's `/artwork/details` (a FetchTV-PVR new enough to have it):
-the TMDB user score, linking to the TMDB page, the genres, the years, seasons,
-episodes and network of a show or the year and length of a movie, and what TMDB's overview adds to the guide's
-synopsis (click it to read all of it). For a movie, in its own view and in the recordings, that is behind **More from
-TMDB**. News and sport get none. This product uses the TMDB API but is not
+A programme's own view and a search result show, under the picture, the show's or movie's TMDB user score, its genres
+and a link to TMDB: to the episode's page when TMDB has it (found by its title, else its description,
+else its season and episode numbers), otherwise to the show or movie. **About the show** (or **movie**) opens the years, seasons, episodes and
+network, or the year and length, the leading cast with their photos (each opens the actor's IMDb page), and what TMDB's overview adds to the guide's synopsis. All of it comes from the PVR's
+`/artwork/details` (a FetchTV-PVR new enough to have it; the episode's page needs a server that gives
+`episode_link`). A recording's or search result's own picture is the episode's where TMDB has it
+(`/artwork/still`). The show's or movie's wide picture stands behind each search result and recording, faded. Across the
+top of a programme's own view is the episode's picture, else that wide one. Where there is neither, the page looks as it does without one. A recording and a show in the recordings have the same score, genres, facts and overview, with a
+movie's overview behind **More from TMDB**. News and sport get none. A show in the recordings keeps the cast under **More from TMDB**. **Wrong match?**, under **About the show** (or
+**More from TMDB**), searches TMDB and keeps the show or movie you choose (on the PVR, through
+its `/artwork` page's requests); the title's pictures and details are then fetched again, and TMDB's replace the
+guide's own picture for it in this browser. This product uses the TMDB API but is not
 endorsed or certified by TMDB.
 
 ## Channels
@@ -329,7 +342,7 @@ endorsed or certified by TMDB.
 The box lists most channels several times: the same station from other transmitters and regions, and in SD and HD.
 Only some of these ids are received where the box is. The guide, the channel list and booking show one id for each
 channel, and the **Channels** tab shows which one and why. The channel list on the Home tab (*Change channel*) shows
-only those, each with what is on it now; its Radio button lists the radio stations. Switch on *Every channel id* (on the Channels tab, in the
+only those, each with what is on it now, as the **Channels** tab does; its Radio button lists the radio stations. Switch on *Every channel id* (on the Channels tab, in the
 guide or in the channel list) to see them all.
 
 Without a scan the choice comes from the box's list: ids for your region first, then HD, then the lowest number. The

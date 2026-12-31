@@ -18,5 +18,6 @@ class BackendTests(unittest.TestCase):
 
     def test_what_a_kind_does_not_do(self):
         backend = FetchBackend(Mock())
+        self.assertIsNone(backend.picture(1), 'a Fetch box\'s pictures are looked up by title')
         self.assertEqual((backend.live_url(1), backend.logo(1), backend.sources(None), backend.reception(None),
                           backend.channel_name(5), backend.use_web_token('token')), (None, None, {}, {}, '5', ''))

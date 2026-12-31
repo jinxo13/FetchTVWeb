@@ -14,6 +14,8 @@ body { min-height: 100vh; }
 .channel-logo { background: #111; border-radius: .375rem; object-fit: contain; padding: .15rem; flex: none; }
 .channel-logo-sm { width: 2.75rem; height: 1.75rem; }
 .channel-logo-md { width: 4rem; height: 2.5rem; }
+/* as wide as the logo itself, so its left edge lines up with the play button above */
+.recording-channel { display: block; width: auto; max-width: 8rem; background: none; padding: 0; }
 /* The guide's logos come with their own background */
 .channel-logo-plain { background: transparent; padding: 0; border-radius: .25rem; }
 
@@ -45,6 +47,80 @@ body { min-height: 100vh; }
 /* Twice that where there is room (a programme's own view, search results, what is on the TV), except on phones */
 .program-poster-lg { width: 10rem; height: 15rem; }
 @media (max-width: 575.98px) { .program-poster-lg { width: 5rem; height: 7.5rem; } }
+/* A faded picture behind a row, darkest where the text is */
+.has-backdrop { position: relative; isolation: isolate; }
+.has-backdrop > .programme-backdrop { position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: inherit; }
+.programme-backdrop img { width: 100%; height: 100%; object-fit: cover; }
+.programme-backdrop:not(.is-loaded) { opacity: 0; }
+.has-backdrop > .programme-backdrop::after { content: ''; position: absolute; inset: 0;
+  background: linear-gradient(90deg, rgba(var(--bs-body-bg-rgb), .94), rgba(var(--bs-body-bg-rgb), .9) 55%, rgba(var(--bs-body-bg-rgb), .76)); }
+.show-group { border: var(--bs-border-width) solid var(--bs-border-color); border-top: 0; }
+.show-group:first-child { border-top: var(--bs-border-width) solid var(--bs-border-color);
+  border-radius: var(--bs-border-radius) var(--bs-border-radius) 0 0; }
+.show-group:last-child { border-radius: 0 0 var(--bs-border-radius) var(--bs-border-radius); }
+.show-group:only-child { border-radius: var(--bs-border-radius); }
+.show-group .list-group-item { background: transparent; border-width: 0; border-radius: 0; }
+/* pointing at a row, or choosing it, tints it without covering the picture behind */
+.show-group .list-group-item, .has-backdrop.list-group-item {
+  --bs-list-group-action-hover-bg: rgba(var(--bs-emphasis-color-rgb), .06);
+  --bs-list-group-action-active-bg: rgba(var(--bs-emphasis-color-rgb), .1); }
+.show-group .episodes, .show-group > .list-group-item.p-0 { background: transparent; }
+.show-group .episodes > .list-group-item { border-top: var(--bs-border-width) solid var(--bs-border-color); }
+/* A recording's picture, bigger than in other lists: one width whatever its shape, so the text lines up */
+.recording-art { width: 10rem; flex: none; display: flex; flex-direction: column; align-items: center; gap: .5rem; }
+.recording-art .program-poster, .show-row > .program-poster { width: 7rem; height: 10.5rem; }
+.recording-art .program-poster.program-poster-wide { width: 10rem; height: 5.625rem; }
+.show-row > .program-poster.program-poster-wide { width: 10rem; height: 5.625rem; }
+@media (max-width: 575.98px) {
+  .recording-art { width: 5rem; }
+  .recording-art .program-poster, .show-row > .program-poster { width: 5rem; height: 7.5rem; }
+  .recording-art .program-poster.program-poster-wide, .show-row > .program-poster.program-poster-wide { width: 5rem; height: 2.8125rem; }
+}
+/* A show's picture keeps its place and size from the top, so opening the show only reveals more of it */
+.show-group > .programme-backdrop img { height: auto; min-height: 20rem; object-position: top;
+  mask-image: linear-gradient(#000 80%, transparent); }
+/* The cast, as a row of photos that wraps */
+.about-cast { display: flex; flex-wrap: wrap; gap: .75rem; }
+.about-cast li { width: 6rem; text-align: center; line-height: 1.25; }
+.about-cast img, .cast-no-photo { display: block; width: 4.5rem; height: 4.5rem; margin: 0 auto .25rem; border-radius: 50%;
+  object-fit: cover; object-position: 50% 20%; background: var(--bs-secondary-bg); }
+.cast-link { display: block; color: inherit; text-decoration: none; }
+a.cast-link:hover .cast-name { text-decoration: underline; }
+.cast-no-photo { font-size: 2.5rem; line-height: 4.5rem; color: var(--bs-secondary-color); }
+
+/* Choosing the right TMDB show or movie */
+.fix-match-panel { margin-bottom: .5rem; max-width: 36rem; background: var(--bs-body-bg); }
+.fix-match-results { max-height: 18rem; overflow-y: auto; }
+.fix-match-thumbnail { width: 2.75rem; height: 4.1rem; object-fit: cover; flex: none; }
+
+/* The opened programme: the picture across the top, the title over its foot */
+.program-dialog { flex-wrap: wrap; }
+.program-hero { position: relative; flex: 0 0 calc(100% + 2rem); margin: -1rem -1rem 0; aspect-ratio: 2 / 1; }
+.program-hero:not(.is-loaded) { position: absolute; width: 1px; height: 1px; overflow: hidden; margin: 0; opacity: 0; }
+.program-hero .programme-backdrop { position: absolute; inset: 0; }
+.program-hero.is-loaded::after { content: ''; position: absolute; inset: 0;
+  background: linear-gradient(0deg, var(--bs-body-bg), rgba(var(--bs-body-bg-rgb), .55) 35%, transparent 70%); }
+.program-hero-text { position: absolute; left: 1.25rem; right: 1.25rem; bottom: .5rem; z-index: 1; }
+.program-hero-text .program-score { justify-content: flex-start; }
+.has-hero .program-text { flex-basis: 100%; display: flex; flex-direction: column; align-items: flex-start; }
+/* the channel being recorded, then the buttons, straight under the picture */
+.has-hero .program-channels { order: -2; margin: 0 0 .5rem !important; }
+.has-hero .program-actions { order: -1; margin: 0 0 .75rem; }
+.modal-content:has(.program-hero.is-loaded) { overflow: hidden; }
+.modal-content:has(.program-hero.is-loaded) .modal-header { position: absolute; inset: 0 0 auto auto; z-index: 2; border: 0; }
+.modal-content:has(.program-hero.is-loaded) .modal-title { display: none; }
+.modal-content:has(.program-hero.is-loaded) .btn-close { background-color: rgba(255, 255, 255, .5); border-radius: 50%; padding: .5rem; background-size: .75rem;
+  opacity: .6; } /* a dark theme inverts both */
+.modal-content:has(.program-hero.is-loaded) .btn-close:hover,
+.modal-content:has(.program-hero.is-loaded) .btn-close:focus-visible { opacity: .9; }
+/* A programme's picture with its score under it: one width whatever the picture's shape, so the text lines up */
+.program-art { width: 14rem; flex: none; display: flex; flex-direction: column; align-items: center; gap: .5rem; }
+.program-score { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .25rem; }
+@media (max-width: 575.98px) { .program-art { width: 6.5rem; } }
+/* A wide still from a Phoenix box's guide, in a frame of its own shape */
+.program-poster.program-poster-wide { width: 8rem; height: 4.5rem; }
+.program-poster-lg.program-poster-wide { width: 14rem; height: 7.875rem; }
+@media (max-width: 575.98px) { .program-poster.program-poster-wide { width: 6.5rem; height: 3.65625rem; } }
 /* A channel to record on, with the picture it gives on its corner (1080i, 576i, HD) */
 .channel-option { position: relative; line-height: 1; }
 .channel-quality { position: absolute; right: -.3rem; bottom: -.3rem; font-size: .6rem; padding: .15em .35em;

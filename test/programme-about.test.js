@@ -35,7 +35,7 @@ test('a show\'s score, genres, years, seasons, network and overview are shown, w
     const more = view.root.querySelector('a[aria-label="More on TMDB"]');
     assert.equal(more.getAttribute('href'), SHOW.link);
     assert.ok(more.closest('.d-flex'), 'on the badge row, not a line of its own');
-    assert.match(text(view.root), /A blue heeler puppy\.$/);
+    assert.match(text(view.root), /A blue heeler puppy\.\s*More from TMDB$/);
 });
 
 test('an ended show gives its years, and a movie its year and length', async () => {
@@ -49,7 +49,7 @@ test('an ended show gives its years, and a movie its year and length', async () 
     view = mount(aboutElement, { title: 'Body of Lies' });
     await wait();
     assert.equal(view.root.querySelector('a.badge'), null, 'no score without votes');
-    assert.match(text(view.root), /^TMDB\s*2008 · 2 h 8 min$/);
+    assert.match(text(view.root), /^TMDB\s*2008 · 2 h 8 min\s*More from TMDB$/);
 });
 
 test('the overview is left out when it is the guide\'s synopsis, and opens up when clicked', async () => {
@@ -104,7 +104,9 @@ test('a programme\'s own view shows the details of its show', async () => {
     state.selectedProgram = { program: { program_id: 7, epg_channel_id: '42', title: 'Bluey', genre: 'Children',
         synopsis: 'Bingo gets lost.', start, end: start + 600000 }, program_ids: [7], epg_channels: ['42'] };
     await wait();
-    assert.match(text(view.root), /Bingo gets lost\..*8\.6.*A blue heeler puppy\./);
+    view.root.querySelector('.about-more').click();
+    await tick();
+    assert.match(text(view.root), /8\.6.*Bingo gets lost\..*A blue heeler puppy\./);
 });
 
 test('a show in the recordings shows what TMDB says about it without being opened', async () => {
@@ -139,31 +141,47 @@ test('what the guide says already is not said again', async () => {
     view = null;
 });
 
-test('beside the guide\'s description, a movie\'s overview waits for a button; a series\' does not', async () => {
+const example = (over) => {
     const start = Date.now() + 3600000;
-    const open = async (media) => {
+    return { program: { program_id: 7, epg_channel_id: '42', title: 'Example', synopsis: 'From the guide.', start,
+        end: start + 600000, ...over }, program_ids: [7], epg_channels: ['42'] };
+};
+
+test('a programme\'s own view has the score and TMDB link under the picture, and the rest under About', async () => {
+    for (const media of ['movie', 'tv']) {
         view?.unmount();
         stubFetch(() => ({ ...SHOW, media }));
         view = mount(programRecordElement);
-        state.selectedProgram = { program: { program_id: 7, epg_channel_id: '42', title: 'Example ' + media,
-            synopsis: 'From the guide.', start, end: start + 600000 }, program_ids: [7], epg_channels: ['42'] };
+        state.selectedProgram = example({ title: 'Example ' + media });
         await wait();
-    };
-    await open('movie');
-    assert.match(text(view.root), /From the guide\./);
-    assert.doesNotMatch(text(view.root), /A blue heeler puppy/);
-    const more = view.root.querySelector('.about-more');
-    assert.equal(more.getAttribute('aria-expanded'), 'false');
-    more.click();
-    await tick();
-    assert.match(text(view.root), /From the guide\..*A blue heeler puppy\./);
-    assert.equal(more.getAttribute('aria-expanded'), 'true');
-    more.click();
-    await tick();
-    assert.doesNotMatch(text(view.root), /A blue heeler puppy/);
-    await open('tv');
-    assert.equal(view.root.querySelector('.about-more'), null);
-    assert.match(text(view.root), /A blue heeler puppy\./);
+        const score = view.root.querySelector('.program-art .program-score');
+        assert.equal(score.querySelector('a.badge').textContent.trim(), '8.6');
+        assert.equal(score.querySelector('a.tmdb-link').getAttribute('href'), SHOW.link);
+        assert.doesNotMatch(text(view.root), /A blue heeler puppy/);
+        const more = view.root.querySelector('.about-more');
+        assert.equal(more.textContent.trim(), media === 'tv' ? 'About the show' : 'About the movie');
+        more.click();
+        await tick();
+        assert.match(text(view.root), /From the guide\..*154 episodes.*A blue heeler puppy\./);
+        assert.equal(more.getAttribute('aria-expanded'), 'true');
+        more.click();
+        await tick();
+        assert.doesNotMatch(text(view.root), /A blue heeler puppy/);
+    }
+});
+
+test('the TMDB link goes to the episode when the server knows its page', async () => {
+    const page = SHOW.link + '/season/2/episode/5';
+    const calls = stubFetch(() => ({ ...SHOW, episode_link: page }));
+    view = mount(programRecordElement);
+    state.selectedProgram = example({ series_no: 2, episode_no: 5, episode_title: 'The Visit' });
+    await wait();
+    assert.deepEqual(calls.filter((c) => c.path === 'artwork_details').map((c) => c.params),
+        [{ title: 'Example', season: '2', episode: '5', subtitle: 'The Visit', description: 'From the guide.' }]);
+    const link = view.root.querySelector('a.tmdb-link');
+    assert.equal(link.getAttribute('href'), page);
+    assert.equal(link.getAttribute('title'), 'This episode on TMDB');
+    assert.equal(view.root.querySelector('.program-score a.badge').getAttribute('href'), SHOW.link, 'the show\'s score');
 });
 
 test('a movie\'s recording has the guide\'s description, with or without TMDB\'s', async () => {
@@ -184,4 +202,60 @@ test('a movie\'s recording has the guide\'s description, with or without TMDB\'s
     } finally {
         state.recordings = [];
     }
+});
+
+test('a wrong match is put right from under About', async () => {
+    const found = { tmdb: 'tv/9', name: 'Other Show', year: '2001', media: 'tv', overview: 'Another one.', thumbnail: null };
+    let chosen = false;
+    const calls = stubFetch((path) => {
+        if (path === 'artwork_matches') return { results: [found] };
+        if (path === 'set_artwork_match') { chosen = true; return { success: true }; }
+        return chosen ? { ...SHOW, overview: 'The right one.' } : SHOW;
+    });
+    view = mount(aboutElement, { title: 'Fix Me', side: true });
+    await wait();
+    assert.equal(view.root.querySelector('.fix-match'), null, 'not until About is open');
+    view.root.querySelector('.about-more').click();
+    await tick();
+    view.root.querySelector('.fix-match-toggle').click();
+    await wait();
+    assert.match(view.root.querySelector('.fix-match-results').textContent, /Other Show/);
+    view.root.querySelector('.fix-match-use').click();
+    await wait();
+    assert.deepEqual(calls.find((c) => c.path === 'set_artwork_match').params,
+        { title: 'Fix Me', action: 'set', reference: 'tv/9' });
+    assert.ok(calls.filter((c) => c.path === 'artwork_details').at(-1).params.v, 'asked afresh');
+    assert.match(view.root.textContent, /The right one\./, 'still open, with the new details');
+    assert.equal(view.root.querySelector('.fix-match-panel'), null);
+    delete state.artworkVersions['Fix Me'];
+});
+
+test('the cast is listed under About, with their photos', async () => {
+    const photo = 'https://image.example/ada.jpg';
+    stubFetch(() => ({ ...SHOW, cast: [{ id: 7, name: 'Ada Example', character: 'Captain', photo },
+        { name: 'Bo Sample', character: '', photo: null }] }));
+    view = mount(aboutElement, { title: 'Bluey', side: true });
+    await wait();
+    view.root.querySelector('.about-more').click();
+    await tick();
+    const people = [...view.root.querySelectorAll('.about-cast li')];
+    assert.deepEqual(people.map((li) => li.textContent.replace(/\s+/g, ' ').trim()), ['Ada ExampleCaptain', 'Bo Sample']);
+    assert.equal(people[0].querySelector('img').getAttribute('src'), photo);
+    assert.ok(people[1].querySelector('.cast-no-photo'));
+    assert.equal(people[0].querySelector('a.cast-link').getAttribute('href'), 'cast_link?id=7');
+    assert.equal(people[1].querySelector('a'), null, 'nowhere to send without an id');
+});
+
+test('a show heading keeps the cast and Wrong match under More from TMDB', async () => {
+    stubFetch(() => ({ ...SHOW, cast: [{ name: 'Ada Example', character: 'Captain', photo: null }] }));
+    view = mount(aboutElement, { title: 'Bluey' });
+    await wait();
+    assert.ok(view.root.querySelector('p'), 'a series overview stays in view');
+    assert.equal(view.root.querySelector('.about-cast, .fix-match'), null);
+    view.root.querySelector('.about-more').click();
+    await tick();
+    assert.ok(view.root.querySelector('.about-cast li'));
+    assert.ok(view.root.querySelector('.fix-match-toggle'));
+    const opened = view.root.querySelector('.about-more + div');
+    assert.ok(opened.firstElementChild.classList.contains('fix-match'), 'first, so it reads as about the show');
 });

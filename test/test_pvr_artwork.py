@@ -1,6 +1,7 @@
 import json
 import logging
 import unittest
+from unittest.mock import Mock
 
 import requests
 
@@ -142,6 +143,11 @@ class DetailsTests(unittest.TestCase):
         self.assertEqual(details, {'name': 'Bluey', 'genres': ['Animation']})
         self.assertEqual(self.pvr.requests, [(PVR + '/artwork/details', {'title': 'Bluey'}, True)])
 
+    def test_an_episode_is_passed_on(self):
+        artwork = self.artwork(FakeAnswer(body=b'{}', content_type='application/json'))
+        artwork.details('Bluey', {'season': '2', 'episode': '5'})
+        self.assertEqual(self.pvr.requests[0][1], {'title': 'Bluey', 'season': '2', 'episode': '5'})
+
     def test_nothing_known_or_no_title(self):
         artwork = self.artwork(FakeAnswer(status=404), FakeAnswer(body=b'{}'))
         self.assertIsNone(artwork.details('Nothing'))
@@ -163,6 +169,35 @@ class DetailsTests(unittest.TestCase):
         self.assertIsNone(artwork.details('Show'))
         self.assertIsNone(artwork.details('Show'), 'a server error rests it again')
         self.assertEqual(len(self.pvr.requests), 2)
+
+
+class MatchTests(unittest.TestCase):
+    def test_searching(self):
+        pvr = FakePvr(FakeAnswer(body=b'{"results": [{"tmdb": "tv/9"}]}'), FakeAnswer(status=502),
+                      FakeAnswer(body=b'[]'), OSError('off'))
+        artwork = pvr_artwork.PvrArtwork('http://pvr.example.lan', get=pvr)
+        self.assertEqual(artwork.matches('Show', 'words'), [{'tmdb': 'tv/9'}])
+        self.assertEqual(pvr.requests[0][:2],
+                         ('http://pvr.example.lan/artwork/search.json', {'title': 'Show', 'q': 'words'}))
+        for _ in range(3):
+            self.assertIsNone(artwork.matches('Show', 'words'))
+
+    def test_an_actor(self):
+        imdb = 'https://www.imdb.com/name/nm0000007/'
+        pvr = FakePvr(FakeAnswer(body=b'{"link": "%s"}' % imdb.encode()), FakeAnswer(status=404),
+                      FakeAnswer(body=b'{"link": "https://evil.example/"}'), OSError('off'))
+        artwork = pvr_artwork.PvrArtwork('http://pvr.example.lan', get=pvr)
+        self.assertEqual(artwork.person(7), imdb)
+        for _ in range(3):
+            self.assertEqual(artwork.person(7), 'https://www.themoviedb.org/person/7')
+
+    def test_keeping_a_choice(self):
+        answers = [Mock(status_code=303), Mock(status_code=400), OSError('off')]
+        post = Mock(side_effect=answers)
+        artwork = pvr_artwork.PvrArtwork('http://pvr.example.lan', post=post)
+        self.assertEqual([artwork.choose('Show', 'set', 'tv/9') for _ in answers], [True, False, False])
+        self.assertEqual(post.call_args.args, ('http://pvr.example.lan/artwork',))
+        self.assertEqual(post.call_args.kwargs['data'], {'title': 'Show', 'action': 'set', 'reference': 'tv/9'})
 
 
 if __name__ == '__main__':

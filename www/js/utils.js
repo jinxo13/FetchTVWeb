@@ -12,6 +12,7 @@ export default function utils() {
         escapeHtml,
         sleep,
         episodeLabel,
+        episodeAsked,
         durationLabel,
         dayLabel,
         timeRange,
@@ -61,6 +62,19 @@ function getDate(time_msec) {
 
 function getDay(time_msec) {
     return weekday[new Date(time_msec).getDay()];
+}
+
+/**
+ * What the server is told to find an episode by: its season and episode numbers, title (subtitle) and description,
+ * those it has. null when there is nothing to go on.
+ */
+function episodeAsked({season, episode, subtitle, description} = {}) {
+    const asked = {
+        ...(season > 0 && episode > 0 ? {season, episode} : {}),
+        ...(subtitle ? {subtitle} : {}),
+        ...(description ? {description: String(description).slice(0, 600)} : {})
+    }
+    return Object.keys(asked).length ? asked : null
 }
 
 /** "S2 E3 · The pilot", "S2 · Special", "The pilot" or "" */

@@ -584,6 +584,31 @@ class LibraryTests(PhoenixTestCase):
         self.box_client.check()
         self.assertIsNone(self.box.tuners)
 
+    def test_pictures_of_listings_and_recordings(self):
+        for path, image in (('api/epg/events/grid', 'imagecache/21'), ('api/dvr/entry/grid_finished', 'imagecache/22'),
+                            ('api/dvr/entry/grid_upcoming', 'https://elsewhere.example.com/a.jpg')):
+            self.fake.answers[path]['entries'][0]['image'] = image
+        self.box_client.read_guide()
+        self.box_client._read_recordings(self.box)
+        listing, = self.box_client.get_epg()[self.news]
+        self.assertEqual(listing.to_dict()['picture'], 'guide_picture?id=21')
+        self.assertEqual(self.box_client.program_on(self.news).picture, 'guide_picture?id=21')
+        self.assertEqual(self.box_client.find_program('Evening Bulletin')[0]['program'].picture, 'guide_picture?id=21')
+        self.assertEqual(self.box_client.program_on(self.radio).picture, '')
+        film = self.box.recordings.items[phoenix.number(FILM)]
+        self.assertEqual(film.to_dict()['picture'], 'guide_picture?id=22')
+        running = self.box.recordings.items[phoenix.number(NEWS)]
+        self.assertEqual(running.picture, '', 'an address of somewhere else is not the box\'s picture')
+
+    def test_a_picture_that_is_not_one_or_too_large_is_not_passed_on(self):
+        self.fake.files['imagecache/5'] = b'\x89PNG...'
+        self.fake.files['imagecache/6'] = b'<html>'
+        self.assertEqual(self.box_client.picture(5), (b'\x89PNG...', 'image/png'))
+        self.assertIsNone(self.box_client.picture(6))
+        self.assertIsNone(self.box_client.picture(404))
+        with patch.object(phoenix, 'MAX_PICTURE_BYTES', 3):
+            self.assertIsNone(self.box_client.picture(5))
+
     def test_logos(self):
         self.fake.files['imagecache/1'] = b'\x89PNG...'
         self.assertEqual(self.box_client.logo(int(self.news)), (b'\x89PNG...', 'image/png'))

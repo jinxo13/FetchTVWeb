@@ -4,6 +4,7 @@ import myUtils from "../utils.js";
 import myActions from "../actions.js";
 import myModalPrompt from "./modal-prompt.js";
 import myProgramPoster from "./program-poster.js";
+import myProgrammeBackdrop from "./programme-backdrop.js";
 import myProgrammeAbout from "./programme-about.js";
 import myBoxSpace from "./box-space.js";
 
@@ -92,7 +93,8 @@ const recordingsElement = defineComponent({
         'box-space': myBoxSpace().spaceElement,
         'recording-item': recordingElement,
         'program-poster': myProgramPoster().posterElement,
-        'programme-about': myProgrammeAbout().aboutElement
+        'programme-about': myProgrammeAbout().aboutElement,
+        'programme-backdrop': myProgrammeBackdrop().backdropElement
     },
     watch: {
         filter() { this.saveSettings() },
@@ -278,35 +280,39 @@ const recordingsElement = defineComponent({
       <div v-else-if="groupByShow" class="list-group">
         <template v-for="show in filteredShows" :key="show.name">
           <recording-item v-if="single(show)" :recording="show.recordings[0]" type="stored" single/>
-          <div v-else class="list-group-item list-group-item-action show-row py-2">
-            <i :class="['bi', 'bi-chevron-right', 'text-body-secondary', {'show-open': isExpanded(show)}]" aria-hidden="true"></i>
-            <program-poster :title="show.name"/>
-            <div class="flex-grow-1 min-w-0">
-              <button type="button" class="show-header" @click="toggle(show)" :aria-expanded="isExpanded(show)" :aria-controls="show.id">
-                <span class="d-block fw-semibold text-truncate text-body">{{ show.name }}</span>
-                <span class="d-block small text-body-secondary">{{ showSummary(show) }}</span>
-              </button>
-              <programme-about :title="show.name" class="mt-1"/>
+          <!-- one picture behind a show and all its recordings -->
+          <div v-else class="show-group has-backdrop">
+            <div class="list-group-item list-group-item-action show-row py-2">
+              <i :class="['bi', 'bi-chevron-right', 'text-body-secondary', {'show-open': isExpanded(show)}]" aria-hidden="true"></i>
+              <program-poster :title="show.name"/>
+              <div class="flex-grow-1 min-w-0">
+                <button type="button" class="show-header" @click="toggle(show)" :aria-expanded="isExpanded(show)" :aria-controls="show.id">
+                  <span class="d-block fw-semibold text-truncate text-body">{{ show.name }}</span>
+                  <span class="d-block small text-body-secondary">{{ showSummary(show) }}</span>
+                </button>
+                <programme-about :title="show.name" class="mt-1"/>
+              </div>
+              <div class="show-stats">
+                <span class="badge rounded-pill text-bg-primary">{{ showCount(show) }}</span>
+                <span class="small fw-semibold">{{ showSize(show) }}</span>
+                <button type="button" class="btn btn-sm btn-outline-danger show-delete" @click="deleteShow(show)"
+                        :disabled="!!ui.busy[deleteKey(show)] || !!ui.pending[deleteKey(show)]"
+                        :aria-label="show.recordings.length === 1 ? 'delete the recording of ' + show.name : 'delete all ' + showCount(show) + ' of ' + show.name"
+                        :title="show.recordings.length === 1 ? 'Delete this recording' : 'Delete all ' + showCount(show)">
+                  <span v-if="ui.busy[deleteKey(show)]" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+                  <i v-else class="bi bi-trash" aria-hidden="true"></i>
+                </button>
+                <span v-if="ui.pending[deleteKey(show)]" class="small text-body-secondary" role="status">
+                  <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{ ui.pending[deleteKey(show)] }}</span>
+              </div>
             </div>
-            <div class="show-stats">
-              <span class="badge rounded-pill text-bg-primary">{{ showCount(show) }}</span>
-              <span class="small fw-semibold">{{ showSize(show) }}</span>
-              <button type="button" class="btn btn-sm btn-outline-danger show-delete" @click="deleteShow(show)"
-                      :disabled="!!ui.busy[deleteKey(show)] || !!ui.pending[deleteKey(show)]"
-                      :aria-label="show.recordings.length === 1 ? 'delete the recording of ' + show.name : 'delete all ' + showCount(show) + ' of ' + show.name"
-                      :title="show.recordings.length === 1 ? 'Delete this recording' : 'Delete all ' + showCount(show)">
-                <span v-if="ui.busy[deleteKey(show)]" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
-                <i v-else class="bi bi-trash" aria-hidden="true"></i>
-              </button>
-              <span v-if="ui.pending[deleteKey(show)]" class="small text-body-secondary" role="status">
-                <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{ ui.pending[deleteKey(show)] }}</span>
+            <div v-if="!single(show) && isExpanded(show)" :id="show.id" class="list-group-item p-0">
+              <div class="list-group list-group-flush episodes">
+                <recording-item v-for="recording in show.recordings" :key="recording.id" :recording="recording"
+                                type="stored" grouped/>
+              </div>
             </div>
-          </div>
-          <div v-if="!single(show) && isExpanded(show)" :id="show.id" class="list-group-item p-0">
-            <div class="list-group list-group-flush episodes">
-              <recording-item v-for="recording in show.recordings" :key="recording.id" :recording="recording"
-                              type="stored" grouped/>
-            </div>
+              <programme-backdrop :title="show.name"/>
           </div>
         </template>
       </div>

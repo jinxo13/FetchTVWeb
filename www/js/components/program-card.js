@@ -5,6 +5,7 @@ import myActions from "../actions.js";
 import myWatch from "../watch.js";
 import myProgrammeActions from "../programme-actions.js";
 import myProgramPoster from "./program-poster.js";
+import myProgrammeBackdrop from "./programme-backdrop.js";
 import myProgrammeAbout from "./programme-about.js";
 
 const { defineComponent } = Vue;
@@ -30,7 +31,8 @@ const NO_DETAILS = ['news', 'sport']
  * title in the dialog's header and the whole synopsis, and is told when watching starts.
  */
 const programElement = defineComponent({
-    components: {'program-poster': myProgramPoster().posterElement, 'programme-about': myProgrammeAbout().aboutElement},
+    components: {'program-poster': myProgramPoster().posterElement, 'programme-about': myProgrammeAbout().aboutElement,
+        'programme-backdrop': myProgrammeBackdrop().backdropElement},
     props: {
         match: Object,
         dialog: Boolean
@@ -40,8 +42,9 @@ const programElement = defineComponent({
         return {'state': state, ui: actions.ui}
     },
     data() {
-        // choice: the index in onBox the user picked (null: the best)
-        return {choice: null}
+        // choice: the index in onBox the user picked (null: the best); about: TMDB's details, for under the picture;
+        // hero: the opened programme has a picture across its top
+        return {choice: null, about: null, hero: false}
     },
     computed: {
         program() { return this.match['program'] },
@@ -110,6 +113,10 @@ const programElement = defineComponent({
             const now = Date.now()
             return this.program.start <= now && now < this.program.end
         },
+        episodeAsked() {
+            return {season: this.program.series_no, episode: this.program.episode_no,
+                subtitle: this.program.episode_title, description: this.program.synopsis}
+        },
         hasDetails() {
             const genre = String(this.program.genre || '').trim().toLowerCase()
             return state.artworkEnabled && !NO_DETAILS.some((skipped) => genre.startsWith(skipped))
@@ -156,9 +163,39 @@ const programElement = defineComponent({
         }
     },
     template: `
-    <div :class="['item-row', dialog ? 'program-dialog' : 'list-group-item py-2']">
-      <program-poster :title="program.title" :genre="program.genre" large/>
-      <div class="flex-grow-1 min-w-0">
+    <div :class="['item-row', dialog ? 'program-dialog' : 'list-group-item py-2 has-backdrop', {'has-hero': hero}]">
+      <div v-if="dialog" :class="['program-hero', {'is-loaded': hero}]">
+        <programme-backdrop :title="program.title" :genre="program.genre" :episode="episodeAsked" eager @shown="hero = $event"/>
+        <div v-if="hero" class="program-hero-text">
+          <h2 class="fw-bold mb-1" aria-hidden="true">{{ program.title }}</h2>
+          <div v-if="about" class="program-score small">
+            <a v-if="typeof about.rating === 'number'" :href="about.link" target="_blank" rel="noopener"
+               class="badge text-bg-warning text-decoration-none" :title="'TMDB user score for the show, from ' + about.votes + ' votes'"><i
+               class="bi bi-star-fill me-1" aria-hidden="true"></i>{{ about.rating.toFixed(1) }}</a>
+            <span v-if="about.year">{{ about.year }}</span>
+            <span v-for="genre in (about.genres || []).slice(0, 3)" class="badge rounded-pill text-bg-secondary">{{ genre }}</span>
+            <a :href="about.episode_link || about.link" target="_blank" rel="noopener" class="text-decoration-none text-nowrap tmdb-link"
+               :title="about.episode_link ? 'This episode on TMDB' : 'More on TMDB'"
+               :aria-label="about.episode_link ? 'This episode on TMDB' : 'More on TMDB'">TMDB<i
+               class="bi bi-box-arrow-up-right ms-1" aria-hidden="true"></i></a>
+          </div>
+        </div>
+      </div>
+      <div v-if="!hero" class="program-art">
+        <program-poster :title="program.title" :genre="program.genre" :picture="program.picture"
+                        :episode="episodeAsked" large/>
+        <div v-if="hasDetails && about" class="program-score small">
+          <a v-if="typeof about.rating === 'number'" :href="about.link" target="_blank" rel="noopener"
+             class="badge text-bg-warning text-decoration-none" :title="'TMDB user score for the show, from ' + about.votes + ' votes'"><i
+             class="bi bi-star-fill me-1" aria-hidden="true"></i>{{ about.rating.toFixed(1) }}</a>
+          <span v-for="genre in (about.genres || []).slice(0, 3)" class="badge rounded-pill text-bg-secondary">{{ genre }}</span>
+          <a :href="about.episode_link || about.link" target="_blank" rel="noopener" class="text-decoration-none text-nowrap tmdb-link"
+             :title="about.episode_link ? 'This episode on TMDB' : 'More on TMDB'"
+             :aria-label="about.episode_link ? 'This episode on TMDB' : 'More on TMDB'">TMDB<i
+             class="bi bi-box-arrow-up-right ms-1" aria-hidden="true"></i></a>
+        </div>
+      </div>
+      <div class="program-text flex-grow-1 min-w-0">
         <div class="d-flex align-items-center gap-2 min-w-0">
           <span v-if="!dialog" class="fw-semibold text-truncate">{{ program.title }}</span>
           <span v-if="booked.kind === 'S'" class="badge text-bg-danger flex-none"><i class="bi bi-collection me-1" aria-hidden="true"></i>Series</span>
@@ -167,7 +204,7 @@ const programElement = defineComponent({
         <div v-if="episodeTitle" class="small text-truncate">{{ episodeTitle }}</div>
         <div class="small text-body-secondary">{{ when }}</div>
         <p v-if="program.synopsis" :class="['mb-0', 'mt-1', dialog ? '' : 'small text-body-secondary line-clamp-2']">{{ program.synopsis }}</p>
-        <div v-if="onBox.length" class="d-flex flex-wrap gap-1 mt-2" role="radiogroup" aria-label="Record on">
+        <div v-if="onBox.length" class="program-channels d-flex flex-wrap gap-1 mt-2" role="radiogroup" aria-label="Record on">
           <button v-for="(option, i) in onBox" :key="option.epgChannelId + ':' + option.programId" type="button" role="radio"
                   :aria-checked="option === chosen" :disabled="!canChoose && option !== chosen"
                   :class="['btn', 'btn-sm', 'p-1', 'channel-option', option === chosen ? 'btn-primary' : 'btn-outline-secondary']"
@@ -176,11 +213,10 @@ const programElement = defineComponent({
             <span v-if="option.quality.label" class="badge channel-quality" :title="option.quality.title">{{ option.quality.label }}</span>
           </button>
         </div>
-        <div v-else-if="logos.length" class="d-flex gap-1 mt-1" title="None of these channels are on the box">
+        <div v-else-if="logos.length" class="program-channels d-flex gap-1 mt-1" title="None of these channels are on the box">
           <img v-for="channel in logos.slice(0, 2)" class="channel-logo channel-logo-md channel-logo-plain" :src="channel.image_url"
                :alt="channel.description || channel.name" :title="channel.description || channel.name">
         </div>
-        <programme-about v-if="hasDetails" class="mt-2" :title="program.title" :genre="program.genre" :synopsis="program.synopsis" :fold="dialog"/>
         <div v-if="pending" class="small text-body-secondary mt-1" role="status">
           <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{ pending }}</div>
         <div v-if="finished && dialog" class="small text-body-secondary mt-2">This programme has finished.</div>
@@ -209,7 +245,11 @@ const programElement = defineComponent({
             <span v-if="ui.busy[seriesKey]" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
             <i v-else class="bi bi-x-lg" aria-hidden="true"></i> Cancel series</button>
         </div>
+        <programme-about v-if="hasDetails" side class="mt-2" :title="program.title" :genre="program.genre"
+                         :synopsis="program.synopsis" @details="about = $event"
+                         :episode="episodeAsked"/>
       </div>
+      <programme-backdrop v-if="!dialog" :title="program.title" :genre="program.genre"/>
     </div>
     `
 });

@@ -76,12 +76,13 @@ test('a guide search result shows its programme\'s poster at twice the list size
     assert.ok(poster(view.root).classList.contains('program-poster-lg'));
 });
 
-test('a recording shows its poster, except in a list grouped by show, where the show heading has it', async () => {
+test('a recording shows its poster, also under its show\'s heading in a grouped list', async () => {
     view = mount(recordingElement, { recording: recording(), type: 'stored' });
     assert.equal(posterTitle(view.root), 'Bluey');
     view.unmount();
     view = mount(recordingElement, { recording: recording(), type: 'stored', grouped: true });
-    assert.equal(poster(view.root), null);
+    assert.equal(posterTitle(view.root), 'Bluey');
+    assert.equal(view.root.querySelector('.programme-backdrop'), null, 'the show\'s group has the picture behind it');
     view.unmount();
 
     state.recordings = [recording(), recording({ id: 2, episode: '4' })];
@@ -132,14 +133,102 @@ test('the channel logo sits right of the poster, below the title and details', (
     check(view.root, '.fw-semibold');
 });
 
-test('a recording\'s channel logo sits left of its text, after the poster when there is one', () => {
+test('a recording\'s channel logo is under its action buttons', () => {
     store.setBox(TID, { terminal_id: TID });
     state.boxes[TID].channels = { 10: { id: '10', image_url: 'abc.png', description: 'ABC' } };
-    view = mount(recordingElement, { recording: recording(), type: 'stored' });
-    const logo = poster(view.root).nextElementSibling;
-    assert.ok(logo.matches('img.channel-logo'));
-    assert.ok(logo.nextElementSibling.querySelector('.fw-semibold'), 'the text follows it');
+    for (const grouped of [false, true]) {
+        view = mount(recordingElement, { recording: recording(), type: 'stored', grouped });
+        const art = view.root.querySelector('.recording-art');
+        assert.equal(art.querySelector('img.channel-logo'), null);
+        assert.ok(view.root.querySelector('.item-actions + img.channel-logo.channel-logo-md'));
+        view.unmount();
+    }
+    view = null;
+});
+
+test('a recording shows the picture from its episode, or else the guide\'s', async () => {
+    view = mount(recordingElement, { recording: recording({ name: 'Still Show', picture: 'guide_picture?id=3' }),
+        type: 'stored' });
+    const src = () => view.root.querySelector('img.program-poster').getAttribute('src');
+    assert.match(src(), /^artwork\?kind=still&title=Still\+Show&season=2&episode=3&subtitle=Pilot$/);
+    view.root.querySelector('img.program-poster').dispatchEvent(new window.Event('error'));
+    await tick();
+    assert.equal(src(), 'guide_picture?id=3');
+});
+
+test('the guide\'s own picture is shown first, whatever the genre and without FETCHTV_PVR_URL', () => {
+    state.artworkEnabled = false;
+    view = mount(posterElement, { title: 'ABC News', genre: 'News', picture: 'guide_picture?id=7' });
+    assert.equal(poster(view.root).getAttribute('src'), 'guide_picture?id=7');
+});
+
+test('a wide guide picture gets a wide frame, and a poster-shaped one does not', async () => {
+    for (const [width, height, wide] of [[910, 512, true], [500, 750, false]]) {
+        view = mount(posterElement, { title: 'Bluey', picture: 'guide_picture?id=7' });
+        const img = poster(view.root);
+        Object.defineProperties(img, { naturalWidth: { value: width }, naturalHeight: { value: height } });
+        img.dispatchEvent(new window.Event('load'));
+        await tick();
+        assert.equal(img.classList.contains('program-poster-wide'), wide);
+        view.unmount();
+    }
+});
+
+test('a guide picture that does not load gives way to the poster by title', async () => {
+    view = mount(posterElement, { title: 'Vera', picture: 'guide_picture?id=8' });
+    poster(view.root).dispatchEvent(new window.Event('error'));
+    await tick();
+    assert.equal(poster(view.root).getAttribute('src'), 'artwork?kind=poster&title=Vera');
+    poster(view.root).dispatchEvent(new window.Event('error'));
+    await tick();
+    assert.equal(poster(view.root), null);
+});
+
+test('a recording and a guide result pass on their picture', () => {
+    view = mount(recordingElement, { recording: recording({ picture: 'guide_picture?id=9', season: '', episode: '', episode_title: '', description: '' }), type: 'stored' });
+    assert.equal(poster(view.root).getAttribute('src'), 'guide_picture?id=9');
     view.unmount();
-    view = mount(recordingElement, { recording: recording(), type: 'stored', grouped: true });
-    assert.ok(view.root.querySelector('.item-row').firstElementChild.matches('img.channel-logo'), 'first in an episode under its show');
+    const start = Date.now() + HOUR;
+    view = mount(programElement, { match: { match: 1, program_ids: [7], epg_channels: ['42'],
+        program: { program_id: 7, title: 'Casablanca', start, end: start + HOUR, picture: 'guide_picture?id=10' } } });
+    assert.equal(poster(view.root).getAttribute('src'), 'guide_picture?id=10');
+});
+
+const backdrop = (root) => root.querySelector('.programme-backdrop img');
+const asked = (img) => Object.fromEntries(new URLSearchParams(img.getAttribute('src').split('?')[1]));
+
+test('the picture behind a recording is the show\'s, or none', async () => {
+    view = mount(recordingElement, { recording: recording({ name: 'Backdrop Show' }), type: 'stored' });
+    assert.deepEqual(asked(backdrop(view.root)), { kind: 'landscape', title: 'Backdrop Show' });
+    backdrop(view.root).dispatchEvent(new window.Event('error'));
+    await tick();
+    assert.equal(backdrop(view.root), null);
+});
+
+test('there is no picture behind anything without FETCHTV_PVR_URL', () => {
+    state.artworkEnabled = false;
+    view = mount(recordingElement, { recording: recording(), type: 'stored' });
+    assert.equal(backdrop(view.root), null);
+});
+
+test('a programme\'s own view takes the hero layout once its picture has loaded', async () => {
+    view = mount(programRecordElement);
+    const start = Date.now() + HOUR;
+    state.selectedProgram = { program: { program_id: 9, epg_channel_id: '42', title: 'Hero Film', start,
+        end: start + HOUR }, program_ids: [9], epg_channels: ['42'] };
+    await tick();
+    assert.equal(view.root.querySelector('.program-hero-text'), null);
+    assert.ok(view.root.querySelector('.program-art'));
+    backdrop(view.root).dispatchEvent(new window.Event('load'));
+    await tick();
+    assert.equal(view.root.querySelector('.program-hero-text h2').textContent, 'Hero Film');
+    assert.equal(view.root.querySelector('.program-art'), null, 'the picture across the top replaces the poster');
+});
+
+test('a search result shows its episode\'s picture, with the show\'s behind it', () => {
+    const start = Date.now() + HOUR;
+    view = mount(programElement, { match: { match: 1, program_ids: [7], epg_channels: ['42'], program: { program_id: 7,
+        title: 'Result Show', series_no: 2, episode_no: 5, episode_title: 'Visit', start, end: start + HOUR } } });
+    assert.equal(asked(view.root.querySelector('img.program-poster')).kind, 'still');
+    assert.deepEqual(asked(backdrop(view.root)), { kind: 'landscape', title: 'Result Show' });
 });

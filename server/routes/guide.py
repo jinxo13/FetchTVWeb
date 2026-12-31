@@ -1,4 +1,5 @@
 """The TV guide, search, and programme pictures."""
+import re
 import time
 from datetime import datetime
 
@@ -67,6 +68,28 @@ def find_program():
     return replies.valid_response(matches if matches else {})
 
 
+@bp.get("/guide_picture")
+def guide_picture():
+    """The guide's own picture of a programme or recording on a Phoenix box, which asks for a login"""
+    image_id = replies.int_arg('id')
+    picture = None if image_id is None or image_id < 0 else state.backend.picture(image_id)
+    if not picture:
+        return Response(status=404, headers={'Cache-Control': 'no-store'})
+    return Response(picture[0], mimetype=picture[1], headers={
+        'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff',
+        # nothing in a picture may run, even opened on its own
+        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox"})
+
+
+EPISODE_TEXT = 600  # enough of a description to tell which episode it is
+
+
+def _asked_episode() -> dict:
+    """What the request says of an episode: its numbers, title (subtitle) and description, for those it gives"""
+    return {name: request.args[name][:EPISODE_TEXT] for name in ('season', 'episode', 'subtitle', 'description')
+            if request.args.get(name)}
+
+
 @bp.get("/artwork_status")
 def artwork_status():
     """Whether programme pictures can be asked for: FETCHTV_PVR_URL is set"""
@@ -75,21 +98,60 @@ def artwork_status():
 
 @bp.get("/artwork")
 def artwork():
-    """A programme's picture from FetchTV-PVR: kind 'poster' (portrait) or 'landscape', by title"""
+    """A programme's picture from FetchTV-PVR: kind 'poster' (portrait) or 'landscape' by title, or 'still' from an
+    episode, by title, season, episode and subtitle"""
     kind = request.args.get('kind', 'poster')
     if kind not in pvr_artwork.KINDS:
-        return replies.error_response('kind must be poster or landscape', 400)
-    picture = state.pictures.picture(kind, request.args.get('title', '')) if state.pictures else None
+        return replies.error_response('kind must be poster, landscape or still', 400)
+    episode = _asked_episode() if kind == 'still' else {}
+    picture = state.pictures.picture(kind, request.args.get('title', ''), episode) if state.pictures else None
     if picture is None:
         return Response(status=404, headers={'Cache-Control': 'no-store'})
     return Response(picture.body, mimetype=picture.content_type,
                     headers={'Cache-Control': 'private, ' + pvr_artwork.CACHE_CONTROL})
 
 
+@bp.get("/artwork_matches")
+def artwork_matches():
+    """TMDB's shows and movies for `q`, to put a title's wrong match right"""
+    if state.pictures is None:
+        return Response(status=404)
+    title = request.args.get('title', '')[:EPISODE_TEXT]
+    results = state.pictures.matches(title, request.args.get('q', '')[:200] or title)
+    if results is None:
+        return replies.error_response('TMDB could not be searched', 502)
+    return replies.valid_response({'results': results})
+
+
+@bp.put("/artwork_match")
+def set_artwork_match():
+    """Keeps the chosen TMDB show or movie for a title, or goes back to the automatic match"""
+    if state.pictures is None:
+        return Response(status=404)
+    body = request.get_json(silent=True)
+    body = body if isinstance(body, dict) else {}
+    title, action, reference = (str(body.get(name) or '')[:EPISODE_TEXT] for name in ('title', 'action', 'reference'))
+    if not title.strip() or action not in ('set', 'automatic') or (
+            action == 'set' and not re.fullmatch(r'(tv|movie)/\d{1,10}', reference, re.ASCII)):
+        return replies.error_response('A title and a TMDB show or movie are needed', 400)
+    if not state.pictures.choose(title, action, reference):
+        return replies.error_response('The match could not be kept', 502)
+    return replies.valid_response({'success': True})
+
+
+@bp.get("/cast_link")
+def cast_link():
+    """Sends the browser to an actor's IMDb page (TMDB's when there is none), by the id the cast is given with"""
+    person = request.args.get('id', '')
+    if state.pictures is None or not re.fullmatch(r'\d{1,10}', person, re.ASCII):
+        return Response(status=404)
+    return flask.redirect(state.pictures.person(int(person)))
+
+
 @bp.get("/artwork_details")
 def artwork_details():
     """What TMDB says about a programme's show or movie, from FetchTV-PVR, by title"""
-    details = state.pictures.details(request.args.get('title', '')) if state.pictures else None
+    details = state.pictures.details(request.args.get('title', ''), _asked_episode()) if state.pictures else None
     if details is None:
         return Response(status=404, headers={'Cache-Control': 'no-store'})
     response = replies.valid_response(details)

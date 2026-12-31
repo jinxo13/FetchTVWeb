@@ -5,6 +5,7 @@ import myWatch from "../watch.js";
 import myActions from "../actions.js";
 import myStreamLink from "./stream-link.js";
 import myProgramPoster from "./program-poster.js";
+import myProgrammeBackdrop from "./programme-backdrop.js";
 import myProgrammeAbout from "./programme-about.js";
 
 const { defineComponent } = Vue;
@@ -29,7 +30,8 @@ const recordingElement = defineComponent({
     components: {
         'stream-link': myStreamLink().streamLinkElement,
         'program-poster': myProgramPoster().posterElement,
-        'programme-about': myProgrammeAbout().aboutElement
+        'programme-about': myProgrammeAbout().aboutElement,
+        'programme-backdrop': myProgrammeBackdrop().backdropElement
     },
     props: {
         recording: Object,
@@ -44,6 +46,10 @@ const recordingElement = defineComponent({
         return {expanded: false, now: Date.now()}
     },
     computed: {
+        episodeAsked() {
+            const {season, episode, episode_title, description} = this.recording
+            return {season, episode, subtitle: episode_title, description}
+        },
         episode() {
             return utils.episodeLabel(this.recording.season, this.recording.episode, this.recording.episode_title)
         },
@@ -157,11 +163,11 @@ const recordingElement = defineComponent({
         clearInterval(this.timer)
     },
     template: `
-    <div :class="['list-group-item', 'item-row', 'py-2', {'is-pending': pending}]">
+    <div :class="['list-group-item', 'item-row', 'py-2', {'has-backdrop': !grouped, 'is-pending': pending}]">
       <i v-if="single" class="bi bi-film text-body-secondary" aria-hidden="true"></i>
-      <program-poster v-if="!grouped" :title="recording.name"/>
-      <img v-if="channel && !single" class="channel-logo channel-logo-md" :src="channel.image_url"
-           :alt="channel.description || channel.name" :title="channel.description || channel.name">
+      <div class="recording-art">
+        <program-poster :title="recording.name" :picture="recording.picture" :episode="episodeAsked"/>
+      </div>
       <div class="flex-grow-1 min-w-0">
         <div class="d-flex align-items-center gap-2 min-w-0">
           <span v-if="type === 'record' && recordingNow" class="badge text-bg-danger d-inline-flex align-items-center gap-1 flex-none">
@@ -170,7 +176,9 @@ const recordingElement = defineComponent({
           <span class="fw-semibold text-truncate">{{ mainTitle }}</span>
         </div>
         <div v-if="subtitle" class="small text-truncate">{{ subtitle }}</div>
-        <div class="small text-body-secondary">{{ details }}</div>
+        <div class="d-flex align-items-center gap-2 small text-body-secondary">
+          <span>{{ details }}</span>
+        </div>
         <programme-about v-if="single" :title="recording.name" :synopsis="recording.description" fold class="mt-1">
           <p v-if="recording.description" :class="['text-body-secondary', 'mb-0', 'mt-1', 'cursor-pointer', {'line-clamp-2': !expanded}]"
              @click="expanded = !expanded" :title="expanded ? '' : 'Show more'">{{ recording.description }}</p>
@@ -205,7 +213,10 @@ const recordingElement = defineComponent({
           <span v-if="busy" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
           <i v-else class="bi bi-trash" aria-hidden="true"></i></button>
         </div>
+        <img v-if="channel && !single" class="channel-logo channel-logo-md recording-channel mt-2" :src="channel.image_url"
+             :alt="channel.description || channel.name" :title="channel.description || channel.name">
       </div>
+      <programme-backdrop v-if="!grouped" :title="recording.name"/>
     </div>
     `
 });

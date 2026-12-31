@@ -363,7 +363,7 @@ const { defineComponent } = Vue;
         <live-now v-else-if="canLive && box.channels" :box="box"/>
 
         <div v-if="hasRemote" class="now-playing d-flex align-items-start gap-3 p-2 mt-3 rounded-3 bg-body-tertiary">
-          <program-poster :title="box.current_program?.title" :genre="box.current_program?.genre" large/>
+          <program-poster :title="box.current_program?.title" :genre="box.current_program?.genre" :picture="box.current_program?.picture" large/>
           <div class="flex-grow-1 min-w-0 align-self-stretch d-flex flex-column">
             <div class="d-flex align-items-center gap-2">
               <span class="small text-body-secondary text-uppercase now-playing-label">Now on the TV</span>
