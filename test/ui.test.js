@@ -206,7 +206,9 @@ test('recordings are grouped by show, newest show first, and open when clicked',
     state.recordings = library();
     view = mount(recordingsElement);
     const shows = [...view.root.querySelectorAll('.show-header .fw-semibold')].map((e) => e.textContent);
-    assert.deepEqual(shows, ['Bluey', 'Carols', 'Casablanca'], 'every show expands the same way, even with one recording');
+    assert.deepEqual(shows, ['Bluey'], 'a one-off has nothing to open');
+    const names = [...view.root.querySelectorAll('.list-group > * .fw-semibold.text-truncate')].map((e) => e.textContent);
+    assert.deepEqual(names, ['Bluey', 'Carols', 'Casablanca']);
     assert.equal(view.root.querySelectorAll('.episodes .list-group-item').length, 0, 'shows start closed');
     view.root.querySelector('.show-header').click();
     await tick();
@@ -262,11 +264,27 @@ test('deleting a show while filtering deletes only the episodes shown, and a sho
 
     view.vm.filter = 'movies';
     await tick();
-    const one = view.root.querySelector('.show-row .show-delete');
+    const one = view.root.querySelector('.show-stats [aria-label=delete]');
     assert.equal(one.title, 'Delete this recording');
     one.click();
     await tick();
     assert.equal(state.prompt.title, 'Delete this recording?');
+});
+
+test('a movie recorded once is a row of its own, ready to play; recorded twice, or an episode, it opens', async () => {
+    state.boxes = { [TID]: { terminal_id: TID, channels: { 7: { name: 'Example Movies', image_url: 'x' } } } };
+    state.recordings = [rec('Casablanca', { size: 5 * 1024, channel_id: '7', description: 'Of all the gin joints' })];
+    view = mount(recordingsElement);
+    const row = view.root.querySelector('.list-group-item');
+    assert.equal(view.root.querySelector('.show-row'), null);
+    assert.ok(row.querySelector('[aria-label=watch]'));
+    assert.match(text(row), /Casablanca.* · 1 h · Example Movies.*Of all the gin joints.*1 recording\s*5 MB/);
+    assert.equal(row.querySelector('.show-stats img.channel-logo').title, 'Example Movies', 'out of the way of the title');
+    assert.equal(row.querySelectorAll('img.channel-logo').length, 1);
+    state.recordings = [rec('Casablanca'), rec('Casablanca'), rec('Bluey', { season: '1', episode: '1' })];
+    await tick();
+    assert.equal(view.root.querySelectorAll('.show-row').length, 2);
+    assert.equal(view.root.querySelector('[aria-label=watch]'), null);
 });
 
 test('sorting, filtering and grouping are remembered', async () => {

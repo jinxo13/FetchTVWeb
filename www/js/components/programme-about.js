@@ -26,19 +26,39 @@ function yearsLabel(details) {
     return last && last !== first ? first + '–' + last : first
 }
 
+// a sentence shorter than this ("Dr.") is too little to tell a repeat by
+const REPEAT_LETTERS = 15
+
+/** The sentences of `overview` that `synopsis` does not have, whatever the spacing, case and punctuation of either */
+function withoutRepeats(overview, synopsis) {
+    const letters = (text) => String(text || '').toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, '')
+    const said = letters(synopsis)
+    const text = String(overview || '').trim()
+    if (letters(text) === said) {
+        return ''
+    }
+    return text.split(/(?<=[.!?])\s+/).filter((sentence) => {
+        const words = letters(sentence)
+        return words.length < REPEAT_LETTERS || !said.includes(words)
+    }).join(' ')
+}
+
 /**
  * What TMDB says about a programme's show or movie, from FetchTV-PVR (through /artwork_details): its score, genres,
- * years, seasons, network and overview. Nothing is shown while there are none.
+ * years, seasons, network and overview. Nothing is shown while there are none. The guide's description, which may be
+ * given as the content, stands before the overview and is shown whatever TMDB has.
  */
 const aboutElement = defineComponent({
     props: {
         title: String,
         genre: String,
-        // the guide's own synopsis: TMDB's overview is left out when it says the same
-        synopsis: String
+        // the guide's own synopsis: what it says already is left out of TMDB's overview
+        synopsis: String,
+        // beside the guide's synopsis, the overview waits for a button, except a series': that is about the whole show
+        fold: Boolean
     },
     data() {
-        return {details: null, expanded: false}
+        return {details: null, expanded: false, unfolded: false}
     },
     computed: {
         key() {
@@ -71,8 +91,10 @@ const aboutElement = defineComponent({
             return parts.join(' · ')
         },
         overview() {
-            const text = String(this.details?.overview || '').trim()
-            return text && text !== String(this.synopsis || '').trim() ? text : ''
+            return withoutRepeats(this.details?.overview, this.synopsis)
+        },
+        folds() {
+            return this.fold && !!this.synopsis && this.details?.media !== 'tv'
         }
     },
     watch: {
@@ -86,6 +108,7 @@ const aboutElement = defineComponent({
         async load() {
             this.details = null
             this.expanded = false
+            this.unfolded = false
             if (!this.wanted) {
                 return
             }
@@ -102,16 +125,23 @@ const aboutElement = defineComponent({
         }
     },
     template: `
-    <div v-if="details" class="programme-about small">
-      <div class="d-flex flex-wrap align-items-center gap-1 mb-1">
+    <div v-if="details || $slots.default" class="programme-about small">
+      <div v-if="details" class="d-flex flex-wrap align-items-center gap-1 mb-1">
         <a v-if="rating" :href="details.link" target="_blank" rel="noopener" class="badge text-bg-warning text-decoration-none"
            :title="'TMDB user score, from ' + details.votes + ' votes'"><i class="bi bi-star-fill me-1" aria-hidden="true"></i>{{ rating }}</a>
         <span v-for="genre in (details.genres || []).slice(0, 4)" class="badge rounded-pill text-bg-secondary">{{ genre }}</span>
         <a :href="details.link" target="_blank" rel="noopener" class="text-decoration-none text-nowrap" title="More on TMDB"
            aria-label="More on TMDB">TMDB<i class="bi bi-box-arrow-up-right ms-1" aria-hidden="true"></i></a>
       </div>
-      <div v-if="facts" class="text-body-secondary">{{ facts }}</div>
-      <p v-if="overview" :class="['mb-0', 'mt-1', 'cursor-pointer', {'line-clamp-3': !expanded}]"
+      <div v-if="details && facts" class="text-body-secondary">{{ facts }}</div>
+      <slot></slot>
+      <template v-if="overview && folds">
+        <button type="button" class="btn btn-link btn-sm border-0 p-0 mt-1 text-decoration-none about-more" :aria-expanded="unfolded"
+                @click="unfolded = !unfolded">More from TMDB<i
+                :class="['bi', 'ms-1', unfolded ? 'bi-chevron-up' : 'bi-chevron-down']" aria-hidden="true"></i></button>
+        <p v-if="unfolded" class="mb-0 mt-1">{{ overview }}</p>
+      </template>
+      <p v-else-if="overview" :class="['mb-0', 'mt-1', 'cursor-pointer', {'line-clamp-3': !expanded}]"
          @click="expanded = !expanded" :title="expanded ? '' : 'Show more'">{{ overview }}</p>
     </div>
     `

@@ -40,7 +40,7 @@ const programRecordElement = defineComponent({
     template: `
     <div v-if="match" class="modal fade" id="guideModal" tabindex="-1" aria-labelledby="guideModalLabel" aria-hidden="true">
       <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
-        <div class="modal-content border-0 shadow">
+        <div class="modal-content border shadow">
           <div class="modal-header">
             <h5 class="modal-title min-w-0 text-truncate" id="guideModalLabel">{{ match.program.title }}</h5>
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>

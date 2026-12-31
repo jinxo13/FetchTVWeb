@@ -180,7 +180,7 @@ const programElement = defineComponent({
           <img v-for="channel in logos.slice(0, 2)" class="channel-logo channel-logo-md channel-logo-plain" :src="channel.image_url"
                :alt="channel.description || channel.name" :title="channel.description || channel.name">
         </div>
-        <programme-about v-if="hasDetails" class="mt-2" :title="program.title" :genre="program.genre" :synopsis="program.synopsis"/>
+        <programme-about v-if="hasDetails" class="mt-2" :title="program.title" :genre="program.genre" :synopsis="program.synopsis" :fold="dialog"/>
         <div v-if="pending" class="small text-body-secondary mt-1" role="status">
           <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{ pending }}</div>
         <div v-if="finished && dialog" class="small text-body-secondary mt-2">This programme has finished.</div>

@@ -56,7 +56,8 @@ body { min-height: 100vh; }
 /* A show in the recordings: its name opens it, and is stretched over the whole row; what TMDB says, under the name,
    stays above that so its links work */
 .show-row { position: relative; display: flex; gap: .75rem; align-items: flex-start; }
-.show-row > .bi-chevron-right { margin-top: .2rem; transition: transform .15s; }
+.show-row > .bi-chevron-right, .item-row > .bi-film { margin-top: .2rem; }
+.show-row > .bi-chevron-right { transition: transform .15s; }
 .show-row > .bi-chevron-right.show-open { transform: rotate(90deg); }
 .show-header { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; text-align: start; }
 .show-header::after { content: ""; position: absolute; inset: 0; }
@@ -64,6 +65,7 @@ body { min-height: 100vh; }
 /* How many recordings a show has and the space they take, on the right of its row */
 .show-stats { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: .35rem; white-space: nowrap; }
 .show-stats .show-delete { position: relative; z-index: 1; }
+@media (max-width: 575.98px) { .show-stats .item-actions { display: grid; grid-template-columns: auto auto; } }
 .episodes { border-left: 2px solid var(--bs-border-color); margin-left: 1.9rem; }
 .day-heading { position: sticky; top: 3.5rem; z-index: 2; background: var(--bs-body-bg); }
 

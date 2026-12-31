@@ -148,7 +148,7 @@ const channelElement = defineComponent({
     template: `
     <div class="modal fade" :id="this.elementId" tabindex="-1" :aria-labelledby="elementId + 'Label'" aria-hidden="true">
       <div class="modal-dialog modal-dialog-scrollable">
-        <div class="modal-content border-0 shadow">
+        <div class="modal-content border shadow">
           <div class="modal-header">
             <h5 class="modal-title" :id="elementId + 'Label'">{{ pick ? 'Choose a channel' : 'Change channel' }}</h5>
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>

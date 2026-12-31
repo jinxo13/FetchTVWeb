@@ -79,7 +79,7 @@ const promptElement = defineComponent({
     template: `
     <div style="z-index: 1070 !important;" class="modal fade" id="promptModal" tabindex="-1" aria-labelledby="promptModalLabel" aria-hidden="true">
       <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content border-0 shadow">
+        <div class="modal-content border shadow">
           <div class="modal-header border-0 pb-0">
             <h5 class="modal-title" id="promptModalLabel">{{ state.prompt.title }}</h5>
           </div>

@@ -123,3 +123,65 @@ test('a show in the recordings shows what TMDB says about it without being opene
         state.recordings = [];
     }
 });
+
+test('what the guide says already is not said again', async () => {
+    const said = 'Ada leaves the city with a suitcase full of presents to join her long-lost family.';
+    const more = 'Last year she met Dr. Example. Will he be there?';
+    for (const [overview, synopsis, expected] of [
+        ['Ada leaves the City with a suitcase full of presents to join her long- lost family. ' + more, said, more],
+        [said, said + ' ', ''], [said, said + ' New.', ''], ['Short.', 'short', ''], [more, said, more], [more, '', more]]) {
+        stubFetch(() => ({ ...SHOW, overview }));
+        view = mount(aboutElement, { title: 'Example', synopsis });
+        await wait();
+        assert.equal(view.root.querySelector('p')?.textContent ?? '', expected);
+        view.unmount();
+    }
+    view = null;
+});
+
+test('beside the guide\'s description, a movie\'s overview waits for a button; a series\' does not', async () => {
+    const start = Date.now() + 3600000;
+    const open = async (media) => {
+        view?.unmount();
+        stubFetch(() => ({ ...SHOW, media }));
+        view = mount(programRecordElement);
+        state.selectedProgram = { program: { program_id: 7, epg_channel_id: '42', title: 'Example ' + media,
+            synopsis: 'From the guide.', start, end: start + 600000 }, program_ids: [7], epg_channels: ['42'] };
+        await wait();
+    };
+    await open('movie');
+    assert.match(text(view.root), /From the guide\./);
+    assert.doesNotMatch(text(view.root), /A blue heeler puppy/);
+    const more = view.root.querySelector('.about-more');
+    assert.equal(more.getAttribute('aria-expanded'), 'false');
+    more.click();
+    await tick();
+    assert.match(text(view.root), /From the guide\..*A blue heeler puppy\./);
+    assert.equal(more.getAttribute('aria-expanded'), 'true');
+    more.click();
+    await tick();
+    assert.doesNotMatch(text(view.root), /A blue heeler puppy/);
+    await open('tv');
+    assert.equal(view.root.querySelector('.about-more'), null);
+    assert.match(text(view.root), /A blue heeler puppy\./);
+});
+
+test('a movie\'s recording has the guide\'s description, with or without TMDB\'s', async () => {
+    state.recordingsLoaded = true;
+    state.recordings = [{ id: 1, terminal_id: '100|AA:BB', name: 'Example Film', description: 'From the guide.',
+        record_start: 1_700_000_000_000, record_end: 1_700_000_600_000, size: 10 }];
+    try {
+        for (const [details, button] of [[{ ...SHOW, media: 'movie' }, true], [null, false]]) {
+            stubFetch(() => details);
+            view = mount(recordingsElement);
+            await wait();
+            assert.equal(text(view.root).split('From the guide.').length, 2, 'once');
+            assert.equal(!!view.root.querySelector('.about-more'), button);
+            assert.doesNotMatch(text(view.root), /A blue heeler puppy/);
+            view.unmount();
+        }
+        view = null;
+    } finally {
+        state.recordings = [];
+    }
+});

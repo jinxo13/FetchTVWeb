@@ -163,6 +163,10 @@ const recordingsElement = defineComponent({
         }
     },
     methods: {
+        /** A movie or other one-off recorded once: there is nothing to open, so its row is the recording itself */
+        single(show) {
+            return show.recordings.length === 1 && classify(show.recordings[0]) !== 'series'
+        },
         isExpanded(show) {
             return this.expanded[show.name] ?? this.autoExpand
         },
@@ -273,12 +277,13 @@ const recordingsElement = defineComponent({
 
       <div v-else-if="groupByShow" class="list-group">
         <template v-for="show in filteredShows" :key="show.name">
-          <div class="list-group-item list-group-item-action show-row py-2">
+          <recording-item v-if="single(show)" :recording="show.recordings[0]" type="stored" single/>
+          <div v-else class="list-group-item list-group-item-action show-row py-2">
             <i :class="['bi', 'bi-chevron-right', 'text-body-secondary', {'show-open': isExpanded(show)}]" aria-hidden="true"></i>
             <program-poster :title="show.name"/>
             <div class="flex-grow-1 min-w-0">
               <button type="button" class="show-header" @click="toggle(show)" :aria-expanded="isExpanded(show)" :aria-controls="show.id">
-                <span class="d-block fw-semibold text-truncate">{{ show.name }}</span>
+                <span class="d-block fw-semibold text-truncate text-body">{{ show.name }}</span>
                 <span class="d-block small text-body-secondary">{{ showSummary(show) }}</span>
               </button>
               <programme-about :title="show.name" class="mt-1"/>
@@ -297,7 +302,7 @@ const recordingsElement = defineComponent({
                 <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{ ui.pending[deleteKey(show)] }}</span>
             </div>
           </div>
-          <div v-if="isExpanded(show)" :id="show.id" class="list-group-item p-0">
+          <div v-if="!single(show) && isExpanded(show)" :id="show.id" class="list-group-item p-0">
             <div class="list-group list-group-flush episodes">
               <recording-item v-for="recording in show.recordings" :key="recording.id" :recording="recording"
                               type="stored" grouped/>

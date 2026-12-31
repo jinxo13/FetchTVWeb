@@ -5,6 +5,7 @@ import myWatch from "../watch.js";
 import myActions from "../actions.js";
 import myStreamLink from "./stream-link.js";
 import myProgramPoster from "./program-poster.js";
+import myProgrammeAbout from "./programme-about.js";
 
 const { defineComponent } = Vue;
 const prompt = myModalPrompt();
@@ -20,14 +21,21 @@ export default function recordingCard() {
 
 /**
  * A recording on the box (type "stored") or one booked to record (type "record"). In a list grouped by show
- * ("grouped"), the show's name is in the group's heading, so the row leads with the episode.
+ * ("grouped"), the show's name is in the group's heading, so the row leads with the episode. A movie or other one-off
+ * there ("single") has no heading: its row says what TMDB does too, and has the columns of a show's row (.show-row), so
+ * that they line up in the list.
  */
 const recordingElement = defineComponent({
-    components: {'stream-link': myStreamLink().streamLinkElement, 'program-poster': myProgramPoster().posterElement},
+    components: {
+        'stream-link': myStreamLink().streamLinkElement,
+        'program-poster': myProgramPoster().posterElement,
+        'programme-about': myProgrammeAbout().aboutElement
+    },
     props: {
         recording: Object,
         type: String,
-        grouped: Boolean
+        grouped: Boolean,
+        single: Boolean
     },
     setup() {
         return {ui: actions.ui}
@@ -52,10 +60,15 @@ const recordingElement = defineComponent({
         details() {
             const parts = [utils.dayLabel(this.recording.record_start) + ', ' + utils.getTime(this.recording.record_start),
                 utils.durationLabel(this.recording.record_end - this.recording.record_start)]
-            if (this.type === 'stored') {
-                parts.push(utils.getFileSize(this.recording.size * 1024))
+            if (this.single) {
+                parts.push(this.channel?.description || this.channel?.name)  // a phone has no room for its logo
+            } else if (this.type === 'stored') {
+                parts.push(this.size)
             }
-            return parts.join(' · ')
+            return parts.filter(Boolean).join(' · ')
+        },
+        size() {
+            return utils.getFileSize(this.recording.size * 1024)
         },
         downloadUrl() {
             return 'download?' + new URLSearchParams({terminal_id: this.recording.terminal_id, recording_id: this.recording.id})
@@ -145,8 +158,9 @@ const recordingElement = defineComponent({
     },
     template: `
     <div :class="['list-group-item', 'item-row', 'py-2', {'is-pending': pending}]">
+      <i v-if="single" class="bi bi-film text-body-secondary" aria-hidden="true"></i>
       <program-poster v-if="!grouped" :title="recording.name"/>
-      <img v-if="channel" class="channel-logo channel-logo-md" :src="channel.image_url"
+      <img v-if="channel && !single" class="channel-logo channel-logo-md" :src="channel.image_url"
            :alt="channel.description || channel.name" :title="channel.description || channel.name">
       <div class="flex-grow-1 min-w-0">
         <div class="d-flex align-items-center gap-2 min-w-0">
@@ -157,12 +171,25 @@ const recordingElement = defineComponent({
         </div>
         <div v-if="subtitle" class="small text-truncate">{{ subtitle }}</div>
         <div class="small text-body-secondary">{{ details }}</div>
-        <p v-if="recording.description" :class="['small', 'text-body-secondary', 'mb-0', 'mt-1', 'cursor-pointer', {'line-clamp-2': !expanded}]"
+        <programme-about v-if="single" :title="recording.name" :synopsis="recording.description" fold class="mt-1">
+          <p v-if="recording.description" :class="['text-body-secondary', 'mb-0', 'mt-1', 'cursor-pointer', {'line-clamp-2': !expanded}]"
+             @click="expanded = !expanded" :title="expanded ? '' : 'Show more'">{{ recording.description }}</p>
+        </programme-about>
+        <p v-else-if="recording.description" :class="['small', 'text-body-secondary', 'mb-0', 'mt-1', 'cursor-pointer', {'line-clamp-2': !expanded}]"
            @click="expanded = !expanded" :title="expanded ? '' : 'Show more'">{{ recording.description }}</p>
         <div v-if="pending" class="small text-body-secondary mt-1" role="status">
           <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{ pending }}</div>
       </div>
-      <div class="item-actions">
+      <div :class="single ? 'show-stats' : 'flex-shrink-0'">
+        <div v-if="single" class="d-flex gap-2">
+          <img v-if="channel" class="channel-logo channel-logo-md d-none d-sm-block" :src="channel.image_url"
+               :alt="channel.description || channel.name" :title="channel.description || channel.name">
+          <div class="show-stats">
+            <span class="badge rounded-pill text-bg-primary">1 recording</span>
+            <span class="small fw-semibold">{{ size }}</span>
+          </div>
+        </div>
+        <div class="item-actions">
         <button v-if="type === 'stored' || recordingNow" @click="playClicked()" type="button" class="btn btn-sm btn-primary"
                 aria-label="watch" title="Watch"><i class="bi bi-play-fill" aria-hidden="true"></i></button>
         <stream-link v-if="type === 'stored' || recordingNow" :terminal-id="recording.terminal_id" :recording-id="recording.id"
@@ -177,6 +204,7 @@ const recordingElement = defineComponent({
                 :disabled="busy || !!pending" aria-label="delete" title="Delete this recording">
           <span v-if="busy" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
           <i v-else class="bi bi-trash" aria-hidden="true"></i></button>
+        </div>
       </div>
     </div>
     `
