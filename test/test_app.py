@@ -1770,6 +1770,22 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual(self.http.get("/live", query_string={"channel_id": news}).status_code, 502)
         self.assertEqual(self.http.get("/live_info?channel_id=x").status_code, 422)
 
+        # in the computer's own player: as broadcast, through a link that needs no login
+        opened = self.http.get("/live.m3u", query_string={"channel_id": news})
+        self.assertEqual((opened.status_code, opened.mimetype), (200, app.PLAYLIST_TYPE))
+        _, name, address = opened.text.splitlines()
+        self.assertEqual(name, "#EXTINF:-1," + app.fetchtv.channel_name(news))
+        self.assertNotIn("example-password", opened.text)
+        path = "/" + address.split("/", 3)[3]
+        with visitor.get(path) as played:
+            self.assertEqual((played.data, played.mimetype), (data, app.TS_TYPE))
+        self.assertEqual(visitor.get("/live_ts", query_string={"channel_id": news}).status_code, 401)
+        self.assertEqual(visitor.get(path, headers={"Sec-Fetch-Site": "cross-site"}).status_code, 403)
+        self.assertEqual(self.http.get("/live.m3u?channel_id=1").status_code, 422)
+        self.assertEqual(self.http.get("/live_ts?channel_id=1").status_code, 422)
+        with patch.object(app.box_reader, "open_at", side_effect=app.BoxReadError("busy")):
+            self.assertEqual(visitor.get(path).status_code, 502)
+
         for path, more in (("/cancel_recording", {"program_id": 11}), ("/delete_recording", {"recording_id": film})):
             response = self.http.get(path, query_string={"terminal_id": "phoenix", **more})
             self.assertEqual(response.status_code, 200, path)

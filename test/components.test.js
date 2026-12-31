@@ -1258,6 +1258,80 @@ test('a paused channel shows how far behind it is, and can skip back to live', a
     view.unmount();
 });
 
+test('a channel that is behind can be fast forwarded, back to normal speed once caught up', async (t) => {
+    t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1000000 });
+    const view = mount(playerElement);
+    const video = view.root.querySelector('video');
+    const button = () => view.root.querySelector('.player-speed');
+    const key = (name) => view.root.querySelector('.player-window')
+        .dispatchEvent(new window.KeyboardEvent('keydown', { key: name, bubbles: true }));
+    let current = 0;
+    let played = 0;
+    Object.defineProperty(video, 'currentTime', { get: () => current, configurable: true });
+    video.play = () => { played++; };
+    Object.assign(state.player, { open: true, external: false, live: true, channel: true, channelId: '', status: '',
+        error: '', seek: null, src: 'live?channel_id=1' });
+    await tick();
+    video.dispatchEvent(new window.Event('playing'));
+    await tick();
+    assert.equal(button(), null, 'nothing to catch up with');
+    key('ArrowRight');
+    assert.equal(video.playbackRate, 1);
+    t.mock.timers.tick(65000);
+    await tick();
+    played = 0;
+    assert.match(button().previousElementSibling.getAttribute('aria-label'), /^(Play|Pause)$/, 'beside pause/play');
+    button().click();
+    await tick();
+    assert.equal(video.playbackRate, 2);
+    assert.equal(played, 1, 'it was paused');
+    assert.match(button().textContent, /2×/);
+    key('ArrowRight');
+    assert.equal(video.playbackRate, 4);
+    video.dispatchEvent(new window.Event('waiting'));
+    assert.equal(video.playbackRate, 2, 'slower when the video cannot keep up');
+    key('ArrowLeft');
+    assert.equal(video.playbackRate, 1);
+    for (const speed of [2, 4, 8, 1, 2]) {
+        button().click();
+        assert.equal(video.playbackRate, speed);
+    }
+    // Play during a fast forward goes on at normal speed, without pausing
+    const play = button().previousElementSibling;
+    let paused = false;
+    let pauses = 0;
+    Object.defineProperty(video, 'paused', { get: () => paused, configurable: true });
+    video.pause = () => { pauses++; paused = true; video.dispatchEvent(new window.Event('pause')); };
+    video.dispatchEvent(new window.Event('play'));
+    await tick();
+    assert.equal(play.getAttribute('aria-label'), 'Play');
+    play.click();
+    await tick();
+    assert.deepEqual([video.playbackRate, pauses], [1, 0]);
+    assert.equal(play.getAttribute('aria-label'), 'Pause');
+    play.click();
+    await tick();
+    assert.equal(pauses, 1);
+    assert.equal(play.getAttribute('aria-label'), 'Play');
+    button().click();   // straight from a pause
+    assert.equal(video.playbackRate, 2);
+    paused = false;
+    current = 60;
+    t.mock.timers.tick(1000);
+    await tick();
+    assert.equal(video.playbackRate, 1, 'caught up');
+    // a recording still being made has no seek bar: it can always be fast forwarded
+    Object.assign(state.player, { channel: false, src: 'stream?recording_id=1' });
+    await tick();
+    button().click();
+    assert.equal(video.playbackRate, 2);
+    Object.assign(state.player, { open: false, src: '', live: false });
+    await tick();
+    assert.equal(video.playbackRate, 1);
+    assert.equal(button(), null);
+    view.unmount();
+});
+
 test('an advertisement break offers to skip to its end', async () => {
     const view = mount(playerElement);
     Object.assign(state.player, { open: true, external: false, title: 'Show', src: 'stream?recording_id=1',
@@ -1546,7 +1620,8 @@ test('a Phoenix box says whether a newer version is out', () => {
         view = mount(boxElement, { box: addBox({ capabilities: PHOENIX_CAN, phoenix_version, latest_release: version && { version, url } }) });
         return text(view.root.querySelector('.box-versions')).replace(/\s+/g, ' ').trim();
     };
-    assert.equal(show('2026.01.30 build 9', '2026.01.31 build 10'), 'Phoenix 2026.01.30 build 9 · Update available: 2026.01.31 build 10');
+    assert.equal(show('2026.01.30 build 9', '2026.01.31 build 10'), 'Phoenix 2026.01.30 build 9 Update available');
+    assert.equal(view.root.querySelector('.box-update').title, 'Phoenix 2026.01.31 build 10');
     assert.equal(view.root.querySelector('.box-update').getAttribute('href'), url);
     assert.equal(show('2026.01.31 build 10', '2026.01.31 build 10'), 'Phoenix 2026.01.31 build 10 Up to date');
     assert.equal(show('2026.02.01 build 11', '2026.01.31 build 10'), 'Phoenix 2026.02.01 build 11 Up to date');

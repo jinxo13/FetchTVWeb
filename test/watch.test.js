@@ -455,6 +455,21 @@ test('own player: a programme already being recorded is opened and left alone', 
     }
 });
 
+test('own player: a channel that needs no recording opens there, and the page\'s player closes', async () => {
+    const opened = [];
+    Object.assign(state.player, { open: true, src: 'live?channel_id=4', channel: true });
+    state.ownPlayer = true;
+    try {
+        const request = () => assert.fail('no request expected');
+        assert.equal(await watch.watchChannel(5, 'Example One', { request, open: (url) => opened.push(url) }), true);
+        assert.deepEqual(opened, ['live.m3u?channel_id=5']);
+        assert.equal(state.player.open, false);
+        assert.equal(state.player.src, '');
+    } finally {
+        state.ownPlayer = false;
+    }
+});
+
 test('the playlist is opened through a link, so the browser hands it to the player', () => {
     let clicked = '';
     const click = window.HTMLAnchorElement.prototype.click;

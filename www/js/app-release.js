@@ -25,8 +25,8 @@ function show(element, release) {
         badge.href = release.url
         badge.target = '_blank'
         badge.rel = 'noopener noreferrer'
-        badge.title = 'FetchTVWeb ' + release.latest + ' is available'
-        badge.setAttribute('aria-label', badge.title)
+        badge.title = 'FetchTVWeb ' + release.latest
+        badge.setAttribute('aria-label', 'Update available: ' + badge.title)
         const icon = document.createElement('i')
         icon.className = 'bi bi-arrow-up-circle'
         icon.setAttribute('aria-hidden', 'true')

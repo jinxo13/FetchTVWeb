@@ -20,6 +20,7 @@ const SAVE_EVERY_SEC = 10;  // how often the position is saved while playing
 const MAX_RESUMES = 3;  // of a recording that stops with an error, each a little further on
 const RESUME_SKIP_SEC = 5;
 const AD_END_SEC = 2;  // nothing worth skipping is left of a break
+const SPEEDS = [1, 2, 4, 8];  // fast forward, where there is no seek bar
 const BEHIND_SEC = 5;  // closer than this to the broadcast counts as live
 // The player is a window drawn on the page: it can be moved, resized, maximised to fill the tab, and
 // made full screen. It works the same in every browser, and nothing can block it.
@@ -55,7 +56,8 @@ const STYLE = `
 .player-window .player-skip-ad { position: absolute; right: 1rem; bottom: 1rem; z-index: 2; }
 .player-window .player-controls .btn { line-height: 1; }
 .player-window .player-volume { width: 5rem; }
-@container player (max-width: 480px) { .player-window .player-volume { display: none; } }
+@container player (max-width: 480px) { .player-window .player-volume, .player-window .player-behind-words { display: none; }
+  .player-window .player-controls { gap: .25rem !important; } }
 .player-window { container: player / inline-size; }
 .own-player-panel { position: fixed; z-index: 1045; right: 1rem; bottom: 1rem; width: min(24rem, calc(100vw - 2rem)); }
 `;
@@ -126,6 +128,7 @@ const playerElement = defineComponent({
             waiting: false,  // there is a video to play and no picture yet, or it has stalled
             behind: 0,  // seconds a channel is being watched behind the broadcast
             liveSince: null,  // when the channel's picture began, by this computer's clock
+            speed: 1,
             muted: false,
             volume: 1,
             hostname: globalThis.location.hostname
@@ -138,7 +141,16 @@ const playerElement = defineComponent({
                 this.position >= start && this.position < end - AD_END_SEC)
         },
         behindText() {
-            return this.behind >= BEHIND_SEC ? formatTime(this.behind) + ' behind live' : ''
+            return this.behind >= BEHIND_SEC ? formatTime(this.behind) : ''
+        },
+        /** The first button pauses; when paused, or fast forwarding, it plays */
+        canPause() {
+            return this.playing && this.speed === 1
+        },
+        /** Something to catch up with: a paused channel, or a recording still being made (which has no seek bar) */
+        canSpeedUp() {
+            const {src, seek, channel} = this.state.player
+            return !!src && !seek && (!channel || !!this.behindText)
         },
         /** What to say over the picture while there is none to see; '' once it plays or has failed */
         loadingText() {
@@ -177,6 +189,7 @@ const playerElement = defineComponent({
             this.waiting = !!src
             this.liveSince = null
             this.behind = 0
+            this.setSpeed(1)
             this.position = this.state.player.seek ? this.state.player.seek.offset : 0
             if (src) {
                 video.src = src
@@ -275,6 +288,28 @@ const playerElement = defineComponent({
             const video = this.$refs.video
             if (this.liveSince !== null && video) {
                 this.behind = Math.max(0, Math.floor((Date.now() - this.liveSince) / 1000 - video.currentTime))
+                if (this.speed > 1 && this.behind < BEHIND_SEC + this.speed) {
+                    this.setSpeed(1)  // caught up, with a little in hand so that the picture does not stall
+                }
+            }
+        },
+        setSpeed(speed) {
+            this.speed = speed
+            this.$refs.video.playbackRate = speed
+        },
+        /** The next speed up, and from the fastest back to normal */
+        fastForward() {
+            const speed = SPEEDS[(SPEEDS.indexOf(this.speed) + 1) % SPEEDS.length]
+            if (this.$refs.video.paused) {
+                this.togglePlay()
+            }
+            this.setSpeed(speed)
+        },
+        /** The picture has stalled: the video is not coming fast enough for this speed */
+        onWaiting() {
+            this.waiting = !!this.state.player.src
+            if (this.speed > 1) {
+                this.setSpeed(SPEEDS[SPEEDS.indexOf(this.speed) - 1])
             }
         },
         /** Starts the channel again, at what is being broadcast now */
@@ -282,6 +317,7 @@ const playerElement = defineComponent({
             const video = this.$refs.video
             this.liveSince = null
             this.behind = 0
+            this.setSpeed(1)
             this.waiting = true
             this.state.player.error = ''
             video.src = this.state.player.src
@@ -312,6 +348,11 @@ const playerElement = defineComponent({
         /** The player's own controls: the browser's would show a second progress bar that counts from the last seek */
         togglePlay() {
             const video = this.$refs.video
+            const fast = this.speed > 1
+            this.setSpeed(1)  // Play ends a fast forward, as on a TV box
+            if (fast && !video.paused) {
+                return
+            }
             if (video.paused) {
                 const result = video.play()
                 if (result?.catch) { result.catch(() => {}) }
@@ -374,11 +415,23 @@ const playerElement = defineComponent({
                        !event.altKey && this.fullscreenSupported) {
                 event.preventDefault()
                 this.toggleFullscreen()
-            } else if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && !typing &&
-                       this.state.player.seek) {
+            } else if (['ArrowLeft', 'ArrowRight'].includes(event.key) && !typing &&
+                       this.onArrow(event.key === 'ArrowRight')) {
                 event.preventDefault()
-                this.skip(event.key === 'ArrowLeft' ? -SKIP_SEC : SKIP_SEC)
             }
+        },
+        /** Skips in a recording; where there is no seek bar, fast forwards or goes back to normal speed */
+        onArrow(right) {
+            if (this.state.player.seek) {
+                this.skip(right ? SKIP_SEC : -SKIP_SEC)
+            } else if (right && this.canSpeedUp) {
+                this.fastForward()
+            } else if (!right && this.speed > 1) {
+                this.setSpeed(1)
+            } else {
+                return false
+            }
+            return true
         },
         /** Dragging the title bar moves the player; dragging the corner resizes it */
         startMove(event) {
@@ -503,7 +556,7 @@ const playerElement = defineComponent({
         <video ref="video" autoplay playsinline disablepictureinpicture
                @click="togglePlay()" @dblclick="fullscreenSupported && toggleFullscreen()"
                @play="playing = true" @pause="onPause" @emptied="playing = false" @volumechange="onVolumeChange"
-               @waiting="waiting = !!state.player.src" @canplay="waiting = false" @error="onError" @playing="onPlaying" @timeupdate="onTimeUpdate"></video>
+               @waiting="onWaiting" @canplay="waiting = false" @error="onError" @playing="onPlaying" @timeupdate="onTimeUpdate"></video>
         <button v-if="adBreak" type="button" class="btn btn-light player-skip-ad" @click="skipAd()">Skip ad
           <i class="bi bi-skip-forward-fill" aria-hidden="true"></i></button>
         <div v-if="state.player.resume" class="player-resume" role="group" aria-label="Where to play from">
@@ -517,9 +570,13 @@ const playerElement = defineComponent({
         </div>
       </div>
       <div class="player-controls d-flex align-items-center gap-2 px-2 pt-2">
-        <button type="button" class="btn btn-sm btn-light" @click="togglePlay()" :aria-label="playing ? 'Pause' : 'Play'"
-                :title="(playing ? 'Pause' : 'Play') + ' (Space)'">
-          <i class="bi" :class="playing ? 'bi-pause-fill' : 'bi-play-fill'"></i></button>
+        <button type="button" class="btn btn-sm btn-light" @click="togglePlay()" :aria-label="canPause ? 'Pause' : 'Play'"
+                :title="(canPause ? 'Pause' : 'Play') + ' (Space)'">
+          <i class="bi" :class="canPause ? 'bi-pause-fill' : 'bi-play-fill'"></i></button>
+        <button v-if="canSpeedUp" type="button" class="btn btn-sm text-nowrap player-speed" @click="fastForward()"
+                :class="speed > 1 ? 'btn-light' : 'btn-outline-light'" title="Fast forward: 2, 4 or 8 times the speed (right arrow)"
+                :aria-label="speed > 1 ? 'Fast forward, now ' + speed + ' times the speed' : 'Fast forward'">
+          <i class="bi bi-fast-forward-fill" aria-hidden="true"></i><span v-if="speed > 1" class="ms-1">{{ speed }}&times;</span></button>
         <template v-if="state.player.seek">
           <button type="button" class="btn btn-sm btn-outline-light text-nowrap" @click="skip(-skipSec)"
                   :aria-label="'Back ' + skipSec + ' seconds'" :title="'Back ' + skipSec + ' seconds (left arrow)'">&minus;{{ skipSec }} s</button>
@@ -532,7 +589,7 @@ const playerElement = defineComponent({
         </template>
         <span v-else class="flex-grow-1"></span>
         <template v-if="state.player.channel && state.player.src">
-          <span v-if="behindText" class="small text-warning text-nowrap player-behind">{{ behindText }}</span>
+          <span v-if="behindText" class="small text-warning text-nowrap player-behind" title="How far behind the broadcast this is">{{ behindText }}<span class="player-behind-words"> behind live</span></span>
           <button v-if="behindText" type="button" class="btn btn-sm btn-outline-light text-nowrap player-go-live" @click="goLive()"
                   title="Skip to what is being broadcast now">Go live<i class="bi bi-skip-end-fill ms-1" aria-hidden="true"></i></button>
           <span v-else class="badge text-bg-danger player-live">Live</span>

@@ -42,6 +42,7 @@ import pvr_artwork
 import tvheadend
 from release_version import VERSION
 from box_reader import BoxReadError
+from live_buffer import LiveBuffer
 
 MAX_FILENAME = 255
 NO_SUCH_BOX = 'No such Box matching the provided terminal_id'
@@ -74,6 +75,8 @@ TS_TYPE = 'video/mp2t'
 FFMPEG = os.getenv('FFMPEG', 'ffmpeg')
 FFPROBE = os.getenv('FFPROBE', 'ffprobe')
 MAX_STREAMS = int(os.getenv('MAX_STREAMS', '2'))
+# How much of a channel is held on disk for a browser that has paused it, about two hours of HD
+LIVE_BUFFER_BYTES = int(os.getenv('LIVE_BUFFER_MB', '4096')) * 1024 * 1024
 PROBE_TIMEOUT_SEC = 20
 STREAM_CHUNK_SIZE = 64 * 1024
 # How much of a recording or channel ffprobe is given when it cannot fetch it itself (it needs a login)
@@ -89,7 +92,8 @@ ACTION_ENDPOINTS = frozenset({
     'send_remote_key', 'set_standby', 'change_channel', 'cancel_recording', 'cancel_series', 'record_series',
     'record_program', 'delete_recording', 'delete_recordings', 'download',
     'start_channel_scan', 'stop_channel_scan', 'set_channel_region', 'forget_channel_scan',
-    'save_settings', 'test_settings', 'find_box', 'show_pairing_code', 'pair_box', 'live', 'live_info', 'set_favourite',
+    'save_settings', 'test_settings', 'find_box', 'show_pairing_code', 'pair_box', 'live', 'live_ts',
+    'live_info', 'set_favourite',
 })
 # These work with no box connected: they are how one is set up
 SETTINGS_ENDPOINTS = frozenset({'get_settings', 'save_settings', 'test_settings', 'find_box', 'show_pairing_code',
@@ -212,7 +216,7 @@ def require_user():
         return None
     if request.endpoint in ('stream', 'transport_stream') and valid_stream_token(request.args):
         return None
-    if request.endpoint == 'live' and valid_live_token(request.args):
+    if request.endpoint in ('live', 'live_ts') and valid_live_token(request.args):
         return None
     if request.endpoint in ('serve_static', 'home'):
         return flask.redirect('login')
@@ -829,16 +833,34 @@ def feed(source, pipe):
             pass
 
 
-def run_ffmpeg(command: list, release, source=()):
+def fill(held: LiveBuffer, output):
+    """Copy ffmpeg's output into the buffer as it is made, however slowly the browser reads it"""
+    try:
+        while chunk := output.read(STREAM_CHUNK_SIZE):
+            if not held.write(chunk):
+                return
+    except (OSError, ValueError) as err:  # the disk is full, say
+        logger.warning('Holding the channel for the browser failed: %s', err)
+    finally:
+        held.finish()
+
+
+def run_ffmpeg(command: list, release, source=(), held: LiveBuffer | None = None):
     """Yield ffmpeg's output, feeding it `source` (the recording's bytes) from another thread.
-    Ffmpeg is stopped when the browser goes away or the stream ends."""
+    Ffmpeg is stopped when the browser goes away or the stream ends. With `held`, ffmpeg does not wait for the
+    browser: what it has not read yet is kept there."""
     errors = tempfile.TemporaryFile()
     process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors)
     threading.Thread(target=feed, args=(source, process.stdin), daemon=True).start()
+    filler = None
+    if held:
+        filler = threading.Thread(target=fill, args=(held, process.stdout), daemon=True)
+        filler.start()
+    output = held or process.stdout
     sent = 0
     try:
         while True:
-            chunk = process.stdout.read(STREAM_CHUNK_SIZE)
+            chunk = output.read(STREAM_CHUNK_SIZE)
             if not chunk:
                 return
             sent += len(chunk)
@@ -846,6 +868,9 @@ def run_ffmpeg(command: list, release, source=()):
     finally:
         process.kill()
         process.wait()
+        if filler:
+            held.close()
+            filler.join()
         process.stdout.close()
         try:
             errors.seek(0)
@@ -1032,17 +1057,22 @@ def __live_channel():
     return url, None
 
 
+def __live_link(path: str) -> str:
+    """A link to the channel named by channel_id that needs no login"""
+    channel_id = request.args['channel_id']
+    terminal_id = __system().terminal_id
+    expires = int(time.time()) + STREAM_TOKEN_SEC
+    return path + '?' + urlencode({'terminal_id': terminal_id, 'channel_id': channel_id, 'expires': expires,
+                                   'token': stream_token(terminal_id, 'live-' + channel_id, expires)})
+
+
 @app.get("/live_info")
 def live_info():
     """A link to watch a channel with, which also works for a cast device"""
     _, error = __live_channel()
     if error:
         return error
-    channel_id = request.args['channel_id']
-    expires = int(time.time()) + STREAM_TOKEN_SEC
-    token = stream_token(__system().terminal_id, 'live-' + channel_id, expires)
-    return __valid_response({'url': 'live?' + urlencode(
-        {'terminal_id': __system().terminal_id, 'channel_id': channel_id, 'expires': expires, 'token': token})})
+    return __valid_response({'url': __live_link('live')})
 
 
 def __live_source(url: str):
@@ -1082,7 +1112,8 @@ def live():
             opened.close()
             release()
             return __error_response('The box sent no picture for this channel. Its tuners may all be busy.', 502)
-        response = Response(stream_with_context(run_ffmpeg(ffmpeg_command(chosen), release, source)),
+        held = LiveBuffer(LIVE_BUFFER_BYTES)
+        response = Response(stream_with_context(run_ffmpeg(ffmpeg_command(chosen), release, source, held)),
                             mimetype='video/mp4')
     except (requests.RequestException, BoxReadError) as err:
         release()
@@ -1093,6 +1124,33 @@ def live():
         raise
     response.call_on_close(release)
     response.call_on_close(opened.close)
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@app.get("/live.m3u")
+def live_playlist():
+    """A playlist that opens a channel in the computer's own player, as /play.m3u does a recording"""
+    _, error = __live_channel()
+    if error:
+        return error
+    return __playlist_response(__system().channel_name(__int_arg('channel_id')), __live_link('live_ts'))
+
+
+@app.get("/live_ts")
+def live_ts():
+    """A channel's transport stream as the box broadcasts it, not converted, for a player of its own"""
+    url, error = __live_channel()
+    if error:
+        return error
+    try:
+        opened, _ = box_reader.open_at(url, 0)
+    except (requests.RequestException, BoxReadError) as err:
+        logger.warning(COULD_NOT_READ, url, err)
+        return __error_response(CANNOT_READ_BOX, 502)
+    response = Response(stream_with_context(box_reader.raw_chunks(opened)), content_type=TS_TYPE)
+    response.call_on_close(opened.close)
+    response.headers['Accept-Ranges'] = 'none'
     response.headers['Cache-Control'] = 'no-store'
     return response
 
@@ -1108,6 +1166,15 @@ def __recording_title(recording) -> str:
     return title
 
 
+def __playlist_response(title: str, link: str):
+    body = f'#EXTM3U\n#EXTINF:-1,{" ".join(title.split())}\n{request.host_url}{link}\n'
+    response = Response(body, mimetype=PLAYLIST_TYPE)
+    filename = create_valid_filename(title) + '.m3u'
+    response.headers.set('Content-Disposition', 'inline', filename=filename.encode('ascii', 'replace').decode())
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
 @app.get("/play.m3u")
 def playlist():
     """A playlist that opens the recording in the computer's own player (VLC, Media Player...). Its link needs no
@@ -1116,14 +1183,8 @@ def playlist():
     recording, error = __recording_arg()
     if error:
         return error
-    title = __recording_title(recording)
-    url = request.host_url + signed_stream_url(request.args['terminal_id'], request.args['recording_id'], 'ts')
-    body = f'#EXTM3U\n#EXTINF:-1,{title.replace(chr(10), " ")}\n{url}\n'
-    response = Response(body, mimetype=PLAYLIST_TYPE)
-    filename = create_valid_filename(title) + '.m3u'
-    response.headers.set('Content-Disposition', 'inline', filename=filename.encode('ascii', 'replace').decode())
-    response.headers['Cache-Control'] = 'no-store'
-    return response
+    return __playlist_response(__recording_title(recording), signed_stream_url(
+        request.args['terminal_id'], request.args['recording_id'], 'ts'))
 
 
 def __limited(body, length: int):

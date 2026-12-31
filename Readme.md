@@ -32,9 +32,9 @@ WEB_PASSWORD=a long passphrase of your own
 ```
 
 The startup log and `/health` show the checked-out release (for example,
-`v2.1.1` becomes `2.1.1`). Between releases Git adds the commit count and
+`v2.1.2` becomes `2.1.2`). Between releases Git adds the commit count and
 short hash. The Docker commands below pass this information into the image.
-For source copies without Git metadata, supply `--build-arg FETCHTVWEB_VERSION=2.1.1`
+For source copies without Git metadata, supply `--build-arg FETCHTVWEB_VERSION=2.1.2`
 using the actual release number. If no version is available the app shows `unknown`.
 
 Beside its version the app says whether it is up to date, or links to the newer release. For that it asks GitHub for
@@ -159,6 +159,11 @@ the binaries.
   when the recording does (the box records about a minute past the end of the program), it does not
   carry on into the next program. If the box is already recording as many programs as it can
   (five in testing), the player says so straight away.
+- **Pausing and fast forward**: pause a channel watched live on a Phoenix box and the server keeps what is
+  broadcast meanwhile, on its disk until it is watched (up to 4 GB for each viewer, about two hours; set
+  `LIVE_BUFFER_MB` to change that). The player then shows how far behind you are, with **Go live** and a fast forward
+  button: 2, 4 or 8 times the speed (right arrow). Play goes back to normal speed (so does the left arrow). It also returns to normal speed once you have
+  caught up. A recording that is still being made has the same fast forward button.
 - **Watch live from the guide**: a programme that is on now has a Watch live button in the guide
   (and in search results). It books that programme on the box's best id for its channel and plays
   the recording as it grows, the same way, without changing the channel on the TV. A booking or
@@ -208,6 +213,8 @@ Switch it off again to use the page's player.
 - **Live TV**: Watch live opens the recording as it grows, from its start. A small window stays on the page;
   close it when you have finished, which stops and deletes the recording (unless you tick *Keep this
   recording*), as closing the page's player does.
+  A Phoenix box needs no recording: its channel opens in your player as it is broadcast, and nothing stays on the
+  page. Pausing and catching up are then up to your player.
 - **The link** carries a token valid for 12 hours, as the player has no login. It must reach this app: behind an
   HTTPS proxy with its own certificate authority, VLC asks whether to trust the certificate and Media Player may
   refuse it, so use the app's plain LAN address or a certificate your computer trusts.
@@ -264,8 +271,9 @@ wrong match on the PVR's `/artwork` page.
 A programme's own view, a search result's About and a show opened in the recordings (grouped by show) also show
 what TMDB says about its show or movie, from the PVR's `/artwork/details` (a FetchTV-PVR new enough to have it):
 the TMDB user score, linking to the TMDB page, the genres, the years, seasons,
-episodes and network of a show or the year and length of a movie, and TMDB's overview when it is not the guide's
-synopsis (click it to read all of it). News and sport get none. This product uses the TMDB API but is not
+episodes and network of a show or the year and length of a movie, and what TMDB's overview adds to the guide's
+synopsis (click it to read all of it). For a movie, in its own view and in the recordings, that is behind **More from
+TMDB**. News and sport get none. This product uses the TMDB API but is not
 endorsed or certified by TMDB.
 
 ## Channels

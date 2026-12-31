@@ -496,6 +496,9 @@ class PhoenixClient:
             return None
         return self.server.file_url(f"stream/channel/{channel['uuid']}?profile=pass")
 
+    def channel_name(self, channel_id: int) -> str:
+        return self._channels.get(channel_id, {}).get('name') or str(channel_id)
+
     def busy_reason(self) -> str:
         """Why a channel should not be opened just for a look: something is recording, or about to"""
         for entry in self._upcoming.values():

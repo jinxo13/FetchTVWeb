@@ -22,7 +22,8 @@ test('a newer release is linked to', () => {
     const link = brand.nextSibling;
     assert.equal(link.textContent, 'Update available');
     assert.equal(link.getAttribute('href'), url);
-    assert.equal(link.getAttribute('aria-label'), 'FetchTVWeb 2.2.0 is available');
+    assert.equal(link.title, 'FetchTVWeb 2.2.0');
+    assert.equal(link.getAttribute('aria-label'), 'Update available: FetchTVWeb 2.2.0');
 });
 
 test('nothing is shown while the newest release is not known', () => {

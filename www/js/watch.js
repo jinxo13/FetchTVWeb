@@ -54,7 +54,10 @@ function playlistUrl(terminalId, recordingId) {
  * playlists (or offers to, or saves it, as it is set up to).
  */
 function openInOwnPlayer(terminalId, recordingId, deps = {}) {
-    const url = playlistUrl(terminalId, recordingId);
+    return openPlaylist(playlistUrl(terminalId, recordingId), deps);
+}
+
+function openPlaylist(url, deps) {
     if (deps.open) {
         deps.open(url);
     } else {
@@ -541,6 +544,12 @@ async function play(job, recording, started) {
 /** Watch a channel as it is broadcast (a Phoenix box; a Fetch box can only be watched through a recording) */
 async function watchChannel(channelId, title, deps = {}) {
     const request = deps.request || utils.request;
+    if (state.ownPlayer) {
+        // nothing is recorded for it, so there is nothing for the page to look after
+        closePlayer(request);
+        openPlaylist('live.m3u?' + new URLSearchParams({channel_id: channelId}), deps);
+        return true;
+    }
     showPlayer(title, '', {live: true, channel: true, status: 'Tuning to the channel...'});
     state.player.channelId = String(channelId);
     const session = playerSession;

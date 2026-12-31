@@ -327,8 +327,9 @@ const { defineComponent } = Vue;
         <div v-if="box?.server_version || box?.phoenix_version || box?.latest_release" class="box-versions small text-body-secondary">
           <div v-if="box.phoenix_version" class="box-installed">Phoenix {{ box.phoenix_version }}
             <span v-if="phoenixUpdate === 'latest'" class="badge rounded-pill text-bg-success ms-1 box-latest">Up to date</span>
-            <a v-else-if="phoenixUpdate === 'update'" class="box-update" :href="box.latest_release.url" target="_blank"
-               rel="noopener noreferrer">· Update available: {{ box.latest_release.version }}</a></div>
+            <a v-else-if="phoenixUpdate === 'update'" class="badge rounded-pill text-bg-warning text-decoration-none ms-1 box-update"
+               :href="box.latest_release.url" target="_blank" rel="noopener noreferrer" :title="'Phoenix ' + box.latest_release.version"
+               :aria-label="'Update available: Phoenix ' + box.latest_release.version"><i class="bi bi-arrow-up-circle me-1" aria-hidden="true"></i>Update available</a></div>
           <div v-if="box.server_version">Tvheadend {{ box.server_version.split('~')[0] }}</div>
           <div v-if="box.latest_release && !phoenixUpdate" class="box-release">Latest Phoenix release:
             <a :href="box.latest_release.url" target="_blank" rel="noopener noreferrer">{{ box.latest_release.version }}</a></div>
