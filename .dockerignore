@@ -11,6 +11,7 @@
 !connection.py
 !discovery.py
 !phoenix.py
+!phoenix_page.py
 !phoenix_release.py
 !positions.py
 !picture_scan.py

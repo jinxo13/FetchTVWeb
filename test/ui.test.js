@@ -188,6 +188,20 @@ test('the recordings list counts each kind, and hides those being deleted', asyn
     assert.match(text(view.root), /5 recordings · .* · 3 shows/);
 });
 
+test('the recordings list shows the space used and free on each box that says', () => {
+    const box = (label, total, free) => ({ terminal_id: label, label, storage: { recordings_space: total, free_space: free } });
+    const shown = () => [...view.root.querySelectorAll('.box-space')].map((e) => text(e).trim());
+    state.boxes = { a: box('Lounge', 400, 100), b: box('Silent', 0, 0) };
+    view = mount(recordingsElement);
+    assert.deepEqual(shown(), ['300 GB used (75%)100 GB free of 400 GB']);
+    assert.match(view.root.querySelector('.progress-bar').className, /bg-warning/);
+    view.unmount();
+    state.boxes = { a: box('Lounge', 400, 20), b: box('Bedroom', 400, 300) };
+    view = mount(recordingsElement);
+    assert.deepEqual(shown(), ['Lounge: 380 GB used (95%)20 GB free of 400 GB', 'Bedroom: 100 GB used (25%)300 GB free of 400 GB']);
+    assert.match(view.root.querySelector('.progress-bar').className, /bg-danger/);
+});
+
 test('recordings are grouped by show, newest show first, and open when clicked', async () => {
     state.recordings = library();
     view = mount(recordingsElement);
@@ -870,4 +884,14 @@ test('a channel\'s picture is labelled by how it was scanned', () => {
     } finally {
         state.bestChannels = before;
     }
+});
+
+test('the channels page shows how an aerial channel is received', async () => {
+    const reception = { 2: { frequency: 578.5, strength: 78, quality: 100, time: 1_700_000_000 } };
+    stubFetch((path) => (path === 'channels' ? { ...BEST, reception } : { running: false, log: [] }));
+    view = mount(channelsModule.channelsElement);
+    await wait();
+    const lines = [...view.root.querySelectorAll('.channel-reception')];
+    assert.deepEqual(lines.map((line) => text(line).trim()), ['578.5 MHz · Signal 78% · Quality 100%']);
+    assert.match(lines[0].getAttribute('title'), /every channel on this frequency/);
 });

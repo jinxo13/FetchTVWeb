@@ -15,9 +15,11 @@ import threading
 import time
 from collections import deque
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import requests
 from pyfetchtv.api.const.message_types import MessageType, MessageTypeIn
+from pyfetchtv.api.const.remote_keys import RemoteKey
 from pyfetchtv.api.fetchtv_interface import SubscriberMessage
 from pyfetchtv.api.helpers.similarity import trigram_similarity
 from pyfetchtv.api.json_objects.channel import Channel
@@ -27,6 +29,7 @@ from pyfetchtv.api.json_objects.recording import Recording
 from pyfetchtv.api.json_objects.series import Series
 from pyfetchtv.api.json_objects.set_top_box import SetTopBox
 
+import phoenix_page
 import phoenix_release
 import picture_scan
 import tvheadend
@@ -35,8 +38,11 @@ logger = logging.getLogger(__name__)
 
 PROBLEM = 'Phoenix --> %s'
 NOT_AVAILABLE = 'Not available on a Phoenix box'
+FORGOTTEN = 'The box has forgotten this app: pair it again on the Settings page'
 TERMINAL_ID = 'phoenix'
 CHECK_SEC = 30
+RECEPTION_SEC = 10 * 60  # how long a reading of a frequency stands before the same one is taken again
+TV_SEC = 1.5  # how long the TV is given to do as told before it is looked at
 GUIDE_SEC = 3600
 SOON_SEC = 3 * 60  # a recording about to start
 RELEASE_SEC = 6 * 3600  # how often GitHub is asked for the latest Phoenix
@@ -44,6 +50,7 @@ MAX_MESSAGES = 100
 GIGABYTE = 1024 ** 3
 ALL = 100_000  # Tvheadend's lists give 50 entries unless asked for more
 FIND_MIN_MATCH = 0.2
+UUID = re.compile(r'[0-9a-f]{32}')
 IMAGE_PATH = re.compile(r'imagecache/\d+')
 # what a logo starts with; anything else is not passed on
 IMAGE_TYPES = ((b'\x89PNG', 'image/png'), (b'\xff\xd8\xff', 'image/jpeg'), (b'GIF8', 'image/gif'),
@@ -53,6 +60,13 @@ GENRES = {1: 'Movie', 2: 'News', 3: 'Entertainment', 4: 'Sport', 5: 'Children', 
           8: 'Current affairs', 9: 'Education', 10: 'Lifestyle'}
 # what a title must have escaped to be matched as it is (Tvheadend rules are regular expressions)
 SPECIAL = re.compile(r'[.^$*+?{}\[\]\\|()]')
+# the buttons of a Fetch remote that the box's own page has too, by its names for them; Stop is asked for differently.
+# (Its Pause and Play buttons each do either.)
+BUTTONS = {RemoteKey.Back: 'BACK', RemoteKey.Down: 'DOWN', RemoteKey.Left: 'LEFT', RemoteKey.Menu: 'MENU',
+           RemoteKey.PlayPause: 'PAUSE', RemoteKey.Power: 'POWER', RemoteKey.Right: 'RIGHT', RemoteKey.Select: 'OK',
+           RemoteKey.Text: 'TEXT', RemoteKey.Up: 'UP'}
+LIVE_ONLY = ' (live TV)'  # ends the name of the tuner the box keeps for its own screen
+MUX_ADDRESS = re.compile(r'/mux/(\d+)')  # the frequency, in Hz, in the address of an aerial multiplex
 # who is using a tuner, by what its subscription is called
 RECORDING_USE, WATCHING_USE = 'Recording', 'Watching'
 NOT_BOOKED = 'That recording is not booked'
@@ -147,6 +161,23 @@ def tuner_use(stream: str, subscriptions: list) -> dict:
     return {'channels': sorted({str(item['channel']) for item in users if item.get('channel')}), 'use': use}
 
 
+def tuner_slot(tuner: dict, uses: dict, tv_channel: str) -> dict:
+    """A tuner for the box card, from the box's own page. `uses` has what Tvheadend says of each frequency in use (its
+    tuner_use, by MHz), which is closer than the page's "Recording or streaming"."""
+    name, reserved, _ = str(tuner.get('name') or '').partition(LIVE_ONLY)
+    slot = {'name': name, 'tv': bool(reserved), 'free': tuner.get('state') == 'idle'}
+    if slot['free']:
+        return slot
+    if tuner.get('state') == 'quarantined':
+        return {**slot, 'use': 'Unavailable until the box restarts', 'channels': []}
+    use, frequency = str(tuner.get('use') or ''), tuner.get('frequency')
+    known = {'use': use, 'channels': [tv_channel] if tv_channel else []}
+    if not use.startswith('Live TV'):
+        found = uses.get(frequency) or {}
+        known = {'use': found.get('use') or use, 'channels': found.get('channels') or []}
+    return {**slot, **known}
+
+
 def add_listing(results: dict, match: float, program: Program, epg_id: str, channel_name: str) -> None:
     """Joins a listing to the result for its programme and time, one for each channel name (a box may have a
     channel twice)"""
@@ -158,6 +189,45 @@ def add_listing(results: dict, match: float, program: Program, epg_id: str, chan
         found['names'].add(channel_name)
         found['epg_channels'].append(epg_id)
         found['program_ids'].append(program.program_id)
+
+
+class Reception:
+    """How well each frequency was last received. The box tells only of tuners in use, so this fills in as channels are
+    watched, recorded or scanned, and is kept in a file. Every channel on a frequency is received alike."""
+
+    def __init__(self, path: Path | None):
+        self.path = path
+        self.known: dict = {}  # by MHz: {strength, quality (both %), time}
+        try:
+            saved = json.loads(path.read_text(encoding='utf-8')) if path else {}
+            self.known = {float(key): {name: value[name] for name in ('strength', 'quality', 'time')}
+                          for key, value in saved.items()}
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+            logger.warning('Ignoring %s: %s', path, error)
+
+    def recent(self, frequency: float) -> bool:
+        return time.time() - self.known.get(frequency, {}).get('time', 0) < RECEPTION_SEC
+
+    def take(self, tuners: list) -> None:
+        changed = False
+        for tuner in tuners:
+            frequency, reading = tuner.get('frequency'), {key: tuner.get(key) for key in ('strength', 'quality')}
+            if tuner.get('state') != 'streaming' or not frequency or None in reading.values():
+                continue
+            before = self.known.get(frequency, {})
+            if self.recent(frequency) and all(before[key] == value for key, value in reading.items()):
+                continue  # nothing new to write
+            self.known[frequency] = {**reading, 'time': int(time.time())}
+            changed = True
+        if changed and self.path:
+            try:
+                temporary = self.path.with_suffix('.tmp')
+                temporary.write_text(json.dumps(self.known), encoding='utf-8')
+                temporary.replace(self.path)
+            except OSError as error:
+                logger.warning('Could not save %s: %s', self.path, error)
 
 
 class PhoenixGuideChannel(EpgChannel):
@@ -247,9 +317,13 @@ class PhoenixBox(SetTopBox):
         # these go to the pages with the rest of the box: what they should not offer
         self.capabilities = PhoenixClient.capabilities
         self.server_version = version
-        self.tuners = None  # {'total', 'in_use', 'busy': [{'channels', 'use'}]}, when the box says
+        # {'total', 'in_use', 'busy': [{'channels', 'use'}]}, when the box says; once paired with its own web page also
+        # 'slots', each tuner by itself (see tuner_slot). The one kept for the TV is not in the total.
+        self.tuners = None
         self.web_url = ''  # Tvheadend's own pages
         self.heard = time.monotonic()  # when it last answered
+        self.pausable = None  # whether Pause and Play work, when the play state does not tell
+        self.phoenix_version = ''  # what is installed, once the app is paired with the box's own web page
         self.latest_release = None  # {'version', 'url'} of the newest Phoenix
 
     def state_message(self) -> dict:
@@ -257,7 +331,26 @@ class PhoenixBox(SetTopBox):
         state = self.state.to_dict()
         if self.tuners:
             state['tuners'] = self.tuners
+        state['pausable'] = self.pausable
         return state
+
+    def set_tv(self, tv: dict) -> None:
+        """Takes what the TV is doing, as the box's own web page gives it"""
+        playing = tv.get('playing') or {}
+        live, mode = bool(playing.get('live')), playing.get('mode')
+        channel = str(playing.get('channel') or '')
+        self.pausable = None
+        state = 'IDLE'
+        if live:
+            state = {'frozen': 'PAUSED', 'buffer': 'PLAYING'}.get(mode, 'LIVE')
+            if mode == 'buffer':
+                self.pausable = True  # behind the broadcast: playing or paused, which it does not say
+        elif playing:
+            state, self.pausable = 'PLAYING', False  # its page cannot pause a recording
+        self.set_value('standby', bool(tv.get('standby')))
+        self.state.set_value('playBackState', state)
+        self.state.set_value('mediaTitle', str(playing.get('title') or ''))
+        self.state.set_value('channelId', str(number(channel)) if live and UUID.fullmatch(channel) else '')
 
     def set_space(self, space: tuple | None) -> None:
         free, total = space or (0, 0)
@@ -266,13 +359,15 @@ class PhoenixBox(SetTopBox):
         self.storage.set_value('$.recordingsAllocation', total / GIGABYTE)
 
     def get_current_program(self):
-        return None
+        """What the TV is showing, if that is a channel"""
+        return self._client.program_on(self.state.channel_id)
 
-    # Nothing on the network works a Phoenix box's remote: nothing is sent
-    def send_key(self, *_args) -> bool:
-        return False
+    # these need the box to be paired with (see phoenix_page)
+    def send_key(self, key) -> bool:
+        return self._client.press(key)
 
-    play_channel = send_key
+    def play_channel(self, channel_id: str) -> bool:
+        return self._client.show_channel(channel_id)
 
     def record_program(self, params) -> bool:
         return self._client.record(params.program_id)
@@ -290,16 +385,18 @@ class PhoenixBox(SetTopBox):
         return self._client.delete(recording_ids)
 
     def is_alive(self) -> bool:
-        return False
+        return self._client.ask_state()
 
 
 class PhoenixClient:
     """Stands where pyfetchtv's FetchTV does"""
     account = None
 
-    def __init__(self, address: str, port: int, username: str, password: str, interval: float = CHECK_SEC):
+    def __init__(self, address: str, port: int, username: str, password: str, interval: float = CHECK_SEC,
+                 web_token: str = '', reception_file: Path | None = None):
         self.server = tvheadend.Tvheadend(address, port, username, password)
         self.interval = interval
+        self.web_token = web_token  # from pairing with the box's own web page
         self.login_error: str | None = None
         self.epg_channels: dict = {}
         self.epg_regions: dict = {}
@@ -316,6 +413,10 @@ class PhoenixClient:
         self.last_error = ''  # why the box did not do the last thing asked
         self._logos: dict = {}
         self._tuner_networks: dict = {}  # name: how many of its multiplexes can be received at once
+        self._reception = Reception(reception_file)
+        self._channel_frequencies: dict = {}  # by channel number, in MHz
+        self._frequencies: dict = {}  # aerial multiplex name: MHz
+        self._tuner_uses: dict = {}  # MHz: what is using it (tuner_use)
         self._messages: deque = deque(maxlen=MAX_MESSAGES)
         self._sequence = 0
         self._stop = threading.Event()
@@ -406,8 +507,9 @@ class PhoenixClient:
     # ---- connecting and keeping up to date ----
     # ---- what the app asks of either kind of box (see fetch_system.py) ----
     terminal_id = TERMINAL_ID
+    # ('remote' once paired with the box's own web page)
     capabilities = {'remote': False, 'live': True, 'pending_delete': False, 'storage': False,
-                    'series_one_channel': True, 'regions': False, 'scan_records': False}
+                    'series_one_channel': True, 'regions': False, 'scan_records': False, 'channel_from_menu': True}
 
     def scanner(self, settings, data_dir):
         """The channel scan for this kind of box"""
@@ -623,19 +725,135 @@ class PhoenixClient:
     def _local_networks(self) -> set:
         """The networks received by a tuner: Phoenix gives Tvheadend its aerial multiplexes as streams from the box
         itself; a multiplex with no stream address is a tuner of Tvheadend's own"""
-        return {mux.get('network') for mux in self._list('mpegts/mux/grid')
-                if str(mux.get('iptv_url') or 'http://127.0.0.1').startswith('http://127.0.0.1')}
+        muxes = [mux for mux in self._list('mpegts/mux/grid')
+                 if str(mux.get('iptv_url') or 'http://127.0.0.1').startswith('http://127.0.0.1')]
+        found = {mux.get('name'): MUX_ADDRESS.search(str(mux.get('iptv_url'))) for mux in muxes}
+        self._frequencies = {name: int(match[1]) / 1_000_000 for name, match in found.items() if match}
+        return {mux.get('network') for mux in muxes}
 
     def _sources(self, channels: dict) -> dict:
         """Where each channel comes from, 'Aerial' or 'IPTV', by id; none when this user may not be told"""
-        networks = {service['uuid']: service.get('network') for service in self._list('mpegts/service/grid')}
+        services = self._list('mpegts/service/grid')
+        networks = {service['uuid']: service.get('network') for service in services}
         local = self._local_networks() if networks else set()
+        frequencies = {service['uuid']: self._frequencies.get(service.get('multiplex')) for service in services}
+        self._channel_frequencies = {}
         result = {}
         for key, channel in channels.items():
             network = next((networks[s] for s in channel.get('services') or [] if s in networks), None)
+            frequency = next((frequencies[s] for s in channel.get('services') or [] if frequencies.get(s)), None)
+            if frequency:
+                self._channel_frequencies[key] = frequency
             if network and local:
                 result[str(key)] = 'Aerial' if network in local else 'IPTV'
         return result
+
+    # ---- the box's own web page, once paired with it: the version installed, the TV and the remote ----
+    def read_page(self) -> str | None:
+        """Takes the version installed and what the TV is doing. The pages load the box again when what it offers, or
+        whether it is in standby, has changed. Returns why it could not be read, '' when it was, or None when the
+        app is not paired."""
+        problem = ''
+        box = self._boxes.get(TERMINAL_ID)
+        if box is None or not self.web_token:
+            return None
+        before = box.capabilities, box.is_in_standby, box.phoenix_version
+        try:
+            status = phoenix_page.status(self.server.address, self.web_token)
+            box.phoenix_version = status['version']
+            box.set_tv(status['tv'])
+            self._set_slots(box, status['tuners'])
+            self._reception.take(status['tuners'])
+            self._offer_remote(box, True)
+        except phoenix_page.NotPaired:
+            problem = FORGOTTEN
+            box.phoenix_version = ''
+            self._offer_remote(box, False)
+            logger.warning(PROBLEM, FORGOTTEN)
+        except phoenix_page.PageError as error:
+            problem = str(error)  # what was read before still stands
+            logger.info(PROBLEM, error)
+        if before != (box.capabilities, box.is_in_standby, box.phoenix_version):
+            self._publish(MessageType.BOX, MessageTypeIn.I_AM_ALIVE, {})
+        return problem
+
+    def reception(self, _box) -> dict:
+        """How each aerial channel was last received, by channel id: {frequency, strength, quality, time}"""
+        return {str(key): {'frequency': frequency, **self._reception.known[frequency]}
+                for key, frequency in self._channel_frequencies.items() if frequency in self._reception.known}
+
+    def note_reception(self, channel_id: int) -> None:
+        """Reads how a channel being received now comes in, unless its frequency was read a short while ago"""
+        frequency = self._channel_frequencies.get(channel_id)
+        if frequency and not self._reception.recent(frequency):
+            self.read_page()
+
+    def _offer_remote(self, box: PhoenixBox, offered: bool) -> None:
+        self.capabilities = box.capabilities = {**PhoenixClient.capabilities, 'remote': offered}
+
+    def ask_state(self) -> bool:
+        """Reads what the TV is doing now, and says so to the pages even if nothing has changed"""
+        read = self._read_for_request()
+        if read:
+            self._publish(MessageType.BOX, MessageTypeIn.I_AM_ALIVE, {})
+        return read
+
+    def _read_for_request(self) -> bool:
+        """As read_page, keeping why it failed for the answer to the request"""
+        problem = self.read_page()
+        self.last_error = problem or ''
+        return problem == ''
+
+    def _tell(self, action, *args) -> bool:
+        """Has the box's page do something, and looks a little later at what the TV then does"""
+        self.last_error = ''
+        if not self.web_token:
+            return False
+        try:
+            action(self.server.address, self.web_token, *args)
+        except phoenix_page.PageError as error:
+            self.last_error = FORGOTTEN if isinstance(error, phoenix_page.NotPaired) else str(error)
+            logger.warning(PROBLEM, error)
+            return False
+        timer = threading.Timer(TV_SEC, self._say_state)
+        timer.daemon = True
+        timer.start()
+        return True
+
+    def _say_state(self) -> None:
+        box = self._boxes.get(TERMINAL_ID)
+        if box is not None and not self._stop.is_set() and self.read_page() == '':
+            self._publish(MessageType.STATE, MessageTypeIn.I_AM_ALIVE, box.state_message())
+
+    def press(self, key) -> bool:
+        if key == RemoteKey.Stop:
+            return self._tell(phoenix_page.stop)
+        button = BUTTONS.get(key)
+        if button is None:
+            self.last_error = ''  # not available, rather than failed
+            return False
+        return self._tell(phoenix_page.press, button)
+
+    def show_channel(self, channel_id) -> bool:
+        """Shows a channel on the TV. In standby the box says yes and does nothing, so that is asked first."""
+        channel = self._channels.get(int(channel_id)) if str(channel_id).isdecimal() else None
+        if self.web_token and channel is None:
+            self.last_error = 'The box does not have that channel'
+            return False
+        if not self._read_for_request():
+            return False
+        if self._boxes[TERMINAL_ID].is_in_standby:
+            self.last_error = 'The box is in standby. Wake it first.'
+            return False
+        return self._tell(phoenix_page.watch, channel['uuid'])
+
+    def program_on(self, channel_id: str) -> Program | None:
+        """What the guide has on a channel now"""
+        now = time.time() * 1000
+        begin, finish = DEFAULT_PROGRAM_FIELDS.index('start'), DEFAULT_PROGRAM_FIELDS.index('end')
+        guide, synopses = self._guide, self._synopses
+        row = next((row for row in guide.get(channel_id, []) if row[begin] <= now < row[finish]), None)
+        return None if row is None else Program(row, synopses)
 
     def _read_tuner_networks(self) -> None:
         """The networks that use a tuner; internet channels use none"""
@@ -646,7 +864,7 @@ class PhoenixClient:
 
     def _read_tuners(self, box: PhoenixBox) -> None:
         """How many tuners are busy; nothing when this user may not be told"""
-        box.tuners = None
+        box.tuners, self._tuner_uses = None, {}
         if not self._tuner_networks:
             return
         suffixes = tuple(f' in {name}' for name in self._tuner_networks)
@@ -659,6 +877,18 @@ class PhoenixClient:
         total = sum(self._tuner_networks.values())
         busy = [tuner_use(stream, subscriptions) for stream in streams[:total]]
         box.tuners = {'total': total, 'in_use': len(busy), 'busy': busy}
+        self._tuner_uses = {self._frequencies.get(stream.rpartition(' in ')[0]): use
+                            for stream, use in zip(streams, busy)}
+
+    def _set_slots(self, box: PhoenixBox, tuners: list) -> None:
+        """Takes each tuner as the box's own page gives it, the one kept for the TV as well"""
+        if not tuners:
+            return
+        channel = box.dvb_channels.get(box.state.channel_id)
+        slots = [tuner_slot(tuner, self._tuner_uses, channel.name if channel else '') for tuner in tuners]
+        shared = [slot for slot in slots if not slot['tv']]
+        box.tuners = {'busy': [], **(box.tuners or {}), 'total': len(shared),
+                      'in_use': sum(not slot['free'] for slot in shared), 'slots': slots}
 
     def read_guide(self) -> None:
         rows, synopses = {}, {}
@@ -704,6 +934,7 @@ class PhoenixClient:
             with self._lock:
                 self._read_recordings(box)
             self._read_tuners(box)
+            self.read_page()
         except (tvheadend.TvheadendError, requests.RequestException) as error:
             logger.warning(PROBLEM, error)
             return
@@ -714,9 +945,10 @@ class PhoenixClient:
 
     def _publish(self, group, command, message) -> None:
         item = SubscriberMessage(int(time.time() * 1000), message, group, command, TERMINAL_ID)
-        self._sequence += 1
-        item.sequence = self._sequence
-        self._messages.append(item)
+        with self._lock:
+            self._sequence += 1
+            item.sequence = self._sequence
+            self._messages.append(item)
 
     def _watch(self) -> None:
         wait, release_due = 0, 0.0  # the guide is read at once

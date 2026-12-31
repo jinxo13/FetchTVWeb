@@ -1,17 +1,22 @@
 import json
 import logging
 import re
+import tempfile
 import time
 import unittest
 from datetime import datetime
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from pyfetchtv.api.const.remote_keys import RemoteKey
+
 import box_reader
 import phoenix
+import phoenix_page
 import phoenix_release
 import tvheadend
-from box_fakes import FakeTvheadend, clocked_stream
+from box_fakes import FakePhoenixPage, FakeTvheadend, clocked_stream
 
 
 def setUpModule():
@@ -95,6 +100,169 @@ class ProbeTests(PhoenixTestCase):
         self.fake.forbidden.add('api/channel/grid')
         result = self.probe()
         self.assertEqual((result['ok'], result['error']), (False, 'NOT_ALLOWED'))
+
+
+class RemoteTests(PhoenixTestCase):
+    """A box paired with its own web page"""
+
+    def setUp(self):
+        super().setUp()
+        library(self.fake)
+        self.page = self.enterContext(FakePhoenixPage())
+        self.page.tokens.add('token')
+        self.enterContext(patch.object(phoenix_page, 'PORT', self.page.port))
+        self.enterContext(patch.object(phoenix, 'TV_SEC', 0))
+        self.box_client = self.client(web_token='token')
+        with patch.object(self.box_client, '_watch'):
+            self.box_client.login()
+        self.box = self.box_client.get_box(phoenix.TERMINAL_ID)
+        self.box_client.check()
+
+    def show(self, **playing):
+        self.page.playing = playing
+        self.assertEqual(self.box_client.read_page(), '')
+        return self.box.state.play_state.name, self.box.pausable
+
+    def test_what_is_offered_and_the_version(self):
+        self.assertTrue(self.box.capabilities['remote'])
+        self.assertTrue(self.box_client.about(self.box)['capabilities']['remote'])
+        self.assertFalse(phoenix.PhoenixClient.capabilities['remote'], 'not for a box that is not paired')
+        self.assertEqual(self.box.to_dict()['phoenix_version'], '2026.01.31 build 7')
+
+    def test_what_the_tv_is_doing(self):
+        self.assertEqual((self.box.state.play_state.name, self.box.pausable), ('IDLE', None))
+        self.assertEqual(self.show(title='Example One', live=True, channel=NEWS, mode='relay'), ('LIVE', None))
+        self.assertEqual(self.box.state.channel_id, str(phoenix.number(NEWS)))
+        self.assertEqual(self.box.get_current_program().title, 'Evening Bulletin')
+        self.assertEqual(self.show(live=True, channel=NEWS, mode='frozen'), ('PAUSED', None))
+        self.assertEqual(self.show(live=True, channel=NEWS, mode='buffer'), ('PLAYING', True))
+        self.assertEqual(self.show(title='A Film', live=False), ('PLAYING', False))
+        self.assertEqual((self.box.state.media_title, self.box.state.channel_id), ('A Film', ''))
+        self.assertIsNone(self.box.get_current_program())
+        self.assertIs(self.box.state_message()['pausable'], False)
+
+    def test_each_tuner(self):
+        self.fake.answers['api/mpegts/mux/grid'] = {'entries': [
+            {'name': 'UHF 41', 'network': 'Aerial', 'iptv_url': 'http://127.0.0.1:9990/mux/620500000/7'}]}
+        self.fake.answers['api/mpegts/network/grid'] = {'entries': [{'networkname': 'Aerial', 'max_streams': 3}]}
+        self.fake.answers['api/status/inputs'] = {'entries': [{'stream': 'UHF 41 in Aerial'}]}
+        self.fake.answers['api/status/subscriptions'] = {'entries': [
+            {'service': 'IPTV #1/Aerial/UHF 41/Example', 'channel': 'Example Two', 'title': 'DVR: A Film'}]}
+
+        def tuner(name, state, use='Recording or streaming', *reading):
+            return {'name': name, 'state': state, 'use': use,
+                    **dict(zip(('frequency', 'strength', 'quality'), reading or (None,) * 3))}
+        self.page.tuners = [
+            tuner('Tuner 1', 'streaming', 'Recording or streaming', 620.5, 65, 98), tuner('Tuner 2', 'idle'),
+            tuner('Tuner 3', 'quarantined'), tuner('Tuner 4 (live TV)', 'streaming', 'Live TV', 620.5, 71, 100)]
+        self.page.playing = {'title': 'x', 'live': True, 'channel': NEWS, 'mode': 'relay'}
+        self.box_client._guide_read = 0.0
+        self.box_client.check()
+        tuners = self.box.tuners
+        self.assertEqual((tuners['total'], tuners['in_use']), (3, 2), 'the TV\'s own is not counted')
+        one, two, three, four = tuners['slots']
+        self.assertEqual(one, {'name': 'Tuner 1', 'tv': False, 'free': False, 'use': 'Recording',
+                               'channels': ['Example Two']})
+        self.assertEqual(two, {'name': 'Tuner 2', 'tv': False, 'free': True})
+        self.assertIn('Unavailable', three['use'])
+        self.assertEqual((four['name'], four['tv'], four['use'], four['channels']),
+                         ('Tuner 4', True, 'Live TV', ['Example One HD']))
+        self.fake.forbidden.add('api/status/inputs')
+        self.box_client.check()
+        self.assertEqual(self.box.tuners['slots'][0]['use'], 'Recording or streaming', 'as the page says')
+        self.page.tuners = None
+        self.box_client.check()
+        self.assertIsNone(self.box.tuners)
+
+    def test_how_channels_are_received(self):
+        self.fake.answers['api/mpegts/mux/grid'] = {'entries': [
+            {'name': 'UHF 41', 'network': 'Aerial', 'iptv_url': 'http://127.0.0.1:9990/mux/620500000/7'}]}
+        self.fake.answers['api/mpegts/service/grid'] = {'entries': [
+            {'uuid': 's1', 'network': 'Aerial', 'multiplex': 'UHF 41'}, {'uuid': 's2', 'network': 'Internet'}]}
+        for channel, service in zip(self.fake.answers['api/channel/grid']['entries'], ('s1', 's2')):
+            channel['services'] = [service]
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'reception.json'
+        self.box_client._reception = phoenix.Reception(path)
+        self.box_client._guide_read = 0.0
+        self.box_client.check()
+        self.assertEqual(self.box_client.reception(self.box), {}, 'not received yet')
+        reading = {'name': 'Tuner 1', 'state': 'streaming', 'frequency': 620.5, 'strength': 65, 'quality': 98}
+        self.page.tuners = [reading, {**reading, 'frequency': 600.5, 'quality': None}, {'state': 'idle'}]
+        news = phoenix.number(NEWS)
+        self.box_client.note_reception(phoenix.number(SPORT))
+        self.assertEqual(self.box_client.reception(self.box), {}, 'an internet channel has none')
+        self.box_client.note_reception(news)
+        found = self.box_client.reception(self.box)
+        self.assertEqual(list(found), [str(news)])
+        self.assertEqual({k: v for k, v in found[str(news)].items() if k != 'time'},
+                         {'frequency': 620.5, 'strength': 65, 'quality': 98})
+        self.assertEqual(phoenix.Reception(path).known, self.box_client._reception.known, 'kept')
+        with patch.object(self.box_client, 'read_page') as read:
+            self.box_client.note_reception(news)
+            read.assert_not_called()
+        written = path.stat().st_mtime_ns
+        self.box_client.read_page()
+        self.assertEqual(path.stat().st_mtime_ns, written, 'the same again is not written')
+        for text in ('{', '{"620.5": {}}', '[1]'):
+            path.write_text(text)
+            self.assertEqual(phoenix.Reception(path).known, {})
+        unwritable = phoenix.Reception(path.parent / 'missing' / 'reception.json')
+        unwritable.take([reading])
+        self.assertEqual(list(unwritable.known), [620.5])
+
+    def test_buttons(self):
+        self.show(title='A Film', live=False)
+        for key in (RemoteKey.PlayPause, RemoteKey.Select, RemoteKey.Stop):
+            self.assertTrue(self.box.send_key(key))
+        self.assertEqual(self.page.done, [('key', {'key': 'PAUSE'}), ('key', {'key': 'OK'}), ('stop', {})])
+        self.assertFalse(self.box.send_key(RemoteKey.Stop))
+        self.assertEqual(self.box_client.not_sent(), ('Nothing is playing.', 502))
+        self.assertFalse(self.box.send_key(RemoteKey.Rewind))
+        self.assertEqual(self.box_client.not_sent()[1], 501)
+
+    def test_the_pages_are_told_what_the_tv_then_does(self):
+        before = len(self.box_client.messages)
+        self.assertTrue(self.box.play_channel(str(phoenix.number(NEWS))))
+        for _ in range(500):
+            if len(self.box_client.messages) > before:
+                break
+            time.sleep(0.01)
+        self.assertEqual(self.box_client.messages[-1].message['channel_id'], str(phoenix.number(NEWS)))
+
+    def test_channels_that_cannot_be_shown(self):
+        self.assertFalse(self.box.play_channel('5'))
+        self.assertIn('does not have that channel', self.box_client.last_error)
+        self.page.awake = False
+        self.assertFalse(self.box.play_channel(str(phoenix.number(NEWS))))
+        self.assertIn('standby', self.box_client.last_error)
+        self.assertEqual(self.page.done, [])
+
+    def test_standby_is_said_to_the_pages_at_once(self):
+        before = len(self.box_client.messages)
+        self.page.awake = False
+        self.box_client.read_page()
+        self.assertTrue(self.box.is_in_standby)
+        self.assertEqual([m.group.name for m in self.box_client.messages[before:]], ['BOX'])
+        self.box_client.read_page()
+        self.assertEqual(len(self.box_client.messages), before + 1, 'only when it changes')
+        self.assertTrue(self.box.is_alive())
+        self.assertEqual(len(self.box_client.messages), before + 2, 'or when asked')
+
+    def test_a_page_that_does_not_answer_changes_nothing(self):
+        self.page.raw = (500, b'')
+        self.assertFalse(self.box.is_alive())
+        self.assertFalse(self.box.play_channel(str(phoenix.number(NEWS))))
+        self.assertEqual(self.box_client.not_sent()[1], 502)
+        self.assertTrue(self.box.capabilities['remote'])
+        self.assertEqual(self.box.phoenix_version, '2026.01.31 build 7')
+
+    def test_a_box_that_has_forgotten_the_app(self):
+        self.page.tokens.clear()
+        self.assertFalse(self.box.send_key(RemoteKey.Menu))
+        self.assertEqual(self.box_client.not_sent(), (phoenix.FORGOTTEN, 502))
+        self.assertEqual(self.box_client.read_page(), phoenix.FORGOTTEN)
+        self.assertFalse(self.box.capabilities['remote'])
+        self.assertEqual(self.box.phoenix_version, '')
 
 
 class ClientTests(PhoenixTestCase):

@@ -73,6 +73,9 @@ class Client:
     def live_url(self, channel_id):
         return None if channel_id == 3 else str(channel_id)
 
+    def note_reception(self, channel_id):
+        self.noted = [*getattr(self, 'noted', []), channel_id]
+
 
 def channel(number):
     return SimpleNamespace(id=str(number), number=number, name=f'Channel {number}', epg_id=number, regions=[],
@@ -93,9 +96,10 @@ class LiveScanTests(unittest.TestCase):
         return picture_scan.LiveScan(self.client, self.settings, self.folder)
 
     def test_each_channel_is_opened_and_what_was_found_is_kept(self):
-        def measure(url, _seconds):
+        def measure(url, _seconds, arrived):
             if url == '2':
                 raise box_reader.BoxReadError('no')
+            arrived()
             return carrying(picture=HD)
 
         scan = self.scan()
@@ -104,6 +108,7 @@ class LiveScanTests(unittest.TestCase):
             scan.join()
         self.assertEqual({r.channel_id: r.status for r in self.settings.results},
                          {'1': 'working', '2': 'no answer', '3': 'no answer'})
+        self.assertEqual(self.client.noted, [1], 'its reception is read while it is open')
         self.assertTrue(self.settings.scan_complete)
 
     def test_waits_while_the_box_is_busy_and_can_be_stopped(self):

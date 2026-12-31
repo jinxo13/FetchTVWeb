@@ -129,3 +129,34 @@ test('a Fetch connection is tested, showing the steps tried', async () => {
     assert.match(page.root.textContent, /12 channels/);
     page.unmount();
 });
+
+test('pairs with the code on the TV', async () => {
+    const page = await open({'POST settings/pair': {result: 'paired', version: '2026.01.31 build 7'}});
+    assert.equal(page.root.querySelector('#pairCode'), null, 'no code asked for yet');
+    page.root.querySelector('#showCode').click();
+    await settle();
+    page.vm.code = ' 123456 ';
+    await tick();
+    page.root.querySelector('#pair').click();
+    await settle();
+    assert.deepEqual(page.calls.at(-1).body, {code: '123456'});
+    assert.match(page.root.querySelector('.alert-success').textContent, /Phoenix 2026\.01\.31 build 7/);
+    assert.equal(page.root.querySelector('#pairCode'), null);
+    assert.match(page.root.querySelector('#showCode').textContent, /Pair again/);
+    page.vm.form.address = '192.0.2.99';
+    await tick();
+    assert.equal(page.root.querySelector('.pairing'), null, 'only with the box saved');
+    page.unmount();
+});
+
+test('says why the box was not paired', async () => {
+    const refused = (error) => ({ok: false, status: 502, json: {error}});
+    const page = await open({'POST settings/pair/start': refused('The box is in standby.'),
+        'POST settings/pair': refused('That code is not right.')});
+    await page.vm.showCode();
+    assert.equal(page.vm.error, 'The box is in standby.');
+    assert.equal(page.vm.codeShown, false);
+    await page.vm.pair();
+    assert.equal(page.vm.error, 'That code is not right.');
+    page.unmount();
+});

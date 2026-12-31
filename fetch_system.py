@@ -31,9 +31,11 @@ class FetchSystem:
 
     # what the pages offer for a box of this kind
     # (www/js/store.js has the same, for a box that says nothing)
-    # 'regions': its ids are tagged by region; 'scan_records': its channel scan tests by recording
+    # 'regions': its ids are tagged by region; 'scan_records': its channel scan tests by recording;
+    # 'channel_from_menu': can be told to show a channel while the TV shows none
     capabilities = {'remote': True, 'live': False, 'pending_delete': True, 'storage': True,
-                    'series_one_channel': False, 'regions': True, 'scan_records': True}
+                    'series_one_channel': False, 'regions': True, 'scan_records': True,
+                    'channel_from_menu': False}
     terminal_id = None  # a Fetch box is always named
 
     def __init__(self, client, address: tuple | None = None):
@@ -77,6 +79,11 @@ class FetchSystem:
 
     @staticmethod
     def sources(_box) -> dict:
+        return {}
+
+    @staticmethod
+    def reception(_box) -> dict:
+        """A Fetch box does not say how it receives its channels"""
         return {}
 
     def scanner(self, settings, data_dir: Path):

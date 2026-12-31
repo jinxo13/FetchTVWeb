@@ -7,7 +7,7 @@ Works with a FetchTV box, or one upgraded to Phoenix (see [Phoenix boxes](#phoen
 allowing:
 - Sending commands to a Fetch Box
 - Recording free-to-air (FTA) programs
-- Listing and deleting recordings
+- Listing and deleting recordings, with the space used and left on the box
 - Favourite channels (star them on the Channels tab or in the guide), to show only those in the guide and the channel list
 - Watching recordings and "live" TV in the browser (no VLC needed), with seeking and casting, or in your own player (VLC, Media Player...)
 - A TV guide that can pick out movies, series, news or sport, or one genre, and watch anything that is on now
@@ -15,7 +15,8 @@ allowing:
 
 The box card shows each box's serial number and the UI and API versions it reports. The account
 release lists the software and firmware advertised by Fetch at login. The
-firmware running on a particular box may differ.
+firmware running on a particular box may differ. The tuners shown for a Fetch box are worked out from
+what it is recording and what the TV shows, as the box says only how many it has.
 
 ## Running the web client
 
@@ -31,9 +32,9 @@ WEB_PASSWORD=a long passphrase of your own
 ```
 
 The startup log and `/health` show the checked-out release (for example,
-`v2.0.0` becomes `2.0.0`). Between releases Git adds the commit count and
+`v2.1.0` becomes `2.1.0`). Between releases Git adds the commit count and
 short hash. The Docker commands below pass this information into the image.
-For source copies without Git metadata, supply `--build-arg FETCHTVWEB_VERSION=2.0.0`
+For source copies without Git metadata, supply `--build-arg FETCHTVWEB_VERSION=2.1.0`
 using the actual release number. If no version is available the app shows `unknown`.
 
 ### Docker Compose
@@ -115,8 +116,14 @@ box. What differs:
 - A series is recorded on the channel it was booked on, by its title.
 - A [channel scan](#channels) opens each channel for a few seconds instead of making test recordings, so it takes
   minutes. A channel that does not answer is listed, and still offered.
-- The box card shows the tuners in use and the latest Phoenix release.
-- There is no remote control, standby or "Now on the TV": nothing on the network offers them.
+- The box card shows the tuners in use and the latest Phoenix release (once paired, whether the box is up to date).
+- The remote control, standby, "Now on the TV", the version installed, each tuner by itself (with the one the box
+  keeps for its own screen) and the signal and quality on the Channels tab need the app to be paired once with the box's own web page (port 80, Phoenix build 62 or later): on the Settings page, press **Show a code on the TV** and type the
+  code. Everything else works without it, and the card then has a channel to choose and watch in the browser instead.
+  The box gives the signal and quality of tuners in use only, so channels get theirs as they, or others on the same
+  frequency, are watched, recorded or scanned. The box's page cannot pause a recording the TV is playing, only stop it. The
+  token the box gives is kept with the login; the box lists the app as `FetchTVWeb` under its paired devices, where it
+  can be forgotten.
 - **Skip ad** appears where `DATA_DIR/adbreaks/<recording id>.edl`, a marker file made by
   [Comskip](https://github.com/erikkaashoek/Comskip), lists the breaks. The app does not run Comskip itself.
 
@@ -374,11 +381,16 @@ from `www/js/ext/`.
 
 ## Screenshots
 
-The screenshots use made-up channels, programmes and recordings. They show the dark theme, which follows the
-system's setting (the half-circle button at the top right switches it); the last one shows the light theme.
+The boxes, channels, listings and recordings shown are made up; the shows are real. The posters and show details are
+from TMDB, and appear when [FetchTV-PVR](https://github.com/jinxo13/FetchTV-PVR) is connected (`FETCHTV_PVR_URL`).
+The dark theme follows the system's setting (the half-circle button at the top right switches it); the last one shows
+the light theme.
 
-### Home: the box and what is coming up
-![Home: the box and what is coming up](screenshots/box.png "Home: the box and what is coming up")
+### Home, with a Fetch box
+![Home, with a Fetch box: its tuners, what is on the TV and what is coming up](screenshots/home_fetch.png "Home, with a Fetch box")
+
+### Home, with a Phoenix box
+![Home, with a Phoenix box: its version, tuners, what is on the TV and what is coming up](screenshots/home_phoenix.png "Home, with a Phoenix box")
 
 ### Changing channel: what is on each
 ![Changing channel: what is on each](screenshots/channel_list.png "Changing channel: what is on each")
@@ -404,8 +416,8 @@ system's setting (the half-circle button at the top right switches it); the last
 ### Scheduled and series recordings
 ![Scheduled and series recordings](screenshots/scheduled.png "Scheduled and series recordings")
 
-### Channels: the best id of each, after a channel scan
-![Channels: the best id of each, after a channel scan](screenshots/channels.png "Channels: the best id of each, after a channel scan")
+### Channels of a Phoenix box: picture, source and signal, after a channel scan
+![Channels of a Phoenix box: picture, source and signal, after a channel scan](screenshots/channels.png "Channels of a Phoenix box: picture, source and signal, after a channel scan")
 
 ### TV guide, light theme
 ![TV guide, light theme](screenshots/tv_guide_light.png "TV guide, light theme")

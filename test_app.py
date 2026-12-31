@@ -26,10 +26,11 @@ import discovery
 import fetch_system
 import phoenix
 import picture_scan
+import phoenix_page
 import phoenix_release
 import pvr_artwork
 import tvheadend
-from box_fakes import FakeBox, FakeTvheadend, clocked_stream
+from box_fakes import FakeBox, FakePhoenixPage, FakeTvheadend, clocked_stream
 from test_phoenix import FILM, NEWS, library
 from pyfetchtv.api.const.message_types import MessageType, MessageTypeIn
 from pyfetchtv.api.const.remote_keys import RemoteKey
@@ -1594,14 +1595,14 @@ class SettingsTests(unittest.TestCase):
     def test_they_need_the_app_login(self):
         visitor = app.app.test_client()
         self.assertEqual(visitor.get("/settings").status_code, 401)
-        for path in ("/settings", "/settings/test", "/settings/find"):
+        for path in ("/settings", "/settings/test", "/settings/find", "/settings/pair/start", "/settings/pair"):
             self.assertEqual(visitor.post(path, json=self.phoenix_form()).status_code, 401)
         self.assertEqual(visitor.get("/settings.html").status_code, 302)
 
     def test_other_sites_cannot_change_them(self):
         response = self.http.post("/settings", json=self.phoenix_form(), headers={"Sec-Fetch-Site": "cross-site"})
         self.assertEqual(response.status_code, 403)
-        for path in ("/settings", "/settings/test", "/settings/find"):
+        for path in ("/settings", "/settings/test", "/settings/find", "/settings/pair/start", "/settings/pair"):
             self.assertEqual(self.http.post(path, data="type=phoenix").status_code, 400)
         self.assertNotIn("Access-Control-Allow-Origin", self.http.get("/settings").headers)
 
@@ -1634,6 +1635,64 @@ class SettingsTests(unittest.TestCase):
         self.assertFalse((app.DATA_DIR / "connection.json").exists())
         for body in ({"type": "other"}, self.phoenix_form(username="")):
             self.assertEqual(self.http.post("/settings", json=body).status_code, 400)
+
+    def pair(self, code=FakePhoenixPage.CODE):
+        return self.http.post("/settings/pair", json={"code": code})
+
+    def test_pairing_shows_the_version_installed(self):
+        page = self.enterContext(FakePhoenixPage())
+        self.enterContext(patch.object(phoenix_page, "PORT", page.port))
+        self.assertEqual(self.http.post("/settings/pair/start", json={}).status_code, 409, "no box saved yet")
+        self.assertEqual(self.pair().status_code, 409)
+        self.http.post("/settings", json=self.phoenix_form())
+        page.awake = False
+        response = self.http.post("/settings/pair/start", json={})
+        self.assertEqual((response.status_code, response.json["error"]), (502, "The box is in standby."))
+        page.awake = True
+        self.assertEqual(self.http.post("/settings/pair/start", json={}).status_code, 200)
+        self.assertEqual(self.pair("12").status_code, 400)
+        self.assertEqual(self.pair("000000").status_code, 502)
+        with app.switch_lock:
+            self.assertEqual(self.pair().status_code, 409)
+        response = self.pair()
+        self.assertEqual((response.status_code, response.json["version"]), (200, "2026.01.31 build 7"))
+        self.assertEqual(self.http.get("/boxes").json["phoenix"]["phoenix_version"], "2026.01.31 build 7")
+        shown = self.http.get("/settings")
+        self.assertTrue(shown.json["paired"])
+        self.assertNotIn(page.TOKEN, shown.text + response.text)
+        # saving again keeps it
+        self.http.post("/settings", json=self.phoenix_form(password=""))
+        self.assertEqual(app.fetchtv.web_token, page.TOKEN)
+
+    def test_the_remote_of_a_paired_box(self):
+        library(self.fake)
+        page = self.enterContext(FakePhoenixPage())
+        self.enterContext(patch.object(phoenix_page, "PORT", page.port))
+        self.enterContext(patch.object(app, "STANDBY_RECHECK_SEC", ()))
+        self.http.post("/settings", json=self.phoenix_form())
+        ask = {"terminal_id": "phoenix"}
+        self.assertEqual(self.http.get("/set_standby", query_string={**ask, "standby": "true"}).status_code, 501)
+        self.http.post("/settings/pair/start", json={})
+        self.pair()
+        self.assertTrue(self.http.get("/boxes").json["phoenix"]["capabilities"]["remote"])
+        self.assertEqual(self.http.get("/change_channel", query_string={
+            **ask, "channel_id": phoenix.number(NEWS)}).status_code, 200)
+        self.assertEqual(self.http.get("/send_remote_key", query_string={
+            **ask, "remote_key": "PlayPause"}).status_code, 200)
+        for standby, result in (("false", "unchanged"), ("true", "key sent"), ("true", "unchanged")):
+            answer = self.http.get("/set_standby", query_string={**ask, "standby": standby})
+            self.assertEqual(answer.json["result"], result)
+        self.assertEqual([sent for _, sent in page.done], [{"channel": NEWS}, {"key": "PAUSE"}, {"key": "POWER"}])
+
+    def test_pairing_while_the_fetch_box_is_in_use(self):
+        page = self.enterContext(FakePhoenixPage())
+        self.enterContext(patch.object(phoenix_page, "PORT", page.port))
+        path = app.DATA_DIR / "connection.json"
+        connection.save(path, {"type": "fetch", "other": self.phoenix_form()})
+        self.http.post("/settings/pair/start", json={})
+        self.assertEqual(self.pair().json, {"result": "paired", "version": ""})
+        saved = connection.load(path)
+        self.assertEqual((saved["type"], saved["other"]["web_token"]), ("fetch", page.TOKEN))
 
     def test_not_while_a_channel_scan_runs(self):
         with patch.object(app, "scanner", Mock(running=True)):
@@ -1711,7 +1770,7 @@ class SettingsTests(unittest.TestCase):
         refused = self.http.get("/delete_recording", query_string={"terminal_id": "phoenix", "recording_id": 1})
         self.assertEqual((refused.status_code, refused.json["error"]), (502, phoenix.NOT_ON_BOX))
         key = self.http.get("/send_remote_key?terminal_id=phoenix&remote_key=Power")
-        self.assertEqual(key.status_code, 502)
+        self.assertEqual((key.status_code, key.json["error"]), (501, phoenix.NOT_AVAILABLE), "not the last failure")
         old = app.DATA_DIR / "pictures.json"
         old.write_text('{"%s": {"width": 1920, "height": 1080, "interlaced": true}}' % news, encoding="utf-8")
         best = self.http.get("/channels").json

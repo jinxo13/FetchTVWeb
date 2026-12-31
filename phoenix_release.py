@@ -1,6 +1,6 @@
 """The newest Phoenix release, from the project's public page on GitHub. Nothing about the user or the box is sent.
 
-The box's own version cannot be read over the network (only Tvheadend's can), so it is not compared here.
+The version installed comes from the box itself (see phoenix_page).
 """
 from __future__ import annotations
 

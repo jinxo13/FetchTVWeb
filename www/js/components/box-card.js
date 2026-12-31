@@ -7,6 +7,7 @@ import myChannelElement from "./modal-channels.js";
 import myWatch from "../watch.js";
 import myProgramPoster from "./program-poster.js";
 import myLiveNow from "./live-now.js";
+import myBoxSpace from "./box-space.js";
 
 export default function boxCard() {
     return {
@@ -44,7 +45,8 @@ const { defineComponent } = Vue;
         'modal-channels': channelElement,
         'active-recordings-card': activeRecordingsElement,
         'program-poster': myProgramPoster().posterElement,
-        'live-now': myLiveNow().liveElement
+        'live-now': myLiveNow().liveElement,
+        'box-space': myBoxSpace().spaceElement
     },
     methods: {
         tunerIcon(tuner) {
@@ -55,6 +57,14 @@ const { defineComponent } = Vue;
         },
         tunerTitle(tuner) {
             return tuner ? [tuner.use || 'In use', tuner.channels?.join(', ')].filter(Boolean).join(': ') : 'Free'
+        },
+        /** What the box says of a tuner by itself, once the app is paired with it */
+        tunerName(index) {
+            const slot = this.tuners.slots?.[index]
+            if (!slot) {
+                return ''
+            }
+            return [slot.name || (slot.tv ? '' : 'Tuner ' + (index + 1)), slot.tv && 'TV only'].filter(Boolean).join(' · ')
         },
         getTime: utils.getTime,
         getData: utils.getData,
@@ -117,7 +127,12 @@ const { defineComponent } = Vue;
             // The server sends the play state in upper case (LIVE, PLAYING, PAUSED, IDLE)
             let playState = String(this.box.state.play_state).toLowerCase();
             if (playState == 'idle') {
-                return true;
+                return btn !== 'channel' || this.standby || !store.can(this.box, 'channel_from_menu');
+            }
+            // said by a box whose play state does not tell
+            const pausable = this.box.state.pausable ?? this.box.pausable
+            if (['play', 'pause'].includes(btn) && typeof pausable === 'boolean') {
+                return !pausable
             }
             switch(btn) {
                 case 'play': return ['live', 'playing'].includes(playState);
@@ -134,7 +149,7 @@ const { defineComponent } = Vue;
     },
     computed: {
         currentProgramTitle() {
-            return (this.box.current_program.title) ? this.box.current_program.title : 'No current program'
+            return this.box.current_program.title || this.box.state?.media_title || 'No current program'
          },
         currentProgramDetail() {
             return (this.box.current_program.title) ? this.getTime(this.box.current_program.start) + ' - '
@@ -153,6 +168,15 @@ const { defineComponent } = Vue;
         boxVersions() {
             const {sui_version, api_version} = this.box || {}
             return [sui_version && 'UI ' + sui_version, api_version != null && 'API ' + api_version].filter(Boolean).join(' · ')
+        },
+        /** 'latest' or 'update' for the Phoenix installed, or '' while either version is not known */
+        phoenixUpdate() {
+            const build = (version) => Number(/ build (\d+)$/.exec(version || '')?.[1])
+            const installed = build(this.box?.phoenix_version), latest = build(this.box?.latest_release?.version)
+            if (!installed || !latest) {
+                return ''
+            }
+            return latest > installed ? 'update' : 'latest'
         },
         accountRelease() {
             const {software_version, firmware_version} = this.box?.account_release || {}
@@ -173,7 +197,37 @@ const { defineComponent } = Vue;
         },
         /** {total, in_use} where the box says: the latest message's, or what the box was loaded with */
         tuners() {
-            return this.box?.state?.tuners || this.box?.tuners || null
+            return this.box?.state?.tuners || this.box?.tuners || this.workedOutTuners
+        },
+        /**
+         * The tuners of a Fetch box, which says only how many it has to record with. Channels of one multiplex share a
+         * tuner, and the TV has one of its own, so what is being recorded and shown tells which are in use.
+         */
+        workedOutTuners() {
+            const total = Number(this.box?.hardware?.tuners_available) || 0
+            if (!total) {
+                return null
+            }
+            const now = Math.max(Date.now(), Number(this.box.lastReceived) || 0)  // looked at again as time passes
+            const groups = new Map()
+            for (const recording of this.activeRecordings) {
+                if (recording.record_start <= now && now <= recording.record_end) {
+                    const channel = this.box.channels?.[recording.channel_id]
+                    const multiplex = channel?.multiplex || 'channel ' + recording.channel_id
+                    groups.set(multiplex, (groups.get(multiplex) || new Set()).add(channel?.name || recording.name))
+                }
+            }
+            const slots = [...groups.values()].slice(0, total)
+                .map((names) => ({free: false, use: 'Recording', channels: [...names]}))
+            const in_use = slots.length
+            while (slots.length < total) {
+                slots.push({free: true})
+            }
+            const {play_state, playback_type, channel_id} = this.box.state || {}
+            const live = !this.standby && [play_state, playback_type].some((value) => String(value).toUpperCase() === 'LIVE')
+            slots.push(live ? {tv: true, free: false, use: 'Live TV',
+                channels: [this.box.channels?.[channel_id]?.name].filter(Boolean)} : {tv: true, free: true})
+            return {total, in_use, slots, workedOut: true}
         },
         /** Where the icon leads */
         boxLink() {
@@ -181,7 +235,10 @@ const { defineComponent } = Vue;
         },
         /** One entry per tuner: what is using it, or null while it is free */
         tunerSlots() {
-            const {total = 0, busy = []} = this.tuners || {}
+            const {total = 0, busy = [], slots} = this.tuners || {}
+            if (slots) {
+                return slots.map((slot) => slot.free ? null : slot)
+            }
             return Array.from({length: total}, (_, index) => busy[index] || null)
         },
         fetchBoxTitle() {
@@ -227,32 +284,6 @@ const { defineComponent } = Vue;
             // the server sends a count, or an empty object when there are none
             return (Number(this.box.recordings.items) || 0) - this.pendingDeleteCount
         },
-        usedSpace() {
-            if (this.box && this.box.storage.recordings_space > 0) {
-              return Math.round((this.box.storage.recordings_space - this.box.storage.free_space)/this.box.storage.recordings_space * 100);
-            }
-            return 0
-        },
-        /** The figure shown: a little in use on a big drive must not read as none */
-        usedText() {
-            const {recordings_space: total, free_space: free} = this.box?.storage || {}
-            return !this.usedSpace && total > 0 && free < total ? '<1' : String(this.usedSpace)
-        },
-        usedSpaceLabel() {
-            if (this.box) {
-              // the box gives its space in GB
-              const gb = 1024 * 1024 * 1024
-              return utils.getFileSize(this.box.storage.free_space * gb) + ' free of ' +
-                  utils.getFileSize(this.box.storage.recordings_space * gb);
-            }
-            return ''
-        },
-        spaceClass() {
-            if (this.usedSpace >= 90) {
-                return 'bg-danger'
-            }
-            return this.usedSpace >= 75 ? 'bg-warning' : 'bg-primary'
-        },
         activeRecordings() {
             if (!state.activeRecordings) return []
             let myBox = this.box
@@ -293,17 +324,27 @@ const { defineComponent } = Vue;
           <div v-if="boxVersions">Box · {{ boxVersions }}</div>
           <div v-if="accountRelease">Account release · {{ accountRelease }}</div>
         </div>
-
+        <div v-if="box?.server_version || box?.phoenix_version || box?.latest_release" class="box-versions small text-body-secondary">
+          <div v-if="box.phoenix_version" class="box-installed">Phoenix {{ box.phoenix_version }}
+            <span v-if="phoenixUpdate === 'latest'" class="badge rounded-pill text-bg-success ms-1 box-latest">Up to date</span>
+            <a v-else-if="phoenixUpdate === 'update'" class="box-update" :href="box.latest_release.url" target="_blank"
+               rel="noopener noreferrer">· Update available: {{ box.latest_release.version }}</a></div>
+          <div v-if="box.server_version">Tvheadend {{ box.server_version.split('~')[0] }}</div>
+          <div v-if="box.latest_release && !phoenixUpdate" class="box-release">Latest Phoenix release:
+            <a :href="box.latest_release.url" target="_blank" rel="noopener noreferrer">{{ box.latest_release.version }}</a></div>
+        </div>
 
         <div v-if="tuners && isAlive" class="box-tuners mt-3">
           <div class="d-flex justify-content-between small text-body-secondary mb-1">
             <span><i class="bi bi-broadcast-pin me-1" aria-hidden="true"></i>Aerial tuners</span>
-            <span class="tuners-free">{{ tuners.total - tuners.in_use }} of {{ tuners.total }} free</span>
+            <span class="tuners-free" :title="tuners.workedOut ? 'Worked out from what is being recorded and shown: the box does not say' : ''">{{ tuners.total - tuners.in_use }} of {{ tuners.total }} free{{ tuners.workedOut ? ' to record' : tuners.slots ? ' to record or stream' : '' }}</span>
           </div>
-          <div class="d-flex gap-2">
+          <div class="gap-2" :class="tuners.slots ? 'd-grid' : 'd-flex'"
+               :style="tuners.slots ? {gridTemplateColumns: 'repeat(auto-fit, minmax(11rem, 1fr))'} : {}">
             <div v-for="(tuner, index) in tunerSlots" :key="index" :title="tunerTitle(tuner)"
                  :class="['tuner', 'flex-fill', 'min-w-0', 'rounded-3', 'border', 'px-2', 'py-1', 'text-center', 'small',
                           tuner ? 'border-primary bg-primary-subtle' : 'border-success-subtle']">
+              <div v-if="tunerName(index)" class="tuner-name text-body-secondary">{{ tunerName(index) }}</div>
               <div class="fw-semibold text-truncate">
                 <i :class="['bi', 'me-1', tunerIcon(tuner)]" aria-hidden="true"></i>{{ tuner ? tuner.use || 'In use' : 'Free' }}</div>
               <div class="text-truncate text-body-secondary">{{ tuner?.channels?.join(', ') || (tuner ? '' : 'Ready') }}</div>
@@ -311,23 +352,10 @@ const { defineComponent } = Vue;
           </div>
         </div>
 
-        <div v-if="showsStorage" class="d-flex justify-content-between small text-body-secondary mt-3 mb-1">
-          <span><i class="bi bi-hdd me-1" aria-hidden="true"></i>{{ usedText }}% used</span>
-          <span>{{ usedSpaceLabel }}</span>
-        </div>
-        <div v-if="showsStorage" class="progress" style="height: .5rem;" role="progressbar" :aria-valuenow="usedSpace" aria-valuemin="0" aria-valuemax="100"
-             aria-label="Recording space used">
-          <div :class="['progress-bar', spaceClass]" :style="{width: usedSpace + '%'}"></div>
-        </div>
+        <box-space v-if="showsStorage" :box="box" class="mt-3"/>
         <div class="box-counts small text-body-secondary mt-2">
           <span class="me-3"><strong class="text-body">{{ (this.box) ? this.recordingCount : 'Unknown' }}</strong> recordings</span>
           <span v-if="countsDeletes"><strong class="text-body">{{ (this.box) ? this.pendingDeleteCount : 'Unknown' }}</strong> waiting to be deleted</span>
-        </div>
-
-        <div v-if="box?.server_version || box?.latest_release" class="box-versions small text-body-secondary border-top mt-3 pt-2">
-          <div v-if="box.server_version">Tvheadend {{ box.server_version.split('~')[0] }}</div>
-          <div v-if="box.latest_release" class="box-release">Latest Phoenix release:
-            <a :href="box.latest_release.url" target="_blank" rel="noopener noreferrer">{{ box.latest_release.version }}</a></div>
         </div>
 
         <modal-channels v-if="hasRemote && box.channels" :boxId="box.terminal_id"/>
@@ -348,7 +376,7 @@ const { defineComponent } = Vue;
               <img v-if="this.current_channel" class="channel-logo channel-logo-md" :src="this.current_channel.image_url"
                    :alt="this.current_channel.name" :title="this.current_channel.name">
               <button @click="watchClicked()" type="button" class="btn btn-sm btn-primary text-nowrap" aria-label="watch live"
-                      :disabled="checkDisabled('watch')" title="Record what is on and watch it here">
+                      :disabled="checkDisabled('watch')" :title="canLive ? 'Watch what the TV is showing here' : 'Record what is on and watch it here'">
                 <i class="bi bi-broadcast me-1" aria-hidden="true"></i>Watch live</button>
             </div>
           </div>

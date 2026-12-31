@@ -86,7 +86,10 @@ def phoenix_settings(given: dict, saved: dict) -> dict:
         if not same:
             raise SettingsError('Type the password (needed again when the address, port or user changes)')
         password = saved.get('password', '')
-    return {'type': PHOENIX, 'address': address, 'port': port, 'username': username, 'password': password}
+    settings = {'type': PHOENIX, 'address': address, 'port': port, 'username': username, 'password': password}
+    if saved.get('web_token') and saved.get('address') == address:  # paired with the box, whoever the user is
+        settings['web_token'] = saved['web_token']
+    return settings
 
 
 def fetch_settings(given: dict, saved: dict) -> dict:
@@ -134,7 +137,7 @@ def relocate(url: str, address: str, port: int) -> str:
 
 
 def public(saved: dict, env=os.environ, seen: str = '') -> dict:
-    """What a browser may see of the settings: never a password, PIN or activation code"""
+    """What a browser may see of the settings: never a password, PIN, activation code or token"""
     kind = saved.get('type') or FETCH
     mine, fetch = of_type(saved, PHOENIX), of_type(saved, FETCH)
     return {
@@ -147,6 +150,7 @@ def public(saved: dict, env=os.environ, seen: str = '') -> dict:
         'fetch_seen': seen,  # where Fetch last said the box was
         'username': mine.get('username', ''),
         'has_password': bool(mine.get('password')),
+        'paired': bool(mine.get('web_token')),  # with the box's own web page
         'has_fetch_login': bool((fetch.get('activation_code') or env.get('ACTIVATION_CODE')) and
                                 (fetch.get('pin') or env.get('PIN'))),
     }

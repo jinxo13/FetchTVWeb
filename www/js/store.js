@@ -5,6 +5,7 @@ export default function createStore() {
         getBox,
         can,
         setBox,
+        setSpace,
         getRecordingIds,
         getSeriesLinks,
         channelChoice,
@@ -123,7 +124,7 @@ function channelChoice() {
 
 // what a box can do if it does not say: what a Fetch box can (as fetch_system.py says of one)
 const FETCH_ABILITIES = {remote: true, live: false, pending_delete: true, storage: true,
-    series_one_channel: false, regions: true, scan_records: true}
+    series_one_channel: false, regions: true, scan_records: true, channel_from_menu: false}
 
 /** Whether a box offers `ability`; the pages ask this, not which kind of box it is */
 function can(box, ability) {
@@ -143,6 +144,15 @@ function setBox(terminal_id, box) {
     // loading the page is not hearing from the box: a silent one stays silent
     box.lastReceived = new Date(Date.now() - (box.silent_for || 0) * 1000)
     state.boxes[terminal_id] = box
+}
+
+/** Takes the space left from newly read boxes, and leaves the rest of what is shown alone */
+function setSpace(boxes) {
+    for (const [terminalId, box] of Object.entries(boxes || {})) {
+        if (box.storage && state.boxes[terminalId]) {
+            state.boxes[terminalId].storage = box.storage
+        }
+    }
 }
 
 function getRecordingIds() {

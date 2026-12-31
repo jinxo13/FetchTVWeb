@@ -4,6 +4,7 @@ import ipaddress
 import json
 import logging
 import math
+import re
 import secrets
 import shutil
 import signal
@@ -33,6 +34,7 @@ import connection
 import discovery
 import fetch_system
 import phoenix
+import phoenix_page
 import picture_scan
 import positions
 import pvr_artwork
@@ -85,10 +87,11 @@ ACTION_ENDPOINTS = frozenset({
     'send_remote_key', 'set_standby', 'change_channel', 'cancel_recording', 'cancel_series', 'record_series',
     'record_program', 'delete_recording', 'delete_recordings', 'download',
     'start_channel_scan', 'stop_channel_scan', 'set_channel_region', 'forget_channel_scan',
-    'save_settings', 'test_settings', 'find_box', 'live', 'live_info', 'set_favourite',
+    'save_settings', 'test_settings', 'find_box', 'show_pairing_code', 'pair_box', 'live', 'live_info', 'set_favourite',
 })
 # These work with no box connected: they are how one is set up
-SETTINGS_ENDPOINTS = frozenset({'get_settings', 'save_settings', 'test_settings', 'find_box'})
+SETTINGS_ENDPOINTS = frozenset({'get_settings', 'save_settings', 'test_settings', 'find_box', 'show_pairing_code',
+                                'pair_box'})
 
 MAX_ID_LENGTH = 64
 MIN_AD_BREAK_SEC = 20  # anything shorter that is marked is noise, such as the last second of a recording
@@ -1250,6 +1253,7 @@ def best_channels():
     result['scanning'] = __scanner().running
     result['favourites'] = __channel_settings().favourites
     result['sources'] = __system().sources(box)
+    result['reception'] = __system().reception(box)
     return __valid_response(result)
 
 
@@ -1386,6 +1390,7 @@ def artwork_details():
 # One change of box at a time, and one search of the network
 switch_lock = threading.Lock()
 find_lock = threading.Lock()
+SAVE_FIRST = 'Save the Phoenix box\'s settings first'
 
 
 def __connection_file() -> Path:
@@ -1490,7 +1495,8 @@ def __connect(settings: dict) -> None:
         old.close()
     if settings.get('type') == connection.PHOENIX:
         client = phoenix.PhoenixClient(settings['address'], settings['port'], settings['username'],
-                                       settings['password'])
+                                       settings['password'], web_token=settings.get('web_token', ''),
+                                       reception_file=DATA_DIR / 'reception.json')
     else:
         client = create_client()
     start_client(client, settings)
@@ -1530,6 +1536,51 @@ def save_settings():
                                     **connection.public(keep, seen=connection.last_box(__last_box_file()))})
     except connection.SettingsError as err:
         return __settings_response({'error': str(err)}, 400)
+    finally:
+        switch_lock.release()
+
+
+@app.post("/settings/pair/start")
+def show_pairing_code():
+    """Has the saved Phoenix box show a code on the TV, to pair with its own web page"""
+    if __posted() is None:
+        return __settings_response({'error': 'Send the request as JSON'}, 400)
+    settings = connection.of_type(connection.load(__connection_file()), connection.PHOENIX)
+    if not settings:
+        return __settings_response({'error': SAVE_FIRST}, 409)
+    try:
+        phoenix_page.show_code(settings['address'])
+    except phoenix_page.PageError as err:
+        return __settings_response({'error': str(err)}, 502)
+    return __settings_response({'result': 'shown'})
+
+
+@app.post("/settings/pair")
+def pair_box():
+    """Pairs with the saved Phoenix box, given the code on the TV, and keeps the token the box gives"""
+    given = __posted()
+    code = (given or {}).get('code')
+    if not isinstance(code, str) or not re.fullmatch(r'\d{6}', code.strip(), re.ASCII):
+        return __settings_response({'error': 'Type the six digits shown on the TV'}, 400)
+    if not switch_lock.acquire(blocking=False):
+        return __settings_response({'error': 'The settings are being changed'}, 409)
+    try:
+        saved = connection.load(__connection_file())
+        settings = connection.of_type(saved, connection.PHOENIX)
+        if not settings:
+            return __settings_response({'error': SAVE_FIRST}, 409)
+        token = phoenix_page.pair(settings['address'], code.strip())
+        kept = saved if saved.get('type') == connection.PHOENIX else saved['other']
+        kept['web_token'] = token
+        connection.save(__connection_file(), saved)
+        version = ''
+        if isinstance(fetchtv, phoenix.PhoenixClient):
+            fetchtv.web_token = token
+            fetchtv.read_page()
+            version = next((box.phoenix_version for box in fetchtv.get_boxes().values()), '')
+        return __settings_response({'result': 'paired', 'version': version})
+    except phoenix_page.PageError as err:
+        return __settings_response({'error': str(err)}, 502)
     finally:
         switch_lock.release()
 

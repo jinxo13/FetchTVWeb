@@ -28,6 +28,7 @@ const toastElement = myToastHost().toastElement;
 const channelsElement = myChannels().channelsElement;
 
 const { createApp } = Vue;
+const SPACE_MSEC = 30000;
 
     const store = myStore();
     const state = store.state;
@@ -41,12 +42,24 @@ const { createApp } = Vue;
     function startListener() {
       feed.poll();
       setInterval(feed.poll, 1000);
+      setInterval(refreshSpace, SPACE_MSEC);
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
           feed.refresh();
           feed.poll();
         }
       });
+    }
+
+    // The space left changes as a box records, with no message to say so
+    function refreshSpace() {
+        if (document.visibilityState !== 'visible') {
+            return;
+        }
+        utils.request('boxes', {})
+        .then(response => response.ok ? response.json() : {})
+        .then(store.setSpace)
+        .catch(err => console.log(err));
     }
 
     // Everything the page shows, as when it opened

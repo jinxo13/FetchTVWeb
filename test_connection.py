@@ -48,6 +48,16 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(connection.phoenix_settings(self.given(address='192.0.2.11', password='new'), self.SAVED)
                          ['password'], 'new')
 
+    def test_pairing_lasts_while_the_address_is_the_same(self):
+        paired = {**self.SAVED, 'web_token': 'token-1'}
+        self.assertEqual(connection.phoenix_settings(self.given(username='other', password='new'), paired)
+                         ['web_token'], 'token-1')
+        self.assertNotIn('web_token', connection.phoenix_settings(
+            self.given(address='192.0.2.11', password='new'), paired))
+        shown = connection.public(paired, env={})
+        self.assertTrue(shown['paired'])
+        self.assertNotIn('token-1', str(shown))
+
     def test_what_is_missing_or_wrong(self):
         for change in ({'address': ''}, {'port': 'x'}, {'port': 70000}, {'username': ''}, {'password': 5},
                        {'address': 'a' * 300}):

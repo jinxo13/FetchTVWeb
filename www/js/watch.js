@@ -337,6 +337,9 @@ async function watchLive(box, deps = {}) {
         showPlayer(title, '', {error: 'The box is not showing a channel.'});
         return false;
     }
+    if (store.can(box, 'live')) {
+        return watchChannel(channelId, title, deps);  // no recording needed to watch it
+    }
     return recordAndPlay({
         terminalId: box.terminal_id,
         title,

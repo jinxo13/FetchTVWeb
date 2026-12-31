@@ -32,6 +32,8 @@ const settingsElement = {
             busy: '',
             error: '',
             message: '',
+            code: '',
+            codeShown: false,
         };
     },
     watch: {
@@ -76,6 +78,10 @@ const settingsElement = {
                 return (name ? name + ' · ' : '') + channels + ' channels';
             }
             return 'Tvheadend ' + version + ' · ' + channels + ' channels · ' + listings + ' guide listings';
+        },
+        /** Pairing is with the box saved, so not while another is being typed */
+        canPair() {
+            return this.form.type === 'phoenix' && !!this.saved?.address && this.form.address === this.saved.address;
         },
         fetchHint() {
             return this.saved?.has_fetch_login ? 'Set: leave blank to keep it' : '';
@@ -147,6 +153,28 @@ const settingsElement = {
                 } else {
                     this.error = answer.error || 'The test failed';
                 }
+            });
+        },
+        showCode() {
+            return this.run('code', async () => {
+                const {ok, answer} = await send('settings/pair/start', {});
+                this.codeShown = ok;
+                if (!ok) {
+                    this.error = answer.error || 'The box did not show a code';
+                }
+            });
+        },
+        pair() {
+            return this.run('pair', async () => {
+                const {ok, answer} = await send('settings/pair', {code: this.code.trim()});
+                if (!ok) {
+                    this.error = answer.error || 'The box was not paired';
+                    return;
+                }
+                this.code = '';
+                this.codeShown = false;
+                this.saved.paired = true;
+                this.message = 'Paired.' + (answer.version ? ' The box runs Phoenix ' + answer.version + '.' : '');
             });
         },
         save() {
@@ -226,6 +254,19 @@ const settingsElement = {
         <label class="form-label" for="password">Tvheadend password</label>
         <input class="form-control mb-3" id="password" type="password" v-model="form.password" :placeholder="passwordHint"
                autocomplete="new-password">
+        <div v-if="canPair" class="pairing mb-3">
+          <div class="form-label">Remote control and Phoenix version{{ saved.paired ? ' · paired' : '' }}</div>
+          <button type="button" class="btn btn-outline-secondary btn-sm" id="showCode" @click="showCode" :disabled="!!busy">
+            <span v-if="busy === 'code'" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{ saved.paired ? 'Pair again' : 'Show a code on the TV' }}</button>
+          <div v-if="codeShown" class="input-group input-group-sm mt-2">
+            <label class="input-group-text" for="pairCode">Code on the TV</label>
+            <input class="form-control" id="pairCode" v-model="code" inputmode="numeric" maxlength="6" autocomplete="off"
+                   @keydown.enter.prevent="pair">
+            <button type="button" class="btn btn-outline-primary" id="pair" @click="pair" :disabled="!!busy">Pair</button>
+          </div>
+          <div class="form-text">Pair with the box's own web page once, for the box card to have the remote control, what is on
+            the TV, each tuner, how well channels are received and the Phoenix version installed. Needs Phoenix build 62 or later.</div>
+        </div>
       </template>
 
       <ul v-if="test" class="list-unstyled mb-3" role="status">

@@ -111,6 +111,15 @@ const channelsElement = defineComponent({
         watchChannel(channel) {
             return watch.watchChannel(channel.channel_id, channel.name);
         },
+        /** How an aerial channel was last received, from a box that says */
+        reception(channel) {
+            const reading = this.best?.reception?.[channel.channel_id];
+            return reading ? reading.frequency + ' MHz · Signal ' + reading.strength + '% · Quality ' + reading.quality + '%' : '';
+        },
+        receptionTitle(channel) {
+            const read = this.best.reception[channel.channel_id].time * 1000;
+            return 'Read ' + utils.dayLabel(read) + ', ' + utils.getTime(read) + '. The same for every channel on this frequency.';
+        },
         logo(channelId) {
             return this.boxChannels[channelId]?.image_url || '';
         },
@@ -386,6 +395,7 @@ const channelsElement = defineComponent({
                         :title="source(channel) === 'IPTV' ? 'Streamed over the internet' : 'Received by your aerial'">
                     <i :class="['bi', 'me-1', source(channel) === 'IPTV' ? 'bi-globe' : 'bi-broadcast-pin']" aria-hidden="true"></i>{{ source(channel) }}</span></div>
                 <div v-if="stream(channel)" class="small text-body-secondary">{{ stream(channel) }}</div>
+                <div v-if="reception(channel)" class="small text-body-secondary channel-reception" :title="receptionTitle(channel)">{{ reception(channel) }}</div>
               </div>
               <button v-if="channel.epg_id" type="button" class="btn btn-sm btn-link favourite"
                       :aria-pressed="favourites.has(String(channel.epg_id))" :aria-label="'favourite ' + channel.name"

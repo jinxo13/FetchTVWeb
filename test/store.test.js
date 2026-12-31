@@ -21,6 +21,19 @@ test('setBox adds the defaults the UI relies on', () => {
     assert.equal(store.getBox('nope'), null);
 });
 
+test('newly read space replaces only the space', () => {
+    store.setBox('t1', { label: 'Lounge', storage: { free_space: 5, recordings_space: 10 } });
+    store.getBox('t1').channels = [1];
+    store.setSpace({ t1: { label: 'Other', storage: { free_space: 4, recordings_space: 10 } }, t2: { storage: {} } });
+    assert.equal(store.getBox('t1').storage.free_space, 4);
+    assert.equal(store.getBox('t1').label, 'Lounge');
+    assert.deepEqual(store.getBox('t1').channels, [1]);
+    assert.equal(store.getBox('t2'), null);
+    store.setSpace(null);
+    store.setSpace({ t1: {} });
+    assert.equal(store.getBox('t1').storage.free_space, 4);
+});
+
 test('recording and series lookups', () => {
     assert.deepEqual(store.getRecordingIds(), {});
     assert.deepEqual(store.getSeriesLinks(), {});

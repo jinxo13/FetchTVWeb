@@ -27,8 +27,9 @@ SECONDS_PER_CHANNEL = 6  # what one takes, more or less
 AUDIO_ONLY = 'audio only'
 
 
-def measure(url: str, seconds: float) -> stream_check.StreamCheck:
-    """What the stream at `url` carries, read until its picture is known, or for `seconds` at most"""
+def measure(url: str, seconds: float, arrived=lambda: None) -> stream_check.StreamCheck:
+    """What the stream at `url` carries, read until its picture is known, or for `seconds` at most;
+    `arrived` is called while it is still open, if it carries anything"""
     response, _ = box_reader.open_at(url, 0)
     aligner, check, read, started = stream_check.PacketAligner(), stream_check.StreamCheck(None), 0, time.monotonic()
     try:
@@ -39,6 +40,8 @@ def measure(url: str, seconds: float) -> stream_check.StreamCheck:
                 break
             if read >= MAX_BYTES or time.monotonic() - started >= seconds:
                 break
+        if check.streams:
+            arrived()
     finally:
         response.close()
     return check
@@ -85,7 +88,7 @@ class LiveScan(channel_scan.ChannelScan):
         try:
             if url is None:
                 raise box_reader.BoxReadError('the box no longer has the channel')
-            judge(result, measure(url, seconds))
+            judge(result, measure(url, seconds, lambda: self.client.note_reception(int(channel.id))))
         except (requests.RequestException, box_reader.BoxReadError) as error:
             logger.info('No answer from channel %s: %s', result.channel_id, error)
             result.status = NO_ANSWER

@@ -242,3 +242,75 @@ class FakeHtsp(_FakeServer):
                 self.request.sendall(fake.reply)
 
         self.server = socketserver.ThreadingTCPServer(('127.0.0.1', 0), Handler)
+
+
+class FakePhoenixPage(_FakeServer):
+    """A Phoenix box's own web page: pairs with the code on the TV, and only then tells its version and what the TV
+    shows, and takes the remote's buttons"""
+    CODE, TOKEN = '123456', 'example-token'
+
+    def __init__(self):
+        self.awake = True
+        self.playing: dict | None = None  # what the TV shows
+        self.tuners: list | None = None
+        self.done: list = []  # (path, what was sent) by a paired device
+        self.shown = False
+        self.tokens: set[str] = set()
+        self.version = '2026.01.31-build7'
+        self.raw: tuple[int, bytes] | None = None  # answered to everything, when set
+        fake = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                fake.answer(self)
+
+            def do_POST(self):
+                fake.answer(self)
+
+        self.server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+
+    def reply(self, handler) -> tuple[int, dict, str]:
+        """(status, answer, token to set)"""
+        sent = json.loads(handler.rfile.read(int(handler.headers.get('Content-Length') or 0)) or b'{}')
+        if handler.command == 'POST' and handler.headers.get('X-Phoenix') != '1':
+            return 403, {}, ''
+        if handler.path == '/api/pair/start':
+            self.shown = self.awake
+            return 200, {'ok': self.awake, 'message': '' if self.awake else 'The box is in standby.'}, ''
+        if handler.path == '/api/pair':
+            if not self.shown or sent.get('code') != self.CODE:
+                return 200, {'ok': False, 'message': 'That code is not right.'}, ''
+            self.tokens.add(self.TOKEN)
+            return 200, {'ok': True, 'name': sent['name']}, self.TOKEN
+        if handler.headers.get('Cookie', '').removeprefix('phoenix_web=') not in self.tokens:
+            return 401, {'ok': False, 'message': 'Pair this device first.'}, ''
+        if handler.command == 'POST':
+            return 200, self.act(handler.path.removeprefix('/api/'), sent), ''
+        return 200, {'version': self.version, 'tv': {'standby': not self.awake, 'playing': self.playing},
+                     'tuners': self.tuners}, ''
+
+    def act(self, path: str, sent: dict) -> dict:
+        self.done.append((path, sent))
+        if path == 'stop':
+            stopped, self.playing = self.playing is not None, None
+            return {'ok': stopped, 'message': 'Stopped' if stopped else 'Nothing is playing.'}
+        if path == 'watch':
+            self.playing = {'title': 'Example', 'live': True, 'channel': sent['channel'], 'mode': ''}
+        elif sent.get('key') == 'POWER':
+            self.awake, self.playing = not self.awake, None
+        return {'ok': True}
+
+    def answer(self, handler):
+        status, answer, token = self.reply(handler)
+        body = json.dumps(answer).encode()
+        if self.raw:
+            status, body = self.raw
+        handler.send_response(status)
+        if token:
+            handler.send_header('Set-Cookie', f'phoenix_web={token}; Path=/; HttpOnly; SameSite=Strict')
+        handler.send_header('Content-Length', str(len(body)))
+        handler.end_headers()
+        handler.wfile.write(body)

@@ -31,7 +31,7 @@ const boxData = (over = {}) => ({
 });
 // what a Phoenix box says it offers (phoenix.PhoenixClient.capabilities)
 const PHOENIX_CAN = { remote: false, live: true, pending_delete: false, storage: false,
-    series_one_channel: true, regions: false, scan_records: false };
+    series_one_channel: true, regions: false, scan_records: false, channel_from_menu: true };
 const addBox = (over = {}) => {
     store.setBox(TID, boxData(over));
     // the box's channels arrive after it does
@@ -214,7 +214,7 @@ test('the box card shows counts, storage and play state', async () => {
     const text = view.root.textContent;
     assert.match(text, /Lounge/);
     assert.match(text, /Gen4 \(PVR\) - 192\.0\.2\.10/);
-    assert.match(text, /75% used/);
+    assert.match(text, /300 GB used \(75%\)/);
     assert.match(text, /100 GB free of 400 GB/);
     assert.match(text, /Online/);
     assert.deepEqual([...view.root.querySelectorAll('.box-counts strong')].map((e) => e.textContent), ['2', '1']);
@@ -1104,9 +1104,9 @@ test('each box shows which kind it is', () => {
     fetchBox.unmount();
     const phoenixBox = mount(boxElement, { box: addBox({ hardware: { name: 'Phoenix', type: 'Tvheadend' },
         kind: 'phoenix', capabilities: PHOENIX_CAN, link: { url: 'http://192.0.2.10:9981/', title: 'Tvheadend' }, tuners: { total: 3, in_use: 1, busy: [{ channels: ['Example One'], use: 'Recording' }] }, web_url: 'http://192.0.2.10:9981/',
+        phoenix_version: '2026.01.30 build 6',
         latest_release: { version: '2026.01.31 build 7', url: 'https://example.com/releases' } }) });
     assert.equal(phoenixBox.root.querySelector('.box-link').getAttribute('href'), 'http://192.0.2.10:9981/');
-    assert.equal(phoenixBox.root.querySelector('.box-release a').textContent.trim(), '2026.01.31 build 7');
     assert.match(text(phoenixBox.root), /2 of 3 free/);
     const slots = [...phoenixBox.root.querySelectorAll('.tuner')].map((slot) => slot.getAttribute('title'));
     assert.deepEqual(slots, ['Recording: Example One', 'Free', 'Free']);
@@ -1115,7 +1115,7 @@ test('each box shows which kind it is', () => {
 });
 
 test('a little space in use on a big drive does not read as none', () => {
-    for (const [free, expected] of [[999, '<1% used'], [1000, '0% used'], [500, '50% used']]) {
+    for (const [free, expected] of [[999, '1 GB used (<1%)'], [1000, '0 B used (0%)'], [500, '500 GB used (50%)']]) {
         const view = mount(boxElement, { box: addBox({ storage: { recordings_space: 1000, free_space: free } }) });
         assert.ok(view.root.textContent.includes(expected), `${free} free: ${expected}`);
         view.unmount();
@@ -1472,4 +1472,85 @@ test('a Fetch box keeps its remote and now-playing panel, and gains nothing mean
     Object.assign(state.player, { open: false, src: '', live: false, seek: null });
     await tick();
     player.unmount();
+});
+
+test('a paired Phoenix box has the remote and what the TV shows, in place of a channel to watch here', async () => {
+    const calls = stubFetch(() => ({}));
+    const channels = { 10: { id: 10, epg_id: 10, name: 'Example One', number: 2, channel_type: 'Television' } };
+    const paired = (state) => addBox({ capabilities: { ...PHOENIX_CAN, remote: true }, channels, state });
+    view = mount(boxElement, { box: paired({ play_state: 'IDLE', channel_id: '' }) });
+    await wait();
+    assert.equal(view.root.querySelector('.live-now'), null);
+    assert.ok(view.root.querySelector('.now-playing'));
+    assert.equal(buttons('channel').disabled, false, 'its menu is showing');
+    assert.equal(buttons('pause').disabled, true);
+    view.unmount();
+
+    view = mount(boxElement, { box: paired({ play_state: 'PLAYING', channel_id: '', media_title: 'A Film', pausable: false }) });
+    await wait();
+    assert.match(text(view.root.querySelector('.now-playing')), /A Film/);
+    assert.deepEqual(['play', 'pause', 'stop'].map((name) => buttons(name).disabled), [true, true, false]);
+    view.unmount();
+
+    view = mount(boxElement, { box: paired({ play_state: 'PLAYING', channel_id: '10', pausable: true }) });
+    await wait();
+    assert.deepEqual(['play', 'pause'].map((name) => buttons(name).disabled), [false, false]);
+    calls.length = 0;
+    buttons('watch live').click();
+    await wait();
+    assert.equal(calls.some((c) => c.path === 'send_remote_key'), false, 'nothing is recorded to watch it');
+    watch.closePlayer();
+});
+
+test('each tuner of a paired Phoenix box is shown, and which is for the TV only', () => {
+    const slots = [{ name: 'Tuner 1', tv: false, free: true },
+        { name: 'Tuner 2', tv: false, free: false, use: 'Recording', channels: ['Example Two'] },
+        { name: 'Tuner 4', tv: true, free: false, use: 'Live TV', channels: ['Example One'] }];
+    view = mount(boxElement, { box: addBox({ capabilities: PHOENIX_CAN, tuners: { total: 2, in_use: 1, busy: [], slots } }) });
+    assert.match(text(view.root), /1 of 2 free to record or stream/);
+    const tiles = [...view.root.querySelectorAll('.tuner')].map((tile) => text(tile));
+    assert.match(tiles[0], /Tuner 1.*Free.*Ready/s);
+    assert.match(tiles[1], /Tuner 2.*Recording.*Example Two/s);
+    assert.match(tiles[2], /Tuner 4 · TV only.*Live TV.*Example One$/s);
+});
+
+test('the tuners of a Fetch box are worked out from what it records and shows', async () => {
+    const channels = { 10: { id: 10, name: 'Example One', multiplex: '1:1' }, 11: { id: 11, name: 'Example Two', multiplex: '1:1' },
+        12: { id: 12, name: 'Example Three', multiplex: '1:2' } };
+    const recording = (id, channel_id, start = -1000) => recordingData({ id, channel_id,
+        record_start: Date.now() + start, record_end: Date.now() + 600_000 });
+    state.activeRecordings = [recording(1, '10'), recording(2, '11'), recording(3, '12', 300_000), recording(4, '99')];
+    view = mount(boxElement, { box: addBox({ hardware: { name: 'Gen4', type: 'PVR', tuners_available: 3 }, channels }) });
+    const tiles = () => [...view.root.querySelectorAll('.tuner')].map((tile) => [...tile.children].map((line) => text(line).trim()).join(' '));
+    assert.match(text(view.root), /1 of 3 free to record/);
+    assert.deepEqual(tiles(), ['Tuner 1 Recording Example One, Example Two', 'Tuner 2 Recording Show', 'Tuner 3 Free Ready',
+        'TV only Live TV Example One'], 'one multiplex, one tuner; not yet started, none');
+    state.boxes[TID].is_in_standby = true;
+    state.activeRecordings = [];
+    await tick();
+    assert.match(text(view.root), /3 of 3 free to record/);
+    assert.equal(tiles()[3], 'TV only Free Ready');
+});
+
+test('the versions of a Phoenix box are under its name', () => {
+    view = mount(boxElement, { box: addBox({ capabilities: PHOENIX_CAN, server_version: '4.3-1~x', tuners: { total: 1, in_use: 0, busy: [] } }) });
+    const versions = view.root.querySelector('.box-versions');
+    assert.equal(text(versions).trim(), 'Tvheadend 4.3-1');
+    assert.ok(versions.compareDocumentPosition(view.root.querySelector('.box-tuners')) & 4, 'before the tuners');
+});
+
+test('a Phoenix box says whether a newer version is out', () => {
+    const url = 'https://example.com/releases';
+    const show = (phoenix_version, version) => {
+        view?.unmount();
+        view = mount(boxElement, { box: addBox({ capabilities: PHOENIX_CAN, phoenix_version, latest_release: version && { version, url } }) });
+        return text(view.root.querySelector('.box-versions')).replace(/\s+/g, ' ').trim();
+    };
+    assert.equal(show('2026.01.30 build 9', '2026.01.31 build 10'), 'Phoenix 2026.01.30 build 9 · Update available: 2026.01.31 build 10');
+    assert.equal(view.root.querySelector('.box-update').getAttribute('href'), url);
+    assert.equal(show('2026.01.31 build 10', '2026.01.31 build 10'), 'Phoenix 2026.01.31 build 10 Up to date');
+    assert.equal(show('2026.02.01 build 11', '2026.01.31 build 10'), 'Phoenix 2026.02.01 build 11 Up to date');
+    assert.equal(show('2026.01.31 build 10', null), 'Phoenix 2026.01.31 build 10', 'GitHub did not say');
+    assert.equal(show('', '2026.01.31 build 10'), 'Latest Phoenix release: 2026.01.31 build 10', 'not paired');
+    assert.equal(view.root.querySelector('.box-release a').getAttribute('href'), url);
 });

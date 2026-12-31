@@ -5,6 +5,7 @@ import myActions from "../actions.js";
 import myModalPrompt from "./modal-prompt.js";
 import myProgramPoster from "./program-poster.js";
 import myProgrammeAbout from "./programme-about.js";
+import myBoxSpace from "./box-space.js";
 
 export default function recordingsCard() {
     return {recordingsElement, classify, findDuplicates};
@@ -88,6 +89,7 @@ const recordingsElement = defineComponent({
         }
     },
     components: {
+        'box-space': myBoxSpace().spaceElement,
         'recording-item': recordingElement,
         'program-poster': myProgramPoster().posterElement,
         'programme-about': myProgrammeAbout().aboutElement
@@ -98,6 +100,10 @@ const recordingsElement = defineComponent({
         groupByShow() { this.saveSettings() }
     },
     computed: {
+        /** The boxes that say how much space they have */
+        boxesWithSpace() {
+            return Object.values(state.boxes).filter((box) => box.storage?.recordings_space > 0)
+        },
         available() {
             return (state.recordings || []).filter((r) => !r.pending_delete)
         },
@@ -227,6 +233,7 @@ const recordingsElement = defineComponent({
         }
     },
     template: `
+    <box-space v-for="box in boxesWithSpace" :key="box.terminal_id" :box="box" :show-name="boxesWithSpace.length > 1" class="mb-3"/>
     <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
       <div class="input-group flex-grow-1" style="max-width: 28rem;">
         <span class="input-group-text"><i class="bi bi-search" aria-hidden="true"></i></span>
