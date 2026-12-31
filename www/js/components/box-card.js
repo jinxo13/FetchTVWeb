@@ -363,23 +363,26 @@ const { defineComponent } = Vue;
         <live-now v-else-if="canLive && box.channels" :box="box"/>
 
         <div v-if="hasRemote" class="now-playing d-flex align-items-start gap-3 p-2 mt-3 rounded-3 bg-body-tertiary">
-          <program-poster :title="box.current_program?.title" :genre="box.current_program?.genre" :picture="box.current_program?.picture" large/>
+          <program-poster v-if="!standby" :title="box.current_program?.title" :genre="box.current_program?.genre" :picture="box.current_program?.picture" large/>
           <div class="flex-grow-1 min-w-0 align-self-stretch d-flex flex-column">
             <div class="d-flex align-items-center gap-2">
               <span class="small text-body-secondary text-uppercase now-playing-label">Now on the TV</span>
               <span :class="['badge', 'rounded-pill', 'ms-auto', statusClass]">{{ boxStateLabel }}</span>
             </div>
-            <div class="h5 fw-semibold mb-0 mt-1 line-clamp-2">{{ currentProgramTitle }}</div>
-            <div v-if="currentEpisode" class="small text-truncate">{{ currentEpisode }}</div>
-            <div class="small text-body-secondary">{{ currentProgramDetail }}</div>
-            <p v-if="box.current_program?.synopsis" class="small text-body-secondary mb-0 mt-2 line-clamp-3">{{ box.current_program.synopsis }}</p>
-            <div class="d-flex flex-wrap align-items-center gap-2 mt-auto pt-2">
-              <img v-if="this.current_channel" class="channel-logo channel-logo-md" :src="this.current_channel.image_url"
-                   :alt="this.current_channel.name" :title="this.current_channel.name">
-              <button @click="watchClicked()" type="button" class="btn btn-sm btn-primary text-nowrap" aria-label="watch live"
-                      :disabled="checkDisabled('watch')" :title="canLive ? 'Watch what the TV is showing here' : 'Record what is on and watch it here'">
-                <i class="bi bi-broadcast me-1" aria-hidden="true"></i>Watch live</button>
-            </div>
+            <div v-if="standby" class="small text-body-secondary mt-1">The box is in standby, so nothing is showing.</div>
+            <template v-else>
+              <div class="h5 fw-semibold mb-0 mt-1 line-clamp-2">{{ currentProgramTitle }}</div>
+              <div v-if="currentEpisode" class="small text-truncate">{{ currentEpisode }}</div>
+              <div class="small text-body-secondary">{{ currentProgramDetail }}</div>
+              <p v-if="box.current_program?.synopsis" class="small text-body-secondary mb-0 mt-2 line-clamp-3">{{ box.current_program.synopsis }}</p>
+              <div class="d-flex flex-wrap align-items-center gap-2 mt-auto pt-2">
+                <img v-if="this.current_channel" class="channel-logo channel-logo-md" :src="this.current_channel.image_url"
+                     :alt="this.current_channel.name" :title="this.current_channel.name">
+                <button @click="watchClicked()" type="button" class="btn btn-sm btn-primary text-nowrap" aria-label="watch live"
+                        :disabled="checkDisabled('watch')" :title="canLive ? 'Watch what the TV is showing here' : 'Record what is on and watch it here'">
+                  <i class="bi bi-broadcast me-1" aria-hidden="true"></i>Watch live</button>
+              </div>
+            </template>
           </div>
         </div>
 

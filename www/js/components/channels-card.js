@@ -132,8 +132,18 @@ const channelsElement = defineComponent({
                 console.log('Could not get what is on now: ' + err);
             }
         },
+        /** Whether there is a way to watch a channel: as it is broadcast, or by recording what is on it now */
+        playable(channel) {
+            return this.canWatch || !!this.programOn(channel);
+        },
         watchChannel(channel) {
-            return watch.watchChannel(channel.channel_id, channel.name);
+            if (this.canWatch) {
+                return watch.watchChannel(channel.channel_id, channel.name);
+            }
+            // as the guide's Watch live: record the programme on this channel and play it as it grows
+            const program = this.programOn(channel);
+            return watch.watchProgram(program, {epgChannelId: String(channel.epg_id), programId: program.program_id,
+                channel: {id: channel.channel_id}});
         },
         /** How an aerial channel was last received, from a box that says */
         reception(channel) {
@@ -435,8 +445,9 @@ const channelsElement = defineComponent({
                       :title="favourites.has(String(channel.epg_id)) ? 'Remove from favourites' : 'Add to favourites'"
                       @click="toggleFavourite(channel)">
                 <i :class="['bi', favourites.has(String(channel.epg_id)) ? 'bi-star-fill text-warning' : 'bi-star']" aria-hidden="true"></i></button>
-              <button v-if="canWatch" type="button" class="btn btn-sm btn-primary watch-channel" @click="watchChannel(channel)"
-                      :aria-label="'watch ' + channel.name" title="Watch live"><i class="bi bi-play-fill" aria-hidden="true"></i></button>
+              <button v-if="playable(channel)" type="button" class="btn btn-sm btn-primary watch-channel" @click="watchChannel(channel)"
+                      :aria-label="'watch ' + channel.name"
+                      :title="canWatch ? 'Watch live' : 'Record what is on and watch it here, without changing the TV’s channel'"><i class="bi bi-play-fill" aria-hidden="true"></i></button>
             </div>
           </div>
         </div>

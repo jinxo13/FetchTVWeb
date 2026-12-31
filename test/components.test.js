@@ -1651,3 +1651,50 @@ test('the Channels page shows what is on each channel now', async () => {
     state.bestChannels = null;
     view.unmount();
 });
+
+test('the Channels page of a Fetch box plays a channel by recording what is on it', async () => {
+    const { channelsElement } = (await import('../www/js/components/channels-card.js')).default();
+    addBox();
+    const channel = (id) => ({ channel_id: String(id), epg_id: id, number: String(id), name: 'Channel ' + id,
+        status: 'listed', hd: false, alternatives: [] });
+    const now = Date.now();
+    const calls = stubFetch((path) => {
+        if (path === 'on_now') {
+            return { 1: { title: 'The News', program_id: 51, epg_program_id: 'E51', start: now - 60000, end: now + 60000 } };
+        }
+        if (path === 'record_program') {
+            return { ok: false, status: 409, json: { error: 'No tuner is free' } };
+        }
+        return path === 'channels' ? { source: 'listing', ids: 2, regions: [], not_working: [],
+            channels: [channel(1), channel(2)] } : [];
+    });
+    state.ownPlayer = false;
+    const view = mount(channelsElement);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const buttons = view.root.querySelectorAll('.watch-channel');
+    assert.equal(buttons.length, 1, 'only where there is something to record');
+    assert.match(buttons[0].getAttribute('title'), /^Record what is on/);
+    buttons[0].click();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(state.player.title, 'The News');
+    const booked = calls.find((c) => c.path === 'record_program').params;
+    assert.deepEqual([booked.epg_program_id, String(booked.program_id), booked.epg_channel_id], ['E51', '51', '1']);
+    watch.closePlayer();
+    state.bestChannels = null;
+    view.unmount();
+});
+
+test('a box in standby shows no programme, though it still reports the last one', async () => {
+    const { boxElement } = (await import('../www/js/components/box-card.js')).default();
+    const box = addBox();
+    state.boxes[box.terminal_id].is_in_standby = true;
+    state.boxes[box.terminal_id].current_program = { title: 'Example Quiz', synopsis: 'Words.', start: 0, end: 1 };
+    stubFetch(() => ({}));
+    const view = mount(boxElement, { box: state.boxes[box.terminal_id] });
+    await tick();
+    const card = view.root.querySelector('.now-playing');
+    assert.match(card.textContent, /in standby, so nothing is showing/);
+    assert.doesNotMatch(card.textContent, /Example Quiz|Words\./);
+    assert.equal(card.querySelector('img, [aria-label="watch live"]'), null);
+    view.unmount();
+});

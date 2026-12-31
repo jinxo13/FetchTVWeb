@@ -21,15 +21,25 @@ what it is recording and what the TV shows, as the box says only how many it has
 ## Running the web client
 
 Run these commands from the repository root. Create a private file named
-`.env` alongside [docker-compose.yaml](docker-compose.yaml). Replace the
-example values with your Fetch activation code and PIN, keeping any leading
-zeroes, and choose a password for the web client. Keep this file out of version control.
+`.env` alongside [docker-compose.yaml](docker-compose.yaml) with a password for the web client. Keep this file out of
+version control.
+
+```dotenv
+WEB_PASSWORD=a long passphrase of your own
+```
+
+Then start the app, log in, press the gear (**Settings**), and give your Fetch activation code and PIN, or choose a
+[Phoenix box](#phoenix-boxes). They are kept in the app's data folder, so they need not be in `.env`. Until a box is
+saved, `/health` answers 503 and Docker shows the container as unhealthy.
+
+To set a Fetch login without the Settings page, add it to `.env` instead, keeping any leading zeroes:
 
 ```dotenv
 ACTIVATION_CODE=your_activation_code
 PIN=your_pin
-WEB_PASSWORD=a long passphrase of your own
 ```
+
+A login saved on the Settings page is used in place of this one.
 
 The startup log and `/health` show the checked-out release (for example,
 `v2.1.3` becomes `2.1.3`). Between releases Git adds the commit count and
@@ -156,8 +166,8 @@ A box upgraded to Phoenix no longer answers Fetch's service; it runs
 3. **Test connection** shows what that login can do; **Save** switches the app to the box without a restart.
 
 The same page finds, tests and saves a Fetch box, and keeps both logins, so changing back is one choice and Save.
-They are stored in `DATA_DIR/connection.json`, readable only by the app, and take the place of `ACTIVATION_CODE` and
-`PIN` in `.env`. One box is used at a time.
+They are stored in `DATA_DIR/connection.json`, readable only by the app, and take the place of any `ACTIVATION_CODE`
+and `PIN` in `.env`. One box is used at a time.
 
 The guide, search, favourites, recording, series, recordings, the player and the Channels tab work as with a Fetch
 box. What differs:
@@ -342,7 +352,8 @@ endorsed or certified by TMDB.
 The box lists most channels several times: the same station from other transmitters and regions, and in SD and HD.
 Only some of these ids are received where the box is. The guide, the channel list and booking show one id for each
 channel, and the **Channels** tab shows which one and why. The channel list on the Home tab (*Change channel*) shows
-only those, each with what is on it now, as the **Channels** tab does; its Radio button lists the radio stations. Switch on *Every channel id* (on the Channels tab, in the
+only those, each with what is on it now, as the **Channels** tab does, whose play button watches a channel (on a Fetch box by recording what is on it, as
+**Watch live** does); its Radio button lists the radio stations. Switch on *Every channel id* (on the Channels tab, in the
 guide or in the channel list) to see them all.
 
 Without a scan the choice comes from the box's list: ids for your region first, then HD, then the lowest number. The
