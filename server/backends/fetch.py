@@ -1,8 +1,4 @@
-"""A Fetch box's answers to what the app asks of either kind of box (phoenix.PhoenixClient gives the other's).
-
-The app talks to pyfetchtv for what both kinds do alike (boxes, the guide, bookings); what differs between them is
-asked here, so the rest of the app need not know which kind it has.
-"""
+"""A Fetch box, through pyfetchtv: see base.py for what each method is for."""
 from __future__ import annotations
 
 import logging
@@ -13,6 +9,7 @@ from pathlib import Path
 import channel_scan
 import connection
 import discovery
+from backends.base import Backend
 
 logger = logging.getLogger(__name__)
 
@@ -26,24 +23,23 @@ def login_of(settings: dict | None) -> list:
     return [((settings or {}).get(name) or os.getenv(name.upper()) or '') for name in LOGIN_NAMES]
 
 
-class FetchSystem:
+class FetchBackend(Backend):
     """A pyfetchtv client, with the box's address as the Settings page gives it, if it does"""
 
-    # what the pages offer for a box of this kind
-    # (www/js/store.js has the same, for a box that says nothing)
     # 'regions': its ids are tagged by region; 'scan_records': its channel scan tests by recording;
     # 'channel_from_menu': can be told to show a channel while the TV shows none
     capabilities = {'remote': True, 'live': False, 'pending_delete': True, 'storage': True,
                     'series_one_channel': False, 'regions': True, 'scan_records': True,
                     'channel_from_menu': False}
-    terminal_id = None  # a Fetch box is always named
 
     def __init__(self, client, address: tuple | None = None):
         self.client = client
         self.address = address  # (address, port), or None to go where Fetch says
 
     def connect(self, settings: dict | None) -> str:
-        """Logs in; DISCONNECTED once connected (what a later loss shows as), else why it could not"""
+        """Logs in, with the login in `settings` or else in .env"""
+        if (settings or {}).get('address') and settings.get('type') == connection.FETCH:
+            self.address = (settings['address'], settings['port'])
         code, pin = login_of(settings)
         if not code or not pin:
             return 'MISSING_CONFIGURATION'
@@ -51,6 +47,43 @@ class FetchSystem:
             return 'DISCONNECTED'
         return self.client.login_error or 'LOGIN_FAILED'
 
+    def close(self) -> None:
+        self.client.close()
+
+    # ---- as pyfetchtv has them ----
+    @property
+    def is_connected(self) -> bool:
+        return self.client.is_connected
+
+    def get_boxes(self) -> dict:
+        return self.client.get_boxes()
+
+    def get_box(self, terminal_id: str):
+        return self.client.get_box(terminal_id)
+
+    def get_epg(self, for_date=None) -> dict:
+        return self.client.get_epg(for_date)
+
+    def find_program(self, name: str) -> list:
+        return self.client.find_program(name)
+
+    @property
+    def epg_channels(self) -> dict:
+        return self.client.epg_channels
+
+    @property
+    def epg_regions(self) -> dict:
+        return self.client.epg_regions
+
+    @property
+    def messages(self) -> list:
+        return self.client.messages
+
+    @property
+    def account(self):
+        return self.client.account
+
+    # ---- what differs from a Phoenix box ----
     def not_sent(self) -> tuple:
         """Why a request was not sent, and the status to answer with. pyfetchtv sends nothing while its connection
         to Fetch is down, and does not send it later."""
@@ -66,25 +99,6 @@ class FetchSystem:
         return {'kind': connection.FETCH, 'capabilities': self.capabilities,
                 'link': {'url': 'https://www.fetchtv.com.au/', 'title': "Open Fetch's website"},
                 'about': f'{box.hardware.name} ({box.hardware.type}) - {box.ip_address}'}
-
-    @staticmethod
-    def live_url(_channel_id: int):
-        """A Fetch box cannot be watched as it broadcasts"""
-        return None
-
-    @staticmethod
-    def logo(_channel_id: int):
-        """A Fetch box's logos are on the internet, so none come through the app"""
-        return None
-
-    @staticmethod
-    def sources(_box) -> dict:
-        return {}
-
-    @staticmethod
-    def reception(_box) -> dict:
-        """A Fetch box does not say how it receives its channels"""
-        return {}
 
     def scanner(self, settings, data_dir: Path):
         """The channel scan for this kind of box"""
@@ -108,7 +122,7 @@ class FetchSystem:
 
 # ---- trying a connection, a step at a time, as phoenix.probe does ----
 def probe(settings: dict, saved: dict, current, create_client, last_address: str) -> dict:
-    """`current` is the FetchSystem in use, or None; `create_client` makes a client to try a login with"""
+    """`current` is the FetchBackend in use, or None; `create_client` makes a client to try a login with"""
     result = {'ok': False, 'message': '', 'name': '', 'channels': 0, 'steps': {}}
     boxes = _try_login(login_of(settings), login_of(saved), current, create_client, result)
     address = settings.get('address') or next((box.ip_address for box in boxes if box.ip_address), '') \

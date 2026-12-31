@@ -36,13 +36,15 @@ import channel_scan
 import channels
 import connection
 import discovery
-import fetch_system
 import phoenix
 import phoenix_page
 import picture_scan
 import positions
 import pvr_artwork
 import tvheadend
+from backends import fetch
+from backends.base import Backend
+from backends.fetch import FetchBackend
 from box_reader import BoxReadError
 from live_buffer import LiveBuffer
 from release_version import VERSION
@@ -125,7 +127,6 @@ MIN_AD_BREAK_SEC = 20  # anything shorter that is marked is noise, such as the l
 # Persistent Fetch identity and channel settings (DATA_DIR is /data in Docker)
 DATA_DIR = Path(os.getenv('DATA_DIR', 'data'))
 channel_settings: channels.ChannelSettings | None = None
-box_address: tuple | None = None  # where the Fetch box is, when the Settings page says
 scanner: channel_scan.ChannelScan | None = None
 # Programme pictures from FetchTV-PVR (FETCHTV_PVR_URL in .env), or None for none
 pictures: pvr_artwork.PvrArtwork | None = None
@@ -136,7 +137,7 @@ app.secret_key = os.getenv('SECRET_KEY') or secrets.token_bytes(32)
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax',
                   SESSION_COOKIE_SECURE=os.getenv('SECURE_COOKIES', '').lower() in ('1', 'true', 'yes'),
                   PERMANENT_SESSION_LIFETIME=timedelta(days=SESSION_DAYS))
-fetchtv: FetchTV | None = None
+backend: Backend | None = None  # the box in use
 startup_error = "NOT_STARTED"
 switching = False  # while the Settings page changes the box: the connection comes and goes
 release_check = app_release.ReleaseCheck(VERSION)
@@ -144,7 +145,7 @@ release_check = app_release.ReleaseCheck(VERSION)
 
 @app.get("/health")
 def health():
-    if not switching and fetchtv and fetchtv.is_connected:
+    if not switching and backend and backend.is_connected:
         return {"status": "authenticated", "version": VERSION}
     return {"status": "unavailable", "error": "SWITCHING" if switching else startup_error, "version": VERSION}, 503
 
@@ -289,12 +290,12 @@ def logout():
 def require_login():
     if request.endpoint not in (None, "health", "serve_static", "static", "login", "login_page", "logout", "home",
                                 "newest_app_release"):
-        flask.g.fetchtv = fetchtv
+        flask.g.backend = backend
         if request.endpoint in SETTINGS_ENDPOINTS:
             return None
         if switching:
             return __error_response(SWITCHING, 503)
-        if not fetchtv or not fetchtv.is_connected:
+        if not backend or not backend.is_connected:
             return health()
     return None
 
@@ -304,7 +305,7 @@ def failed(err: Exception):
     """A request that fails because the box was changed while it was being answered is to be tried again"""
     if isinstance(err, HTTPException):
         return err
-    if flask.g.get('fetchtv') is not fetchtv and request.endpoint not in SETTINGS_ENDPOINTS:
+    if flask.g.get('backend') is not backend and request.endpoint not in SETTINGS_ENDPOINTS:
         logger.warning('%s failed as the box was changed: %r', request.path, err)
         return __error_response(SWITCHING, 503)
     raise err
@@ -338,15 +339,8 @@ def __error_response(err: str, status_code: int):
     return response
 
 
-def __system():
-    """What answers the questions that differ between the kinds of box, for the one connected"""
-    if isinstance(fetchtv, phoenix.PhoenixClient):
-        return fetchtv
-    return fetch_system.FetchSystem(fetchtv, box_address)
-
-
 def __not_sent():
-    return __error_response(*__system().not_sent())
+    return __error_response(*backend.not_sent())
 
 
 def __valid_response(vals):
@@ -378,7 +372,7 @@ def __sent(*names: str) -> list[str]:
 
 
 def __first_box():
-    boxes = list(fetchtv.get_boxes().values())
+    boxes = list(backend.get_boxes().values())
     return boxes[0] if boxes else None
 
 
@@ -389,7 +383,7 @@ def messages():
     after = __int_arg('after', 0)
     if after is None:
         return __error_response('after must be a number', 400)
-    kept = fetchtv.messages
+    kept = backend.messages
     if after > max((v.sequence for v in kept), default=0):
         after = 0  # the numbering began again (the app restarted): all of them, so the page sees the gap
     result = [v.to_dict() for v in kept if v.sequence > after]
@@ -399,21 +393,21 @@ def messages():
 @app.get("/boxes")
 def boxes():
     result = {}
-    account = fetchtv.account
+    account = backend.account
     release = {}
     if account:
         release = {key: value for key, value in (
             ("software_version", account.software_version),
             ("firmware_version", account.firmware_version),
         ) if value}
-    for box in fetchtv.get_boxes().values():
-        data = dict(box.to_dict(), **__system().about(box))
+    for box in backend.get_boxes().values():
+        data = dict(box.to_dict(), **backend.about(box))
         serial, separator, _ = box.terminal_id.partition('|')  # a terminal id is "serial|MAC address"
         if separator and serial:
             data["serial_number"] = serial
         if release:
             data["account_release"] = release
-        silent_for = __system().silent_for(box.terminal_id)
+        silent_for = backend.silent_for(box.terminal_id)
         if silent_for is not None:
             data["silent_for"] = silent_for
         result[box.terminal_id] = data
@@ -428,16 +422,16 @@ def epg():
             for_date = datetime.fromisoformat(for_date)
         except ValueError:
             return __error_response('for_date must be an ISO date, e.g. 2026-12-17T18:00:00', 400)
-    my_epg = fetchtv.get_epg(for_date)
+    my_epg = backend.get_epg(for_date)
     results = []
-    epg_channels = sorted(fetchtv.epg_channels.values(), key=lambda x: x.name)
+    epg_channels = sorted(backend.epg_channels.values(), key=lambda x: x.name)
     for epg_channel in epg_channels:
         if str(epg_channel.id) not in my_epg:
             continue
         results.append({
             'channel': epg_channel.to_dict(),
             'regionIds': epg_channel.regions,
-            'regions': [region.to_dict() for region in fetchtv.epg_regions.values()
+            'regions': [region.to_dict() for region in backend.epg_regions.values()
                         if int(region.id) in epg_channel.regions],
             'programs': [{**prog.to_dict(), 'epg_channel_id': str(epg_channel.id)}
                          for prog in my_epg[str(epg_channel.id)]]
@@ -450,7 +444,7 @@ def on_now():
     """What is on each guide channel now: {guide channel id: programme}. Channels with nothing on are left out."""
     now_msec = int(time.time() * 1000)
     result = {}
-    for epg_id, programs in fetchtv.get_epg(datetime.now()).items():
+    for epg_id, programs in backend.get_epg(datetime.now()).items():
         current = next((p for p in programs if p.start <= now_msec < p.end), None)
         if current:
             result[str(epg_id)] = {**current.to_dict(), 'epg_channel_id': str(epg_id)}
@@ -459,7 +453,7 @@ def on_now():
 
 @app.get("/epg_regions")
 def epg_regions():
-    result = [region.to_dict() for region in fetchtv.epg_regions.values()]
+    result = [region.to_dict() for region in backend.epg_regions.values()]
     return __valid_response(result)
 
 
@@ -470,7 +464,7 @@ def current_program():
         return __error_response('box_id is a mandatory parameter', 400)
     response = flask.jsonify({})
     response.headers.add('Access-Control-Allow-Origin', '*')
-    my_boxes = [box for box in fetchtv.get_boxes().values() if box.terminal_id == box_id]
+    my_boxes = [box for box in backend.get_boxes().values() if box.terminal_id == box_id]
     if len(my_boxes) == 0:
         return response
     box = my_boxes[0]
@@ -485,7 +479,7 @@ def find_program():
         return __error_response('name is a mandatory parameter', 400)
     response = flask.jsonify({})
     response.headers.add('Access-Control-Allow-Origin', '*')
-    matches = fetchtv.find_program(program_name)
+    matches = backend.find_program(program_name)
     for match in matches:
         match['program'] = match['program'].to_dict()
     return __valid_response(matches if matches else {})
@@ -502,7 +496,7 @@ def send_remote_key(terminal_id: str):
     remote_key, = __sent('remote_key')
     if not remote_key:
         return __error_response('remote_key is needed', 400)
-    box = fetchtv.get_box(terminal_id)
+    box = backend.get_box(terminal_id)
     if not box:
         return __error_response(NO_SUCH_BOX, 422)
     if remote_key not in {item.name for item in RemoteKey}:
@@ -532,7 +526,7 @@ BOX_STATE_LOG_SEC = 5.0
 
 def __newest_sequence() -> int:
     """The sequence number of the newest message published, 0 if there is none"""
-    return max((m.sequence for m in fetchtv.messages), default=0)
+    return max((m.sequence for m in backend.messages), default=0)
 
 
 def __state_arrived(terminal_id: str, after: int, timeout: float) -> bool:
@@ -541,7 +535,7 @@ def __state_arrived(terminal_id: str, after: int, timeout: float) -> bool:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if any(m.sequence > after and m.group == MessageType.BOX and m.terminal_id == terminal_id
-               for m in fetchtv.messages):
+               for m in backend.messages):
             return True
         time.sleep(0.1)
     return False
@@ -591,7 +585,7 @@ class BoxStateLog:
 def __ask_state_later(terminal_id: str) -> None:
     """Asks the box for its state again a little later, so pages learn that it went to standby or woke"""
     def ask():
-        box = fetchtv.get_box(terminal_id)
+        box = backend.get_box(terminal_id)
         if box is not None:
             box.is_alive()
     for delay in STANDBY_RECHECK_SEC:
@@ -610,7 +604,7 @@ def set_standby(terminal_id: str):
     standby, = __sent('standby')
     if standby not in ('true', 'false'):
         return __error_response('standby (true or false) is needed', 400)
-    box = fetchtv.get_box(terminal_id)
+    box = backend.get_box(terminal_id)
     if not box:
         return __error_response(NO_SUCH_BOX, 422)
     want = standby == 'true'
@@ -631,7 +625,7 @@ def set_standby(terminal_id: str):
 @app.get("/dvb_channels")
 def dvb_channels():
     result = {}
-    for box in fetchtv.get_boxes().values():
+    for box in backend.get_boxes().values():
         result = {k: v.to_dict() for k, v in box.dvb_channels.items()}
         break
     response = Response(
@@ -648,7 +642,7 @@ def change_channel(terminal_id: str):
     channel_id, = __sent('channel_id')
     if not channel_id:
         return __error_response('channel_id is needed', 400)
-    box = fetchtv.get_box(terminal_id)
+    box = backend.get_box(terminal_id)
     if not box:
         return __error_response(NO_SUCH_BOX, 422)
     if not box.play_channel(channel_id):
@@ -658,7 +652,7 @@ def change_channel(terminal_id: str):
 
 @app.delete("/boxes/<terminal_id>/bookings/<program_id>")
 def cancel_recording(terminal_id: str, program_id: str):
-    box = fetchtv.get_box(terminal_id)
+    box = backend.get_box(terminal_id)
     if not box:
         return __error_response(NO_SUCH_BOX, 422)
     if not box.cancel_recording(program_id):
@@ -672,7 +666,7 @@ def cancel_series(terminal_id: str):
     series_link = request.args.get('series_link', default='')
     if not series_link:
         return __error_response('series_link is needed', 400)
-    box = fetchtv.get_box(terminal_id)
+    box = backend.get_box(terminal_id)
     if not box:
         return __error_response(NO_SUCH_BOX, 422)
     if not box.cancel_series(program_id, series_link):
@@ -726,7 +720,7 @@ def record_program():
 
 @app.delete("/boxes/<terminal_id>/recordings/<recording_id>")
 def delete_recording(terminal_id: str, recording_id: str):
-    box = fetchtv.get_box(terminal_id)
+    box = backend.get_box(terminal_id)
     if not box:
         return __error_response(NO_SUCH_BOX, 422)
     if not recording_id.isdigit():
@@ -750,7 +744,7 @@ def delete_recordings(terminal_id: str):
         return __error_response('recording_ids must be numbers', 400)
     if len(ids) > MAX_DELETE:
         return __error_response(f'At most {MAX_DELETE} recordings can be deleted at once', 400)
-    box = fetchtv.get_box(terminal_id)
+    box = backend.get_box(terminal_id)
     if not box:
         return __error_response(NO_SUCH_BOX, 422)
     recording_ids = list(dict.fromkeys(int(part) for part in ids))
@@ -918,11 +912,11 @@ def run_ffmpeg(command: list, release, source=(), held: LiveBuffer | None = None
 
 def __file_url(recording) -> str:
     """Where to read a recording's file from"""
-    return __system().file_url(recording)
+    return backend.file_url(recording)
 
 
 def __box_url(url: str) -> str:
-    return __system().moved(url)
+    return backend.moved(url)
 
 
 def __recording_arg():
@@ -936,7 +930,7 @@ def __recording_arg():
 
 def __recording(terminal_id: str, recording_id: str):
     """A box's recording, or an error response"""
-    box = fetchtv.get_box(terminal_id)
+    box = backend.get_box(terminal_id)
     if not box:
         return None, __error_response(NO_SUCH_BOX, 422)
     if not recording_id.isdigit():
@@ -1079,7 +1073,7 @@ def stream():
 def logo():
     """A Phoenix box's channel logo: the box asks for a login, so it comes through the app"""
     channel_id = __int_arg('channel_id')
-    picture = __system().logo(channel_id)
+    picture = backend.logo(channel_id)
     if not picture:
         return Response(status=404, headers={'Cache-Control': 'no-store'})
     return Response(picture[0], mimetype=picture[1], headers={
@@ -1091,7 +1085,7 @@ def logo():
 def __live_channel():
     """(address of the channel named by channel_id, None), or (None, an error response)"""
     channel_id = __int_arg('channel_id')
-    url = None if channel_id is None else __system().live_url(channel_id)
+    url = None if channel_id is None else backend.live_url(channel_id)
     if url is None:
         return None, __error_response('No such channel to watch live', 422)
     return url, None
@@ -1100,7 +1094,7 @@ def __live_channel():
 def __live_link(path: str) -> str:
     """A link to the channel named by channel_id that needs no login"""
     channel_id = request.args['channel_id']
-    terminal_id = __system().terminal_id
+    terminal_id = backend.terminal_id
     expires = int(time.time()) + STREAM_TOKEN_SEC
     return path + '?' + urlencode({'terminal_id': terminal_id, 'channel_id': channel_id, 'expires': expires,
                                    'token': stream_token(terminal_id, 'live-' + channel_id, expires)})
@@ -1192,7 +1186,7 @@ def live_playlist():
     _, error = __live_channel()
     if error:
         return error
-    return __playlist_response(__system().channel_name(__int_arg('channel_id')), __live_link('live_ts'))
+    return __playlist_response(backend.channel_name(__int_arg('channel_id')), __live_link('live_ts'))
 
 
 @app.get("/live_ts")
@@ -1340,7 +1334,7 @@ def download():
 
 def __channel_for(box, epg_channel_id: str):
     """The box's channel to record a guide channel on: the best of its ids for it (see channels.py)"""
-    return channels.best_for(box.dvb_channels, channels.region_names(fetchtv.epg_regions), __channel_settings(),
+    return channels.best_for(box.dvb_channels, channels.region_names(backend.epg_regions), __channel_settings(),
                              epg_channel_id)
 
 
@@ -1354,13 +1348,13 @@ def __channel_settings() -> channels.ChannelSettings:
 def __scanner() -> channel_scan.ChannelScan:
     global scanner
     if scanner is None:
-        scanner = __system().scanner(__channel_settings(), DATA_DIR)
+        scanner = backend.scanner(__channel_settings(), DATA_DIR)
     return scanner
 
 
 def __take_old_results(box, names: dict) -> None:
     """A Phoenix box's channels measured by an earlier version are kept (see picture_scan.take_old_results)"""
-    if __system().capabilities['live']:
+    if backend.capabilities['live']:
         picture_scan.take_old_results(DATA_DIR / 'pictures.json', box.dvb_channels, names, __channel_settings())
 
 
@@ -1376,21 +1370,21 @@ def best_channels():
     box = __first_box()
     if not box:
         return __error_response(NO_BOX, 422)
-    names = channels.region_names(fetchtv.epg_regions)
-    guide_ids = {str(key) for key in (fetchtv.epg_channels or {})}
+    names = channels.region_names(backend.epg_regions)
+    guide_ids = {str(key) for key in (backend.epg_channels or {})}
     __take_old_results(box, names)
     result = channels.summary(box.dvb_channels, names, __channel_settings(), guide_ids)
     result['scanning'] = __scanner().running
     result['favourites'] = __channel_settings().favourites
-    result['sources'] = __system().sources(box)
-    result['reception'] = __system().reception(box)
+    result['sources'] = backend.sources(box)
+    result['reception'] = backend.reception(box)
     return __valid_response(result)
 
 
 @app.put("/channels/region")
 def set_channel_region():
     region = __sent('region')[0].strip()
-    names = set(channels.region_names(fetchtv.epg_regions).values())
+    names = set(channels.region_names(backend.epg_regions).values())
     if region and region not in names:
         return __error_response('Unknown region: ' + region, 400)
     __channel_settings().set_region(region or None)
@@ -1431,7 +1425,7 @@ def start_channel_scan():
         return __error_response(NO_BOX, 422)
     only = None
     if untested == 'true':
-        __take_old_results(box, channels.region_names(fetchtv.epg_regions))
+        __take_old_results(box, channels.region_names(backend.epg_regions))
         only = __untested_ids(box) or None  # none left: all of them again
     if not __scanner().start(box, seconds, only):
         return __error_response('A channel scan is already running', 409)
@@ -1458,7 +1452,7 @@ def forget_channel_scan():
 def active_recordings():
     terminal_id = request.args.get('terminal_id', default='')
     result = []
-    for box in fetchtv.get_boxes().values():
+    for box in backend.get_boxes().values():
         if terminal_id and terminal_id != box.terminal_id:
             continue
         for recording in box.recordings.future.values():
@@ -1470,7 +1464,7 @@ def active_recordings():
 def series_recordings():
     terminal_id = request.args.get('terminal_id', default='')
     result = []
-    for box in fetchtv.get_boxes().values():
+    for box in backend.get_boxes().values():
         if terminal_id and terminal_id != box.terminal_id:
             continue
         for series in box.recordings.series:
@@ -1483,7 +1477,7 @@ def series_recordings():
 @app.get("/recordings")
 def recordings():
     result = []
-    for box in fetchtv.get_boxes().values():
+    for box in backend.get_boxes().values():
         for recording in box.recordings.items.values():
             if recording.size != 0:
                 result.append(recording.to_dict())
@@ -1573,8 +1567,8 @@ def test_settings():
     if not switch_lock.acquire(blocking=False):
         return __settings_response({'error': 'The settings are being changed'}, 409)
     try:
-        current = __system() if fetchtv is not None and __system().capabilities['scan_records'] else None
-        return __settings_response(fetch_system.probe(settings, kept, current, create_client,
+        current = backend if backend is not None and backend.capabilities['scan_records'] else None
+        return __settings_response(fetch.probe(settings, kept, current, create_client,
                                                       connection.last_box(__last_box_file())))
     finally:
         switch_lock.release()
@@ -1613,8 +1607,8 @@ def find_box():
 
 def __connect(settings: dict) -> None:
     """Closes the box connection in use and makes the one `settings` asks for"""
-    global fetchtv, scanner
-    old, fetchtv = fetchtv, None
+    global backend, scanner
+    old, backend = backend, None
     if scanner is not None:
         scanner.stop()
     scanner = None
@@ -1625,7 +1619,7 @@ def __connect(settings: dict) -> None:
                                        settings['password'], web_token=settings.get('web_token', ''),
                                        reception_file=DATA_DIR / 'reception.json')
     else:
-        client = create_client()
+        client = FetchBackend(create_client())
     start_client(client, settings)
 
 
@@ -1656,7 +1650,7 @@ def save_settings():
             settings = connection.fetch_settings(given, connection.of_type(saved, connection.FETCH))
             switching = True
             __connect(settings)
-            if not fetchtv.is_connected:
+            if not backend.is_connected:
                 error = startup_error
                 __connect(saved)
                 return __settings_response({'error': 'Fetch login failed: ' + error}, 422)
@@ -1704,11 +1698,7 @@ def pair_box():
         kept = saved if saved.get('type') == connection.PHOENIX else saved['other']
         kept['web_token'] = token
         connection.save(__connection_file(), saved)
-        version = ''
-        if isinstance(fetchtv, phoenix.PhoenixClient):
-            fetchtv.web_token = token
-            fetchtv.read_page()
-            version = next((box.phoenix_version for box in fetchtv.get_boxes().values()), '')
+        version = backend.use_web_token(token) if backend else ''
         return __settings_response({'result': 'paired', 'version': version})
     except phoenix_page.PageError as err:
         return __settings_response({'error': str(err)}, 502)
@@ -1739,14 +1729,11 @@ def create_client():
     return FetchTV(ping_sec=30, device_id=device_id)
 
 
-def start_client(client, settings: dict | None = None):
+def start_client(client: Backend, settings: dict | None = None):
     """Makes `client` the box connection, with the login in `settings`, or else the Fetch login in .env"""
-    global fetchtv, startup_error, box_address
-    fetchtv = client
-    box_address = None
-    if (settings or {}).get("address") and settings.get("type") == connection.FETCH:
-        box_address = (settings["address"], settings["port"])
-    startup_error = __system().connect(settings)
+    global backend, startup_error
+    backend = client
+    startup_error = backend.connect(settings)
     if startup_error != "DISCONNECTED":
         logger.error("Box unavailable (%s). Check the Settings page or .env.", startup_error)
 
@@ -1807,9 +1794,9 @@ if __name__ == "__main__":
     __connect(connection.load(__connection_file()))
 
     def current_boxes() -> dict:
-        boxes = fetchtv.get_boxes() if fetchtv else {}
-        if fetchtv:
-            __system().remember_address(__last_box_file())
+        boxes = backend.get_boxes() if backend else {}
+        if backend:
+            backend.remember_address(__last_box_file())
         return boxes
 
     BoxStateLog().watch(current_boxes)
@@ -1817,5 +1804,5 @@ if __name__ == "__main__":
         # Waitress would drop X-Forwarded-For before the app sees it; ForwardedFor decides whom to believe
         serve(app, host="0.0.0.0", port=5001, threads=SERVER_THREADS, clear_untrusted_proxy_headers=False)
     finally:
-        if fetchtv:
-            fetchtv.close()
+        if backend:
+            backend.close()

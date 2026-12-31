@@ -31,7 +31,6 @@ import channel_scan
 import channels
 import connection
 import discovery
-import fetch_system
 import phoenix
 import phoenix_page
 import phoenix_release
@@ -39,6 +38,8 @@ import picture_scan
 import pvr_artwork
 import release_version
 import tvheadend
+from backends import fetch as fetch_system
+from backends.fetch import FetchBackend
 from box_fakes import FakeBox, FakePhoenixPage, FakeTvheadend, clocked_stream
 from test_phoenix import FILM, NEWS, library
 
@@ -108,7 +109,7 @@ class AppTestCase(unittest.TestCase):
         self.box = FetchTvBox(self.handler, box_json())
         self.client.get_boxes.return_value = {TID: self.box}
         self.client.get_box.side_effect = lambda tid: self.box if tid == TID else None
-        self.enterContext(patch.object(app, "fetchtv", self.client))
+        self.enterContext(patch.object(app, "backend", FetchBackend(self.client)))
         self.enterContext(patch.object(app, "startup_error", "DISCONNECTED"))
         with self.http.session_transaction() as session:
             session["user"] = True
@@ -160,13 +161,13 @@ class StartupTests(unittest.TestCase):
         self.client = Mock(is_connected=False, login_error="ERR_SUSPENDED")
         self.client.login.return_value = False
         self.enterContext(patch.dict(os.environ, {"ACTIVATION_CODE": "example", "PIN": "test"}))
-        self.enterContext(patch.object(app, "fetchtv", None))
+        self.enterContext(patch.object(app, "backend", None))
         self.enterContext(patch.object(app, "startup_error", "NOT_STARTED"))
         with self.http.session_transaction() as session:
             session["user"] = True
 
     def test_rejection(self):
-        app.start_client(self.client)
+        app.start_client(FetchBackend(self.client))
         for ask in (*(partial(self.http.get, path) for path in ("/health", "/health", "/boxes")),
                     partial(act, self.http, "record_program", {})):
             response = ask()
@@ -178,20 +179,20 @@ class StartupTests(unittest.TestCase):
 
     def test_missing_credentials(self):
         del os.environ["PIN"]
-        app.start_client(self.client)
+        app.start_client(FetchBackend(self.client))
         self.client.login.assert_not_called()
         self.assertEqual(self.http.get("/health").json["error"], "MISSING_CONFIGURATION")
 
     def test_login_failure_without_a_reason(self):
         self.client.login_error = None
-        app.start_client(self.client)
+        app.start_client(FetchBackend(self.client))
         self.assertEqual(self.http.get("/health").json["error"], "LOGIN_FAILED")
 
     def test_authenticated(self):
         self.client.is_connected = True
         self.client.login.return_value = True
         self.client.get_boxes.return_value = {}
-        app.start_client(self.client)
+        app.start_client(FetchBackend(self.client))
         self.assertEqual(self.http.get("/health").status_code, 200)
         self.assertEqual(self.http.get("/boxes").json, {})
         self.assertEqual(self.http.get("/dvb_channels").json, {})
@@ -269,6 +270,98 @@ class StaticFileTests(AppTestCase):
                 self.assertEqual(response.status_code, 404)
 
 
+class RouteTableTests(AppTestCase):
+    """Who may use each address, written out: moving routes about must not change it. For each: what a visitor gets,
+    a visitor with a signed link, another site's page with a login, and a login while no box is connected. "yes" is
+    that the route is reached (it is not run here), a number is the answer given instead."""
+
+    TABLE = """
+GET / 302 no yes yes
+GET /<path:filename> 302 no yes yes
+GET /active_recordings 401 no yes 503
+GET /app_release 401 no yes yes
+GET /artwork 401 no yes 503
+GET /artwork_details 401 no yes 503
+GET /artwork_status 401 no yes 503
+POST /bookings 401 no 403 503
+GET /boxes 401 no yes 503
+DELETE /boxes/<terminal_id>/bookings/<program_id> 401 no 403 503
+PUT /boxes/<terminal_id>/channel 401 no 403 503
+POST /boxes/<terminal_id>/keys 401 no 403 503
+DELETE /boxes/<terminal_id>/recordings 401 no 403 503
+DELETE /boxes/<terminal_id>/recordings/<recording_id> 401 no 403 503
+PUT /boxes/<terminal_id>/recordings/<recording_id>/position 401 no 403 503
+DELETE /boxes/<terminal_id>/series 401 no 403 503
+PUT /boxes/<terminal_id>/standby 401 no 403 503
+DELETE /channel_scan 401 no 403 503
+GET /channel_scan 401 no yes 503
+POST /channel_scan 401 no 403 503
+DELETE /channel_scan/results 401 no 403 503
+GET /channels 401 no yes 503
+PUT /channels/<epg_id>/favourite 401 no 403 503
+PUT /channels/region 401 no 403 503
+GET /current_program 401 no yes 503
+GET /download 401 no 403 503
+GET /dvb_channels 401 no yes 503
+GET /epg 401 no yes 503
+GET /epg_regions 401 no yes 503
+GET /find_program 401 no yes 503
+GET /health yes yes yes yes
+GET /live 401 yes 403 503
+GET /live.m3u 401 no yes 503
+GET /live_info 401 no 403 503
+GET /live_ts 401 yes 403 503
+GET /login yes yes yes yes
+POST /login yes yes 403 yes
+GET /logo 401 no yes 503
+POST /logout 401 no 403 yes
+GET /messages 401 no yes 503
+GET /on_now 401 no yes 503
+GET /play.m3u 401 no yes 503
+GET /recordings 401 no yes 503
+POST /series 401 no 403 503
+GET /series_recordings 401 no yes 503
+GET /settings 401 no yes yes
+POST /settings 401 no 403 yes
+POST /settings/find 401 no 403 yes
+POST /settings/pair 401 no 403 yes
+POST /settings/pair/start 401 no 403 yes
+POST /settings/test 401 no 403 yes
+GET /static/<path:filename> yes yes yes yes
+GET /stream 401 yes 403 503
+GET /stream_info 401 no 403 503
+GET /ts 401 yes yes 503
+"""
+
+    @staticmethod
+    def ask(method, address, http, query=None, headers=None):
+        with http.open(address, method=method, query_string=query, headers=headers) as answer:
+            return "yes" if answer.get_data() == b"yes" else str(answer.status_code)
+
+    def test_who_may_use_each_address(self):
+        rules = sorted(app.app.url_map.iter_rules(), key=lambda rule: (rule.rule, sorted(rule.methods)))
+        reached = {rule.endpoint: lambda **_: "yes" for rule in rules}
+        expires = int(time.time()) + 600
+        link = {"terminal_id": TID, "recording_id": "1", "expires": expires,
+                "token": app.stream_token(TID, "1", expires)}
+        live = {"terminal_id": TID, "channel_id": "1", "expires": expires,
+                "token": app.stream_token(TID, "live-1", expires)}
+        found = []
+        with patch.dict(app.app.view_functions, reached), patch.object(app.logger, "warning"):
+            for rule in rules:
+                method = next(iter(sorted(rule.methods - {"HEAD", "OPTIONS"})))
+                address = re.sub(r"<[^>]+>", "index.html" if rule.rule == "/<path:filename>" else "1", rule.rule)
+
+                ask = partial(self.ask, method, address)
+                visitor = app.app.test_client()
+                signed = "yes" if "yes" in (ask(visitor, link), ask(visitor, live)) else "no"
+                cross = ask(self.http, headers={"Sec-Fetch-Site": "cross-site"})
+                with patch.object(app, "backend", None):
+                    alone = ask(self.http)
+                found.append(f"{method} {rule.rule} {ask(visitor)} {signed} {cross} {alone}")
+        self.assertEqual("\n".join(found), self.TABLE.strip())
+
+
 class CrossSiteTests(AppTestCase):
     def test_cross_site_requests_cannot_trigger_actions(self):
         headers = {"Sec-Fetch-Site": "cross-site"}
@@ -295,7 +388,7 @@ class ReadEndpointTests(AppTestCase):
         answer = {"latest": "9.0.0", "url": "https://example.com", "update": True}
         with patch.object(app, "release_check", Mock(answer=Mock(return_value=answer))):
             self.assertEqual(self.get("/app_release").json, answer)
-            with patch.object(app, "fetchtv", None):
+            with patch.object(app, "backend", None):
                 self.assertEqual(self.get("/app_release").json, answer, "with no box connected too")
 
     def test_health(self):
@@ -306,7 +399,7 @@ class ReadEndpointTests(AppTestCase):
         result = self.get("/boxes").json
         self.assertEqual(result[TID]["label"], "Lounge")
         self.assertNotIn("account_release", result[TID])
-        self.assertEqual((result[TID]["kind"], result[TID]["capabilities"]), ("fetch", fetch_system.FetchSystem.capabilities))
+        self.assertEqual((result[TID]["kind"], result[TID]["capabilities"]), ("fetch", FetchBackend.capabilities))
         self.assertIn(result[TID]["ip_address"], result[TID]["about"])
 
     def test_box_versions_and_account_release(self):
@@ -1179,7 +1272,7 @@ class LoginTests(unittest.TestCase):
         self.http = app.app.test_client()
         self.client = Mock(is_connected=True, login_error=None)
         self.client.get_boxes.return_value = {}
-        self.enterContext(patch.object(app, "fetchtv", self.client))
+        self.enterContext(patch.object(app, "backend", FetchBackend(self.client)))
         self.enterContext(patch.dict(os.environ, {"PIN": "0123", "WEB_PASSWORD": GOOD}))
         self.enterContext(patch.object(app, "login_guard", app.LoginGuard()))
 
@@ -1662,7 +1755,7 @@ class SettingsTests(unittest.TestCase):
         self.http = app.app.test_client()
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(app, "DATA_DIR", folder))
-        self.enterContext(patch.object(app, "fetchtv", None))
+        self.enterContext(patch.object(app, "backend", None))
         # the test client leaves answers open, which would use up the real slots
         self.enterContext(patch.object(app, "direct_slots", threading.BoundedSemaphore(50)))
         self.enterContext(patch.object(app, "scanner", None))
@@ -1673,7 +1766,7 @@ class SettingsTests(unittest.TestCase):
         self.enterContext(patch.object(phoenix_release, "latest", return_value=None))
         self.enterContext(patch.object(tvheadend, "is_home_address", lambda ip: ip.is_loopback or real(ip)))
         self.fake = self.enterContext(FakeTvheadend())
-        self.addCleanup(lambda: app.fetchtv and app.fetchtv.close())
+        self.addCleanup(lambda: app.backend and app.backend.close())
         with self.http.session_transaction() as session:
             session["user"] = True
 
@@ -1698,7 +1791,7 @@ class SettingsTests(unittest.TestCase):
     def test_a_test_changes_nothing(self):
         result = self.http.post("/settings/test", json=self.phoenix_form()).json
         self.assertTrue(result["ok"])
-        self.assertIsNone(app.fetchtv)
+        self.assertIsNone(app.backend)
         self.assertFalse((app.DATA_DIR / "connection.json").exists())
         self.assertEqual(self.http.post("/settings/test", json=self.phoenix_form(address="")).status_code, 400)
 
@@ -1751,7 +1844,7 @@ class SettingsTests(unittest.TestCase):
         self.assertNotIn(page.TOKEN, shown.text + response.text)
         # saving again keeps it
         self.http.post("/settings", json=self.phoenix_form(password=""))
-        self.assertEqual(app.fetchtv.web_token, page.TOKEN)
+        self.assertEqual(app.backend.web_token, page.TOKEN)
 
     def test_the_remote_of_a_paired_box(self):
         library(self.fake)
@@ -1815,8 +1908,8 @@ class SettingsTests(unittest.TestCase):
         with patch.object(app, "create_client", return_value=self.fetch_client(False)):
             response = self.http.post("/settings", json={"type": "fetch", "activation_code": "code", "pin": "1"})
         self.assertEqual((response.status_code, response.json["error"]), (422, "Fetch login failed: ERR_SUSPENDED"))
-        self.assertIsInstance(app.fetchtv, phoenix.PhoenixClient)
-        self.assertTrue(app.fetchtv.is_connected)
+        self.assertIsInstance(app.backend, phoenix.PhoenixClient)
+        self.assertTrue(app.backend.is_connected)
 
     def test_the_page_is_told_that_the_box_is_being_changed(self):
         self.http.post("/settings", json=self.phoenix_form())
@@ -1824,7 +1917,7 @@ class SettingsTests(unittest.TestCase):
 
         def slowly(client, settings=None):
             # what other requests get meanwhile: with the box as it was, and before the new one has logged in
-            for step in (lambda: setattr(app, "fetchtv", Mock(is_connected=True)), lambda: setattr(app, "fetchtv", Mock(is_connected=False))):
+            for step in (lambda: setattr(app, "backend", Mock(is_connected=True)), lambda: setattr(app, "backend", Mock(is_connected=False))):
                 step()
                 boxes, health = self.http.get("/boxes"), self.http.get("/health")
                 seen.append((boxes.status_code, boxes.json["error"], health.status_code, health.json["error"]))
@@ -1841,15 +1934,15 @@ class SettingsTests(unittest.TestCase):
 
     def test_a_request_caught_by_the_change_is_asked_to_try_again(self):
         self.http.post("/settings", json=self.phoenix_form())
-        current = app.fetchtv
+        current = app.backend
 
         def changed_under_it():
-            app.fetchtv = None
-            return app.fetchtv.get_boxes()
+            app.backend = None
+            return app.backend.get_boxes()
         with patch.object(current, "get_boxes", changed_under_it):
             answer = self.http.get("/recordings")
         self.assertEqual((answer.status_code, answer.json["error"]), (503, app.SWITCHING))
-        app.fetchtv = current
+        app.backend = current
         with patch.object(current, "get_boxes", side_effect=ZeroDivisionError), \
                 patch.dict(app.app.config, PROPAGATE_EXCEPTIONS=False):
             self.assertEqual(self.http.get("/recordings").status_code, 500, "any other mistake is still one")
@@ -1896,7 +1989,7 @@ class SettingsTests(unittest.TestCase):
         opened = self.http.get("/live.m3u", query_string={"channel_id": news})
         self.assertEqual((opened.status_code, opened.mimetype), (200, app.PLAYLIST_TYPE))
         _, name, address = opened.text.splitlines()
-        self.assertEqual(name, "#EXTINF:-1," + app.fetchtv.channel_name(news))
+        self.assertEqual(name, "#EXTINF:-1," + app.backend.channel_name(news))
         self.assertNotIn("example-password", opened.text)
         path = "/" + address.split("/", 3)[3]
         with visitor.get(path) as played:
@@ -1945,22 +2038,22 @@ class SettingsTests(unittest.TestCase):
         recording = SimpleNamespace(dlna_url="http://192.0.2.1:49152/web/7")
         client = MagicMock()
         client.get_boxes.return_value = {"a": 1}
-        with patch.object(app, "fetchtv", client), patch.object(app, "box_address", ("192.0.2.20", 49152)):
+        with patch.object(app, "backend", FetchBackend(client, ("192.0.2.20", 49152))):
             self.assertEqual(getattr(app, "__file_url")(recording), "http://192.0.2.20:49152/web/7.mpg")
             client.get_boxes.return_value = {"a": 1, "b": 2}
             self.assertEqual(getattr(app, "__file_url")(recording), "http://192.0.2.1:49152/web/7.mpg")
 
     def test_how_long_a_fetch_box_has_been_silent(self):
         def silent_for(terminal_id):
-            return (getattr(app, "__system")().silent_for(terminal_id))
+            return app.backend.silent_for(terminal_id)
         now = int(time.time())
         client = MagicMock(messages=[SimpleNamespace(terminal_id="a", time=now - 300),
                                      SimpleNamespace(terminal_id="a", time=now - 100),
                                      SimpleNamespace(terminal_id="b", time=now)])
-        with patch.object(app, "fetchtv", client):
+        with patch.object(app, "backend", FetchBackend(client)):
             self.assertAlmostEqual(silent_for("a"), 100, delta=2)
             self.assertIsNone(silent_for("c"))
-        with patch.object(app, "fetchtv", phoenix.PhoenixClient("192.0.2.10", 9981, "u", "p")):
+        with patch.object(app, "backend", phoenix.PhoenixClient("192.0.2.10", 9981, "u", "p")):
             self.assertIsNone(silent_for("a"))
 
     def test_a_fetch_connection_is_tried_without_disturbing_the_one_in_use(self):
@@ -1970,7 +2063,7 @@ class SettingsTests(unittest.TestCase):
         client = MagicMock(is_connected=True, login_error=None)
         client.get_boxes.return_value = {"a": box}
         found = {"name": "STB"}
-        with patch.object(app, "fetchtv", client), patch.object(discovery, "probe_fetch", return_value=found), \
+        with patch.object(app, "backend", FetchBackend(client)), patch.object(discovery, "probe_fetch", return_value=found), \
                 patch.dict(os.environ, {"ACTIVATION_CODE": "code", "PIN": "1"}):
             answer = test()
             self.assertEqual((answer["ok"], answer["channels"], answer["name"]), (True, 2, "STB"))
@@ -1984,7 +2077,7 @@ class SettingsTests(unittest.TestCase):
     def test_a_fetch_login_can_be_tried_while_it_is_not_in_use(self):
         client = MagicMock(login_error="HTTP_401")
         client.login.return_value = False
-        with patch.object(app, "fetchtv", None), patch.object(app, "create_client", return_value=client), \
+        with patch.object(app, "backend", None), patch.object(app, "create_client", return_value=client), \
                 patch.object(discovery, "probe_fetch", return_value=None):
             answer = self.http.post("/settings/test", json={"type": "fetch", "activation_code": "c", "pin": "1",
                                                             "address": "192.168.1.10"}).json
@@ -1993,7 +2086,7 @@ class SettingsTests(unittest.TestCase):
         client.close.assert_called_once_with()
         client = MagicMock()
         client.get_boxes.return_value = {}
-        with patch.object(app, "fetchtv", None), patch.object(app, "create_client", return_value=client), \
+        with patch.object(app, "backend", None), patch.object(app, "create_client", return_value=client), \
                 patch.object(fetch_system, "TEST_SEC", 0.1), patch.object(discovery, "probe_fetch", return_value=None):
             answer = self.http.post("/settings/test", json={"type": "fetch", "activation_code": "c", "pin": "1"}).json
         self.assertEqual((answer["ok"], answer["steps"]["channels"]), (True, False))

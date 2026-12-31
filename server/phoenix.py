@@ -33,6 +33,7 @@ import phoenix_page
 import phoenix_release
 import picture_scan
 import tvheadend
+from backends.base import Backend
 
 logger = logging.getLogger(__name__)
 
@@ -412,9 +413,8 @@ class PhoenixBox(SetTopBox):
         return self._client.ask_state()
 
 
-class PhoenixClient:
-    """Stands where pyfetchtv's FetchTV does"""
-    account = None
+class PhoenixClient(Backend):
+    """A Phoenix box, through its Tvheadend (and its own web page once paired): see backends/base.py"""
 
     def __init__(self, address: str, port: int, username: str, password: str, interval: float = CHECK_SEC,
                  web_token: str = '', reception_file: Path | None = None):
@@ -528,7 +528,7 @@ class PhoenixClient:
         return ''
 
     # ---- connecting and keeping up to date ----
-    # ---- what the app asks of either kind of box (see fetch_system.py) ----
+    # ---- what differs from a Fetch box (see backends/base.py) ----
     terminal_id = TERMINAL_ID
     # ('remote' once paired with the box's own web page)
     capabilities = {'remote': False, 'live': True, 'pending_delete': False, 'storage': False,
@@ -768,6 +768,11 @@ class PhoenixClient:
         return result
 
     # ---- the box's own web page, once paired with it: the version installed, the TV and the remote ----
+    def use_web_token(self, token: str) -> str:
+        self.web_token = token
+        self.read_page()
+        return next((box.phoenix_version for box in self.get_boxes().values()), '')
+
     def read_page(self) -> str | None:
         """Takes the version installed and what the TV is doing. The pages load the box again when what it offers, or
         whether it is in standby, has changed. Returns why it could not be read, '' when it was, or None when the
