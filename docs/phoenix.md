@@ -5,7 +5,8 @@ use that guide, so the pictures show on the TV and in FetchTVWeb.
 
 1. Run EPG-Art-Enhancer, with `SOURCE_URL` set to an XMLTV guide for your area. Check that
    `http://<server>:5006/guide.xml` opens.
-2. Phoenix's TV menu only offers its built-in feeds, so set your address over SSH (change both addresses):
+2. Phoenix's TV menu only offers its built-in feeds, so set your address over SSH (change both addresses). The username is `root`, and the password is the one you
+   chose when you set up Phoenix:
 
    ```bash
    ssh root@192.168.1.20 'cd /data/native-frontend && python3 -B -c "
