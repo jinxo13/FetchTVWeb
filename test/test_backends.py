@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import Mock
 
-import phoenix
+from backends import phoenix
 from backends.base import Backend
 from backends.fetch import FetchBackend
 

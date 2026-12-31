@@ -12,7 +12,7 @@ import socket
 import requests
 from requests.auth import HTTPDigestAuth
 
-from box_reader import LoginUrl
+from streaming.box_reader import LoginUrl
 
 DEFAULT_PORT = 9981
 TIMEOUT = (4, 30)

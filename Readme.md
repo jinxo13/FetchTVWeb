@@ -256,7 +256,7 @@ The box's DLNA server has some quirks (tested on a Fetch Mighty): every answer s
 blank (null) transport stream packet, a recording that is still being made gets one more before
 each block it sends, a request that does not start on a 188-byte packet boundary returns garbled
 data, and the final partial packet is never sent although the size it reports counts it.
-Broadcasts contain no null packets, so `server/box_reader.py` always asks for a range from a packet
+Broadcasts contain no null packets, so `server/streaming/box_reader.py` always asks for a range from a packet
 boundary and drops the null packets, which gives the file's bytes exactly from any point.
 
 ## The guide

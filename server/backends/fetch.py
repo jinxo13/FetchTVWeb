@@ -6,10 +6,10 @@ import os
 import time
 from pathlib import Path
 
-import channel_scan
-import connection
-import discovery
+from backends import discovery
 from backends.base import Backend
+from scanning import channel_scan
+from storage import saved_connection
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +38,7 @@ class FetchBackend(Backend):
 
     def connect(self, settings: dict | None) -> str:
         """Logs in, with the login in `settings` or else in .env"""
-        if (settings or {}).get('address') and settings.get('type') == connection.FETCH:
+        if (settings or {}).get('address') and settings.get('type') == saved_connection.FETCH:
             self.address = (settings['address'], settings['port'])
         code, pin = login_of(settings)
         if not code or not pin:
@@ -96,7 +96,7 @@ class FetchBackend(Backend):
 
     def about(self, box) -> dict:
         """What the pages show of a box, and may offer for it"""
-        return {'kind': connection.FETCH, 'capabilities': self.capabilities,
+        return {'kind': saved_connection.FETCH, 'capabilities': self.capabilities,
                 'link': {'url': 'https://www.fetchtv.com.au/', 'title': "Open Fetch's website"},
                 'about': f'{box.hardware.name} ({box.hardware.type}) - {box.ip_address}'}
 
@@ -109,7 +109,7 @@ class FetchBackend(Backend):
         given"""
         if self.address is None or len(self.client.get_boxes()) > 1:
             return url
-        return connection.relocate(url, *self.address)
+        return saved_connection.relocate(url, *self.address)
 
     def file_url(self, recording) -> str:
         """Where the box serves a recording's file. The .mpg is needed while it is still being recorded: without it
@@ -117,7 +117,7 @@ class FetchBackend(Backend):
         return self.moved(recording.dlna_url + '.mpg')
 
     def remember_address(self, path: Path) -> None:
-        connection.remember_box(path, self.client.get_boxes().values())
+        saved_connection.remember_box(path, self.client.get_boxes().values())
 
 
 # ---- trying a connection, a step at a time, as phoenix.probe does ----

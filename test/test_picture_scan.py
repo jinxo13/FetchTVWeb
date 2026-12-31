@@ -4,11 +4,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import box_reader
-import channel_scan
-import channels
-import picture_scan
-import stream_check
+from scanning import channel_scan, channels, picture_scan, stream_check
+from streaming import box_reader
 
 HD = stream_check.Picture(1920, 1080, True)
 

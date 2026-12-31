@@ -15,8 +15,7 @@ import os
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
-import discovery
-import tvheadend
+from backends import discovery, tvheadend
 
 logger = logging.getLogger(__name__)
 

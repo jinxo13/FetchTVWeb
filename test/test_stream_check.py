@@ -5,8 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import stream_check
-from stream_check import PACKET_SIZE, PacketAligner, Picture, StreamCheck, crc32_mpeg
+from scanning import stream_check
+from scanning.stream_check import PACKET_SIZE, PacketAligner, Picture, StreamCheck, crc32_mpeg
 
 
 class BitWriter:

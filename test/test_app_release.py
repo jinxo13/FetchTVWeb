@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-import app_release
+from services import app_release
 
 
 class NumbersTests(unittest.TestCase):
@@ -14,7 +14,7 @@ class NumbersTests(unittest.TestCase):
 class ReleaseCheckTests(unittest.TestCase):
     def setUp(self):
         self.now = 0
-        self.newest = self.enterContext(patch('github_release.newest', return_value={'tag_name': 'v2.10.0'}))
+        self.newest = self.enterContext(patch('services.github_release.newest', return_value={'tag_name': 'v2.10.0'}))
 
     def check(self, installed):
         return app_release.ReleaseCheck(installed, clock=lambda: self.now)

@@ -10,7 +10,7 @@ import struct
 import threading
 import urllib.parse
 
-from box_reader import IN_PROGRESS_SIZE, PACKET
+from streaming.box_reader import IN_PROGRESS_SIZE, PACKET
 
 NULL_PACKET = bytes([0x47, 0x1F, 0xFF, 0x10]) + bytes(PACKET - 4)
 PARTIAL = 92  # the size the box reports counts a partial packet at the end that it never sends

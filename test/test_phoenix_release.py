@@ -3,7 +3,7 @@ from unittest.mock import Mock, patch
 
 import requests
 
-import phoenix_release
+from services import phoenix_release
 
 
 class LatestTests(unittest.TestCase):

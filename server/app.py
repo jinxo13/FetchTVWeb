@@ -30,24 +30,16 @@ from pyfetchtv.api.fetchtv_box_interface import RecordProgramParameters, RecordS
 from waitress import serve
 from werkzeug.exceptions import HTTPException
 
-import app_release
-import box_reader
-import channel_scan
-import channels
-import connection
-import discovery
-import phoenix
-import phoenix_page
-import picture_scan
-import positions
-import pvr_artwork
-import tvheadend
-from backends import fetch
+from backends import discovery, fetch, phoenix, phoenix_page, tvheadend
 from backends.base import Backend
 from backends.fetch import FetchBackend
-from box_reader import BoxReadError
-from live_buffer import LiveBuffer
 from release_version import VERSION
+from scanning import channel_scan, channels, picture_scan
+from services import app_release, pvr_artwork
+from storage import positions, saved_connection
+from streaming import box_reader
+from streaming.box_reader import BoxReadError
+from streaming.live_buffer import LiveBuffer
 
 MAX_FILENAME = 255
 NO_SUCH_BOX = 'No such Box matching the provided terminal_id'
@@ -1546,8 +1538,8 @@ def __phoenix_test(settings: dict) -> dict:
 
 @app.get("/settings")
 def get_settings():
-    return __settings_response(connection.public(connection.load(__connection_file()),
-                                                 seen=connection.last_box(__last_box_file())))
+    return __settings_response(saved_connection.public(saved_connection.load(__connection_file()),
+                                                 seen=saved_connection.last_box(__last_box_file())))
 
 
 @app.post("/settings/test")
@@ -1555,21 +1547,22 @@ def test_settings():
     given = __posted()
     if given is None:
         return __settings_response({'error': 'Send the settings as JSON'}, 400)
-    saved = connection.load(__connection_file())
+    saved = saved_connection.load(__connection_file())
     try:
-        if given.get('type') != connection.FETCH:
-            settings = connection.phoenix_settings(given, connection.of_type(saved, connection.PHOENIX))
+        if given.get('type') != saved_connection.FETCH:
+            found = saved_connection.of_type(saved, saved_connection.PHOENIX)
+            settings = saved_connection.phoenix_settings(given, found)
             return __settings_response(__phoenix_test(settings))
-        kept = connection.of_type(saved, connection.FETCH)
-        settings = connection.fetch_settings(given, kept)
-    except connection.SettingsError as err:
+        kept = saved_connection.of_type(saved, saved_connection.FETCH)
+        settings = saved_connection.fetch_settings(given, kept)
+    except saved_connection.SettingsError as err:
         return __settings_response({'error': str(err)}, 400)
     if not switch_lock.acquire(blocking=False):
         return __settings_response({'error': 'The settings are being changed'}, 409)
     try:
         current = backend if backend is not None and backend.capabilities['scan_records'] else None
         return __settings_response(fetch.probe(settings, kept, current, create_client,
-                                                      connection.last_box(__last_box_file())))
+                                                      saved_connection.last_box(__last_box_file())))
     finally:
         switch_lock.release()
 
@@ -1588,7 +1581,7 @@ def find_box():
         if asked:
             return __settings_response({'error': str(err)}, 400)
         network = None
-    last = connection.last_box(__last_box_file())
+    last = saved_connection.last_box(__last_box_file())
     addresses = [last] if last and not asked else []
     addresses += [str(host) for host in network.hosts()] if network else []
     if not addresses:
@@ -1596,7 +1589,7 @@ def find_box():
     if not find_lock.acquire(blocking=False):
         return __settings_response({'error': 'A search is already running'}, 409)
     try:
-        if given.get('type') == connection.FETCH:
+        if given.get('type') == saved_connection.FETCH:
             found = discovery.find(addresses, discovery.FETCH_PORT, ask=discovery.probe_fetch)
         else:
             found = discovery.find(addresses)
@@ -1614,7 +1607,7 @@ def __connect(settings: dict) -> None:
     scanner = None
     if old is not None:
         old.close()
-    if settings.get('type') == connection.PHOENIX:
+    if settings.get('type') == saved_connection.PHOENIX:
         client = phoenix.PhoenixClient(settings['address'], settings['port'], settings['username'],
                                        settings['password'], web_token=settings.get('web_token', ''),
                                        reception_file=DATA_DIR / 'reception.json')
@@ -1628,37 +1621,38 @@ def save_settings():
     """Tests the settings, keeps them and switches to that box. Settings that do not work are not kept."""
     global switching
     given = __posted()
-    if given is None or given.get('type') not in (connection.FETCH, connection.PHOENIX):
+    if given is None or given.get('type') not in (saved_connection.FETCH, saved_connection.PHOENIX):
         return __settings_response({'error': 'Send the settings as JSON, with type fetch or phoenix'}, 400)
     if not switch_lock.acquire(blocking=False):
         return __settings_response({'error': 'The settings are already being changed'}, 409)
     try:
         if scanner is not None and scanner.running:
             return __settings_response({'error': 'Stop the channel scan first'}, 409)
-        saved = connection.load(__connection_file())
-        if given['type'] == connection.PHOENIX:
-            settings = connection.phoenix_settings(given, connection.of_type(saved, connection.PHOENIX))
+        saved = saved_connection.load(__connection_file())
+        if given['type'] == saved_connection.PHOENIX:
+            found = saved_connection.of_type(saved, saved_connection.PHOENIX)
+            settings = saved_connection.phoenix_settings(given, found)
             test = __phoenix_test(settings)
             if not test['ok']:
                 return __settings_response({'error': test['message'], 'test': test}, 422)
-            keep = connection.keep_both(settings, saved)
-            connection.save(__connection_file(), keep)
+            keep = saved_connection.keep_both(settings, saved)
+            saved_connection.save(__connection_file(), keep)
             switching = True
             __connect(settings)
         else:
             # Fetch cannot be tried without logging in, so the box in use comes back if the login fails
-            settings = connection.fetch_settings(given, connection.of_type(saved, connection.FETCH))
+            settings = saved_connection.fetch_settings(given, saved_connection.of_type(saved, saved_connection.FETCH))
             switching = True
             __connect(settings)
             if not backend.is_connected:
                 error = startup_error
                 __connect(saved)
                 return __settings_response({'error': 'Fetch login failed: ' + error}, 422)
-            keep = connection.keep_both(settings, saved)
-            connection.save(__connection_file(), keep)
+            keep = saved_connection.keep_both(settings, saved)
+            saved_connection.save(__connection_file(), keep)
         return __settings_response({'result': 'saved',
-                                    **connection.public(keep, seen=connection.last_box(__last_box_file()))})
-    except connection.SettingsError as err:
+                                    **saved_connection.public(keep, seen=saved_connection.last_box(__last_box_file()))})
+    except saved_connection.SettingsError as err:
         return __settings_response({'error': str(err)}, 400)
     finally:
         switching = False
@@ -1670,7 +1664,7 @@ def show_pairing_code():
     """Has the saved Phoenix box show a code on the TV, to pair with its own web page"""
     if __posted() is None:
         return __settings_response({'error': 'Send the request as JSON'}, 400)
-    settings = connection.of_type(connection.load(__connection_file()), connection.PHOENIX)
+    settings = saved_connection.of_type(saved_connection.load(__connection_file()), saved_connection.PHOENIX)
     if not settings:
         return __settings_response({'error': SAVE_FIRST}, 409)
     try:
@@ -1690,14 +1684,14 @@ def pair_box():
     if not switch_lock.acquire(blocking=False):
         return __settings_response({'error': 'The settings are being changed'}, 409)
     try:
-        saved = connection.load(__connection_file())
-        settings = connection.of_type(saved, connection.PHOENIX)
+        saved = saved_connection.load(__connection_file())
+        settings = saved_connection.of_type(saved, saved_connection.PHOENIX)
         if not settings:
             return __settings_response({'error': SAVE_FIRST}, 409)
         token = phoenix_page.pair(settings['address'], code.strip())
-        kept = saved if saved.get('type') == connection.PHOENIX else saved['other']
+        kept = saved if saved.get('type') == saved_connection.PHOENIX else saved['other']
         kept['web_token'] = token
-        connection.save(__connection_file(), saved)
+        saved_connection.save(__connection_file(), saved)
         version = backend.use_web_token(token) if backend else ''
         return __settings_response({'result': 'paired', 'version': version})
     except phoenix_page.PageError as err:
@@ -1791,7 +1785,7 @@ if __name__ == "__main__":
     logger.info('FetchTV Web %s starting', VERSION)
     pictures = pvr_artwork.PvrArtwork.from_setting(os.getenv('FETCHTV_PVR_URL'))
     app.wsgi_app = ForwardedFor(app.wsgi_app, trusted_networks(os.getenv('TRUSTED_PROXIES', '')))
-    __connect(connection.load(__connection_file()))
+    __connect(saved_connection.load(__connection_file()))
 
     def current_boxes() -> dict:
         boxes = backend.get_boxes() if backend else {}

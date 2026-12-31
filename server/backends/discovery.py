@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
-import tvheadend
+from backends import tvheadend
 
 HTSP_PORT = 9982
 TIMEOUT = 0.7

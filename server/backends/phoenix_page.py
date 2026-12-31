@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import requests
 
-import tvheadend
+from backends import tvheadend
 
 PORT = 80
 TIMEOUT = (4, 10)

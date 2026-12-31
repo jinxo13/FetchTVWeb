@@ -2,7 +2,7 @@ import ipaddress
 import unittest
 from unittest.mock import patch
 
-import tvheadend
+from backends import tvheadend
 from box_fakes import FakeTvheadend
 
 

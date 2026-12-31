@@ -5,7 +5,7 @@ import re
 import threading
 import time
 
-import github_release
+from services import github_release
 
 REPOSITORY = 'jinxo13/FetchTVWeb'
 PAGE = github_release.page(REPOSITORY)

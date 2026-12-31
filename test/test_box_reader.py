@@ -3,9 +3,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import box_reader
 from box_fakes import NULL_PACKET, FakeBox, clocked_stream, packet
-from box_reader import PACKET, BoxReadError
+from streaming import box_reader
+from streaming.box_reader import PACKET, BoxReadError
 
 
 class ReaderTestCase(unittest.TestCase):

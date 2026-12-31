@@ -11,12 +11,10 @@ from unittest.mock import patch
 
 from pyfetchtv.api.const.remote_keys import RemoteKey
 
-import box_reader
-import phoenix
-import phoenix_page
-import phoenix_release
-import tvheadend
+from backends import phoenix, phoenix_page, tvheadend
 from box_fakes import FakePhoenixPage, FakeTvheadend, clocked_stream
+from services import phoenix_release
+from streaming import box_reader
 
 
 def setUpModule():

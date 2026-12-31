@@ -14,11 +14,9 @@ from pathlib import Path
 
 import requests
 
-import box_reader
-import channel_scan
-import channels
-import stream_check
-from channels import NO_ANSWER, SCRAMBLED, WORKING, Result
+from scanning import channel_scan, channels, stream_check
+from scanning.channels import NO_ANSWER, SCRAMBLED, WORKING, Result
+from streaming import box_reader
 
 logger = logging.getLogger(__name__)
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-import github_release
+from services import github_release
 
 REPOSITORY = 'smd81734/PhoenixDVR'
 PAGE = github_release.page(REPOSITORY)

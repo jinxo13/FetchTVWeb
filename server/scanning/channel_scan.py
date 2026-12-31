@@ -24,10 +24,10 @@ import requests
 from pyfetchtv.api.const.message_types import MessageType, MessageTypeIn
 from pyfetchtv.api.fetchtv_box_interface import RecordProgramParameters
 
-import box_reader
-import channels
-from channels import NO_DATA, NO_GUIDE, NO_SIGNAL, REFUSED, SCRAMBLED, WORKING, Result
-from stream_check import PacketAligner, StreamCheck
+from scanning import channels
+from scanning.channels import NO_DATA, NO_GUIDE, NO_SIGNAL, REFUSED, SCRAMBLED, WORKING, Result
+from scanning.stream_check import PacketAligner, StreamCheck
+from streaming import box_reader
 
 logger = logging.getLogger(__name__)
 

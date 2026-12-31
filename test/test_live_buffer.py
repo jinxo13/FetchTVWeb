@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import app
-from live_buffer import LiveBuffer
+from streaming.live_buffer import LiveBuffer
 
 
 def everything(held, size=3):

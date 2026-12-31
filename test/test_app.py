@@ -26,21 +26,15 @@ from pyfetchtv.api.json_objects.epg_channel import EpgChannel
 from pyfetchtv.api.json_objects.epg_region import EpgRegion
 
 import app
-import box_reader
-import channel_scan
-import channels
-import connection
-import discovery
-import phoenix
-import phoenix_page
-import phoenix_release
-import picture_scan
-import pvr_artwork
 import release_version
-import tvheadend
+from backends import discovery, phoenix, phoenix_page, tvheadend
 from backends import fetch as fetch_system
 from backends.fetch import FetchBackend
 from box_fakes import FakeBox, FakePhoenixPage, FakeTvheadend, clocked_stream
+from scanning import channel_scan, channels, picture_scan
+from services import phoenix_release, pvr_artwork
+from storage import saved_connection
+from streaming import box_reader
 from test_phoenix import FILM, NEWS, library
 
 
@@ -1870,10 +1864,10 @@ class SettingsTests(unittest.TestCase):
         page = self.enterContext(FakePhoenixPage())
         self.enterContext(patch.object(phoenix_page, "PORT", page.port))
         path = app.DATA_DIR / "connection.json"
-        connection.save(path, {"type": "fetch", "other": self.phoenix_form()})
+        saved_connection.save(path, {"type": "fetch", "other": self.phoenix_form()})
         self.http.post("/settings/pair/start", json={})
         self.assertEqual(self.pair().json, {"result": "paired", "version": ""})
-        saved = connection.load(path)
+        saved = saved_connection.load(path)
         self.assertEqual((saved["type"], saved["other"]["web_token"]), ("fetch", page.TOKEN))
 
     def test_not_while_a_channel_scan_runs(self):
@@ -1901,7 +1895,7 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         client.login.assert_called_once_with("code", "1234")
         self.assertNotIn("1234", response.text)
-        self.assertEqual(connection.load(app.DATA_DIR / "connection.json")["type"], "fetch")
+        self.assertEqual(saved_connection.load(app.DATA_DIR / "connection.json")["type"], "fetch")
 
     def test_a_failed_fetch_login_puts_the_old_box_back(self):
         self.http.post("/settings", json=self.phoenix_form())
@@ -2094,7 +2088,7 @@ class SettingsTests(unittest.TestCase):
     def test_find(self):
         def find(body, address="192.168.1.20"):
             return self.http.post("/settings/find", json=body, environ_base={"REMOTE_ADDR": address})
-        connection.save(app.DATA_DIR / "last-box.json", {"address": "192.0.2.10"})
+        saved_connection.save(app.DATA_DIR / "last-box.json", {"address": "192.0.2.10"})
         server = {"address": "192.0.2.10", "port": 9981, "name": "Tvheadend", "version": "4.3"}
         with patch.object(discovery, "find", return_value=[server]) as search:
             self.assertEqual(find({}).json, {"found": [server], "network": "192.168.1.0/24"})

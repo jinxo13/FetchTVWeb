@@ -2,7 +2,7 @@ import struct
 import unittest
 from unittest.mock import MagicMock, patch
 
-import discovery
+from backends import discovery
 from box_fakes import FakeHtsp
 
 

@@ -13,11 +13,10 @@ from unittest.mock import patch
 from pyfetchtv.api.const.message_types import MessageType, MessageTypeIn
 from pyfetchtv.api.fetchtv_interface import SubscriberMessage
 
-import channel_scan
-import channels
 from box_fakes import PACKET, FakeBox
-from channels import LISTED, NO_GUIDE, NO_SIGNAL, REFUSED, WORKING, Result
-from stream_check import Picture
+from scanning import channel_scan, channels
+from scanning.channels import LISTED, NO_GUIDE, NO_SIGNAL, REFUSED, WORKING, Result
+from scanning.stream_check import Picture
 
 HOME, OTHER = 'Adelaide SA', 'Sydney NSW'
 NAMES = {1: HOME, 2: OTHER, 9: 'FetchTV NSW'}

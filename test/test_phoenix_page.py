@@ -1,8 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-import phoenix_page
-import tvheadend
+from backends import phoenix_page, tvheadend
 from box_fakes import FakePhoenixPage
 
 ADDRESS = '127.0.0.1'

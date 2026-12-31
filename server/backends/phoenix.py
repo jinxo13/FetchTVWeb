@@ -29,11 +29,10 @@ from pyfetchtv.api.json_objects.recording import Recording, Recordings
 from pyfetchtv.api.json_objects.series import Series
 from pyfetchtv.api.json_objects.set_top_box import SetTopBox
 
-import phoenix_page
-import phoenix_release
-import picture_scan
-import tvheadend
+from backends import phoenix_page, tvheadend
 from backends.base import Backend
+from scanning import picture_scan
+from services import phoenix_release
 
 logger = logging.getLogger(__name__)
 
