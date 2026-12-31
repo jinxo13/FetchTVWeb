@@ -1,0 +1,176 @@
+"""The Settings page: finding, testing, saving and pairing a box."""
+import re
+
+import flask
+from flask import Blueprint, request
+
+import connections
+import replies
+import state
+from backends import discovery, fetch, phoenix, phoenix_page, tvheadend
+from storage import saved_connection
+
+bp = Blueprint('settings', __name__)
+
+SAVE_FIRST = 'Save the Phoenix box\'s settings first'
+
+
+def _settings_response(body: dict, status: int = 200):
+    """As __valid_response, but with no permission for other sites to read it"""
+    response = flask.jsonify(body)
+    response.status_code = status
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+def _phoenix_test(settings: dict) -> dict:
+    server = tvheadend.Tvheadend(settings['address'], settings['port'], settings['username'], settings['password'])
+    try:
+        return phoenix.probe(server)
+    finally:
+        server.close()
+
+
+@bp.get("/settings")
+def get_settings():
+    return _settings_response(saved_connection.public(saved_connection.load(connections.connection_file()),
+                                                 seen=saved_connection.last_box(connections.last_box_file())))
+
+
+@bp.post("/settings/test")
+def test_settings():
+    given = replies.posted()
+    if given is None:
+        return _settings_response({'error': 'Send the settings as JSON'}, 400)
+    saved = saved_connection.load(connections.connection_file())
+    try:
+        if given.get('type') != saved_connection.FETCH:
+            found = saved_connection.of_type(saved, saved_connection.PHOENIX)
+            settings = saved_connection.phoenix_settings(given, found)
+            return _settings_response(_phoenix_test(settings))
+        kept = saved_connection.of_type(saved, saved_connection.FETCH)
+        settings = saved_connection.fetch_settings(given, kept)
+    except saved_connection.SettingsError as err:
+        return _settings_response({'error': str(err)}, 400)
+    if not state.switch_lock.acquire(blocking=False):
+        return _settings_response({'error': 'The settings are being changed'}, 409)
+    try:
+        current = state.backend if state.backend is not None and state.backend.capabilities['scan_records'] else None
+        return _settings_response(fetch.probe(settings, kept, current, connections.create_client,
+                                                      saved_connection.last_box(connections.last_box_file())))
+    finally:
+        state.switch_lock.release()
+
+
+@bp.post("/settings/find")
+def find_box():
+    """Looks for boxes of the type given (Tvheadend servers unless it is fetch): the Fetch box's last address, then
+    the network given, or else the one the browser is on"""
+    given = replies.posted()
+    if given is None:
+        return _settings_response({'error': 'Send the request as JSON'}, 400)
+    asked = given.get('network') or ''
+    try:
+        network = discovery.network_of(asked or request.remote_addr or '')
+    except discovery.SearchError as err:
+        if asked:
+            return _settings_response({'error': str(err)}, 400)
+        network = None
+    last = saved_connection.last_box(connections.last_box_file())
+    addresses = [last] if last and not asked else []
+    addresses += [str(host) for host in network.hosts()] if network else []
+    if not addresses:
+        return _settings_response({'found': [], 'network': ''})
+    if not state.find_lock.acquire(blocking=False):
+        return _settings_response({'error': 'A search is already running'}, 409)
+    try:
+        if given.get('type') == saved_connection.FETCH:
+            found = discovery.find(addresses, discovery.FETCH_PORT, ask=discovery.probe_fetch)
+        else:
+            found = discovery.find(addresses)
+    finally:
+        state.find_lock.release()
+    return _settings_response({'found': found, 'network': str(network) if network else ''})
+
+
+@bp.post("/settings")
+def save_settings():
+    """Tests the settings, keeps them and switches to that box. Settings that do not work are not kept."""
+    given = replies.posted()
+    if given is None or given.get('type') not in (saved_connection.FETCH, saved_connection.PHOENIX):
+        return _settings_response({'error': 'Send the settings as JSON, with type fetch or phoenix'}, 400)
+    if not state.switch_lock.acquire(blocking=False):
+        return _settings_response({'error': 'The settings are already being changed'}, 409)
+    try:
+        if state.scanner is not None and state.scanner.running:
+            return _settings_response({'error': 'Stop the channel scan first'}, 409)
+        saved = saved_connection.load(connections.connection_file())
+        if given['type'] == saved_connection.PHOENIX:
+            found = saved_connection.of_type(saved, saved_connection.PHOENIX)
+            settings = saved_connection.phoenix_settings(given, found)
+            test = _phoenix_test(settings)
+            if not test['ok']:
+                return _settings_response({'error': test['message'], 'test': test}, 422)
+            keep = saved_connection.keep_both(settings, saved)
+            saved_connection.save(connections.connection_file(), keep)
+            state.switching = True
+            connections.connect(settings)
+        else:
+            # Fetch cannot be tried without logging in, so the box in use comes back if the login fails
+            settings = saved_connection.fetch_settings(given, saved_connection.of_type(saved, saved_connection.FETCH))
+            state.switching = True
+            connections.connect(settings)
+            if not state.backend.is_connected:
+                error = state.startup_error
+                connections.connect(saved)
+                return _settings_response({'error': 'Fetch login failed: ' + error}, 422)
+            keep = saved_connection.keep_both(settings, saved)
+            saved_connection.save(connections.connection_file(), keep)
+        seen = saved_connection.last_box(connections.last_box_file())
+        return _settings_response({'result': 'saved', **saved_connection.public(keep, seen=seen)})
+    except saved_connection.SettingsError as err:
+        return _settings_response({'error': str(err)}, 400)
+    finally:
+        state.switching = False
+        state.switch_lock.release()
+
+
+@bp.post("/settings/pair/start")
+def show_pairing_code():
+    """Has the saved Phoenix box show a code on the TV, to pair with its own web page"""
+    if replies.posted() is None:
+        return _settings_response({'error': 'Send the request as JSON'}, 400)
+    settings = saved_connection.of_type(saved_connection.load(connections.connection_file()), saved_connection.PHOENIX)
+    if not settings:
+        return _settings_response({'error': SAVE_FIRST}, 409)
+    try:
+        phoenix_page.show_code(settings['address'])
+    except phoenix_page.PageError as err:
+        return _settings_response({'error': str(err)}, 502)
+    return _settings_response({'result': 'shown'})
+
+
+@bp.post("/settings/pair")
+def pair_box():
+    """Pairs with the saved Phoenix box, given the code on the TV, and keeps the token the box gives"""
+    given = replies.posted()
+    code = (given or {}).get('code')
+    if not isinstance(code, str) or not re.fullmatch(r'\d{6}', code.strip(), re.ASCII):
+        return _settings_response({'error': 'Type the six digits shown on the TV'}, 400)
+    if not state.switch_lock.acquire(blocking=False):
+        return _settings_response({'error': 'The settings are being changed'}, 409)
+    try:
+        saved = saved_connection.load(connections.connection_file())
+        settings = saved_connection.of_type(saved, saved_connection.PHOENIX)
+        if not settings:
+            return _settings_response({'error': SAVE_FIRST}, 409)
+        token = phoenix_page.pair(settings['address'], code.strip())
+        kept = saved if saved.get('type') == saved_connection.PHOENIX else saved['other']
+        kept['web_token'] = token
+        saved_connection.save(connections.connection_file(), saved)
+        version = state.backend.use_web_token(token) if state.backend else ''
+        return _settings_response({'result': 'paired', 'version': version})
+    except phoenix_page.PageError as err:
+        return _settings_response({'error': str(err)}, 502)
+    finally:
+        state.switch_lock.release()

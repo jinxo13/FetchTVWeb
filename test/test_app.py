@@ -26,15 +26,21 @@ from pyfetchtv.api.json_objects.epg_channel import EpgChannel
 from pyfetchtv.api.json_objects.epg_region import EpgRegion
 
 import app
+import config
+import connections
 import release_version
-from backends import discovery, phoenix, phoenix_page, tvheadend
+import replies
+import security
+import state
+from backends import discovery, phoenix, phoenix_page, power, tvheadend
 from backends import fetch as fetch_system
 from backends.fetch import FetchBackend
 from box_fakes import FakeBox, FakePhoenixPage, FakeTvheadend, clocked_stream
+from routes import playing, recordings
 from scanning import channel_scan, channels, picture_scan
 from services import phoenix_release, pvr_artwork
 from storage import saved_connection
-from streaming import box_reader
+from streaming import box_reader, ffmpeg
 from test_phoenix import FILM, NEWS, library
 
 
@@ -79,7 +85,7 @@ def program_row(program_id="p1", title="News", start=1000, end=2000):
 
 def page_actions() -> dict:
     """What the page can ask to change, from www/js/api.js: {the server's function: [method, address]}"""
-    found = re.findall(r"^    (\w+): \['(\w+)', '([^']+)'\]", (app.BASE_DIR / "js/api.js").read_text(encoding="utf-8"), re.M)
+    found = re.findall(r"^    (\w+): \['(\w+)', '([^']+)'\]", (config.BASE_DIR / "js/api.js").read_text(encoding="utf-8"), re.M)
     return {name: [method, re.sub(r"{(\w+)}", r"<\1>", address)] for name, method, address in found}
 
 
@@ -103,8 +109,8 @@ class AppTestCase(unittest.TestCase):
         self.box = FetchTvBox(self.handler, box_json())
         self.client.get_boxes.return_value = {TID: self.box}
         self.client.get_box.side_effect = lambda tid: self.box if tid == TID else None
-        self.enterContext(patch.object(app, "backend", FetchBackend(self.client)))
-        self.enterContext(patch.object(app, "startup_error", "DISCONNECTED"))
+        self.enterContext(patch.object(state, "backend", FetchBackend(self.client)))
+        self.enterContext(patch.object(state, "startup_error", "DISCONNECTED"))
         with self.http.session_transaction() as session:
             session["user"] = True
 
@@ -119,14 +125,14 @@ class DeviceIdTests(unittest.TestCase):
     def setUp(self):
         folder = self.enterContext(tempfile.TemporaryDirectory())
         self.data = Path(folder) / "data"
-        self.enterContext(patch.object(app, "DATA_DIR", self.data))
+        self.enterContext(patch.object(state, "DATA_DIR", self.data))
 
     def test_restart_reuses_the_same_id_at_login(self):
-        with app.create_client() as first:
+        with connections.create_client() as first:
             saved = (self.data / "device-id").read_text().strip()
             self.assertRegex(saved, r"^[0-9a-f]{16}$")
             self.assertEqual(first.device_id, saved)
-        with patch.object(app, "new_device_id") as generate, app.create_client() as second:
+        with patch.object(connections, "new_device_id") as generate, connections.create_client() as second:
             generate.assert_not_called()
             with patch("requests.Session.request") as request:
                 request.return_value.status_code = 200
@@ -138,14 +144,14 @@ class DeviceIdTests(unittest.TestCase):
         self.data.mkdir()
         path = self.data / "device-id"
         path.write_text("  \n")
-        with patch.object(app, "new_device_id", return_value="0123456789abcdef"), patch.object(app, "FetchTV") as client:
-            app.create_client()
+        with patch.object(connections, "new_device_id", return_value="0123456789abcdef"), patch.object(connections, "FetchTV") as client:
+            connections.create_client()
             client.assert_called_once_with(ping_sec=30, device_id="0123456789abcdef")
             self.assertEqual(path.read_text().strip(), "0123456789abcdef")
 
     def test_separate_installations_have_distinct_ids(self):
-        with app.create_client() as first, patch.object(app, "DATA_DIR", self.data.parent / "other"):
-            with app.create_client() as second:
+        with connections.create_client() as first, patch.object(state, "DATA_DIR", self.data.parent / "other"):
+            with connections.create_client() as second:
                 self.assertNotEqual(first.device_id, second.device_id)
 
 
@@ -155,13 +161,13 @@ class StartupTests(unittest.TestCase):
         self.client = Mock(is_connected=False, login_error="ERR_SUSPENDED")
         self.client.login.return_value = False
         self.enterContext(patch.dict(os.environ, {"ACTIVATION_CODE": "example", "PIN": "test"}))
-        self.enterContext(patch.object(app, "backend", None))
-        self.enterContext(patch.object(app, "startup_error", "NOT_STARTED"))
+        self.enterContext(patch.object(state, "backend", None))
+        self.enterContext(patch.object(state, "startup_error", "NOT_STARTED"))
         with self.http.session_transaction() as session:
             session["user"] = True
 
     def test_rejection(self):
-        app.start_client(FetchBackend(self.client))
+        connections.start_client(FetchBackend(self.client))
         for ask in (*(partial(self.http.get, path) for path in ("/health", "/health", "/boxes")),
                     partial(act, self.http, "record_program", {})):
             response = ask()
@@ -173,20 +179,20 @@ class StartupTests(unittest.TestCase):
 
     def test_missing_credentials(self):
         del os.environ["PIN"]
-        app.start_client(FetchBackend(self.client))
+        connections.start_client(FetchBackend(self.client))
         self.client.login.assert_not_called()
         self.assertEqual(self.http.get("/health").json["error"], "MISSING_CONFIGURATION")
 
     def test_login_failure_without_a_reason(self):
         self.client.login_error = None
-        app.start_client(FetchBackend(self.client))
+        connections.start_client(FetchBackend(self.client))
         self.assertEqual(self.http.get("/health").json["error"], "LOGIN_FAILED")
 
     def test_authenticated(self):
         self.client.is_connected = True
         self.client.login.return_value = True
         self.client.get_boxes.return_value = {}
-        app.start_client(FetchBackend(self.client))
+        connections.start_client(FetchBackend(self.client))
         self.assertEqual(self.http.get("/health").status_code, 200)
         self.assertEqual(self.http.get("/boxes").json, {})
         self.assertEqual(self.http.get("/dvb_channels").json, {})
@@ -201,11 +207,11 @@ class ArtworkTests(AppTestCase):
     def use_pictures(self, picture):
         pictures = Mock(spec=pvr_artwork.PvrArtwork)
         pictures.picture.return_value = picture
-        self.enterContext(patch.object(app, "pictures", pictures))
+        self.enterContext(patch.object(state, "pictures", pictures))
         return pictures
 
     def test_off_without_fetchtv_pvr_url(self):
-        self.enterContext(patch.object(app, "pictures", None))
+        self.enterContext(patch.object(state, "pictures", None))
         self.assertEqual(self.get("/artwork_status").json, {"enabled": False})
         self.assertEqual(self.get("/artwork", title="Show").status_code, 404)
 
@@ -239,7 +245,7 @@ class ArtworkTests(AppTestCase):
         self.assertEqual(self.get("/artwork_details", title="News").status_code, 404)
 
     def test_no_details_without_fetchtv_pvr_url(self):
-        self.enterContext(patch.object(app, "pictures", None))
+        self.enterContext(patch.object(state, "pictures", None))
         self.assertEqual(self.get("/artwork_details", title="Bluey").status_code, 404)
 
     def test_needs_a_login(self):
@@ -337,11 +343,11 @@ GET /ts 401 yes yes 503
         reached = {rule.endpoint: lambda **_: "yes" for rule in rules}
         expires = int(time.time()) + 600
         link = {"terminal_id": TID, "recording_id": "1", "expires": expires,
-                "token": app.stream_token(TID, "1", expires)}
+                "token": security.stream_token(TID, "1", expires)}
         live = {"terminal_id": TID, "channel_id": "1", "expires": expires,
-                "token": app.stream_token(TID, "live-1", expires)}
+                "token": security.stream_token(TID, "live-1", expires)}
         found = []
-        with patch.dict(app.app.view_functions, reached), patch.object(app.logger, "warning"):
+        with patch.dict(app.app.view_functions, reached), patch.object(config.logger, "warning"):
             for rule in rules:
                 method = next(iter(sorted(rule.methods - {"HEAD", "OPTIONS"})))
                 address = re.sub(r"<[^>]+>", "index.html" if rule.rule == "/<path:filename>" else "1", rule.rule)
@@ -350,7 +356,7 @@ GET /ts 401 yes yes 503
                 visitor = app.app.test_client()
                 signed = "yes" if "yes" in (ask(visitor, link), ask(visitor, live)) else "no"
                 cross = ask(self.http, headers={"Sec-Fetch-Site": "cross-site"})
-                with patch.object(app, "backend", None):
+                with patch.object(state, "backend", None):
                     alone = ask(self.http)
                 found.append(f"{method} {rule.rule} {ask(visitor)} {signed} {cross} {alone}")
         self.assertEqual("\n".join(found), self.TABLE.strip())
@@ -380,14 +386,14 @@ class CrossSiteTests(AppTestCase):
 class ReadEndpointTests(AppTestCase):
     def test_the_newest_release_of_the_app(self):
         answer = {"latest": "9.0.0", "url": "https://example.com", "update": True}
-        with patch.object(app, "release_check", Mock(answer=Mock(return_value=answer))):
+        with patch.object(state, "release_check", Mock(answer=Mock(return_value=answer))):
             self.assertEqual(self.get("/app_release").json, answer)
-            with patch.object(app, "backend", None):
+            with patch.object(state, "backend", None):
                 self.assertEqual(self.get("/app_release").json, answer, "with no box connected too")
 
     def test_health(self):
-        self.assertEqual(self.get("/health").json, {"status": "authenticated", "version": app.VERSION})
-        self.assertTrue(app.VERSION)
+        self.assertEqual(self.get("/health").json, {"status": "authenticated", "version": release_version.VERSION})
+        self.assertTrue(release_version.VERSION)
 
     def test_boxes(self):
         result = self.get("/boxes").json
@@ -510,7 +516,7 @@ class ActionEndpointTests(AppTestCase):
                 self.assertEqual(self.act(name, terminal_id=TID).status_code, 400)
 
     def test_the_page_and_the_server_agree_on_the_addresses(self):
-        rules = {rule.endpoint: [next(iter(rule.methods - {"HEAD", "OPTIONS"})), rule.rule.strip("/")]
+        rules = {rule.endpoint.rpartition(".")[2]: [next(iter(rule.methods - {"HEAD", "OPTIONS"})), rule.rule.strip("/")]
                  for rule in app.app.url_map.iter_rules()}
         actions = page_actions()
         self.assertEqual(len(actions), 15)
@@ -607,7 +613,7 @@ class ActionEndpointTests(AppTestCase):
         response = self.act("delete_recordings", terminal_id=TID, recording_ids="1, 2,2,")
         self.assertEqual(response.json, {"result": "recordings deleted", "count": 2})
         self.handler.send_delete_recordings.assert_called_with(TID, [1, 2])
-        for ids in ("", "1,x", "-1", ",".join(["1"] * (app.MAX_DELETE + 1))):
+        for ids in ("", "1,x", "-1", ",".join(["1"] * (recordings.MAX_DELETE + 1))):
             self.assertEqual(self.act("delete_recordings", terminal_id=TID, recording_ids=ids).status_code, 400, ids)
         self.assertEqual(self.act("delete_recordings", terminal_id="nope", recording_ids="1").status_code, 422)
         cross = act(self.http, "delete_recordings", {"terminal_id": TID, "recording_ids": "1"}, {"Sec-Fetch-Site": "cross-site"})
@@ -644,8 +650,8 @@ class StandbyTests(AppTestCase):
 
     def setUp(self):
         super().setUp()
-        self.enterContext(patch.object(app, "STANDBY_ANSWER_SEC", 0.5))
-        self.enterContext(patch.object(app, "STANDBY_RECHECK_SEC", ()))  # no timers outliving a test
+        self.enterContext(patch.object(power, "STANDBY_ANSWER_SEC", 0.5))
+        self.enterContext(patch.object(power, "STANDBY_RECHECK_SEC", ()))  # no timers outliving a test
         self.standby = False
         self.client.messages = [published(1, SubscriberMessage(0, {}, MessageType.BOX, MessageTypeIn.BOX_FOUND, TID))]
         self.handler.send_is_alive.side_effect = self.answer
@@ -660,7 +666,7 @@ class StandbyTests(AppTestCase):
         return True
 
     def test_the_box_is_put_in_standby_and_asked_again_later(self):
-        app.STANDBY_RECHECK_SEC = (0.01,)
+        power.STANDBY_RECHECK_SEC = (0.01,)
         response = self.act("set_standby", terminal_id=TID, standby="true")
         self.assertEqual(response.json, {"result": "key sent", "standby": True})
         self.handler.send_remote_key.assert_called_once_with(TID, RemoteKey.Power)
@@ -670,7 +676,7 @@ class StandbyTests(AppTestCase):
     def test_what_the_box_said_is_logged(self):
         logging.disable(logging.NOTSET)
         self.addCleanup(logging.disable, logging.CRITICAL)
-        with self.assertLogs(app.logger, "INFO") as logs:
+        with self.assertLogs(config.logger, "INFO") as logs:
             self.act("set_standby", terminal_id=TID, standby="true")
         self.assertIn("Standby asked; the box says standby=False idle=False play_state=PLAYING",
                       [r.getMessage() for r in logs.records])
@@ -744,12 +750,12 @@ class BoxStateLogTests(unittest.TestCase):
         return FetchTvBox(MagicMock(), {**box_json(), **over})
 
     def test_power_state(self):
-        self.assertEqual(app.power_state(self.box()), "standby=False idle=False play_state=PLAYING")
-        self.assertEqual(app.power_state(self.box(standby=True, idle=True)), "standby=True idle=True play_state=PLAYING")
+        self.assertEqual(power.power_state(self.box()), "standby=False idle=False play_state=PLAYING")
+        self.assertEqual(power.power_state(self.box(standby=True, idle=True)), "standby=True idle=True play_state=PLAYING")
 
     def test_only_changes_are_logged(self):
-        log = app.BoxStateLog()
-        with self.assertLogs(app.logger, "INFO") as logs:
+        log = power.BoxStateLog()
+        with self.assertLogs(config.logger, "INFO") as logs:
             log.check([self.box()])
             log.check([self.box()])
             log.check([self.box(idle=True)])
@@ -760,8 +766,8 @@ class BoxStateLogTests(unittest.TestCase):
     def test_the_watcher_checks_until_the_boxes_can_be_read(self):
         boxes = Mock(side_effect=[RuntimeError("replaced while read")] + [{TID: self.box()}] * 1000)
         stop = threading.Event()
-        with self.assertLogs(app.logger, "INFO") as logs:
-            thread = app.BoxStateLog().watch(boxes, interval=0.01, stop=stop)
+        with self.assertLogs(config.logger, "INFO") as logs:
+            thread = power.BoxStateLog().watch(boxes, interval=0.01, stop=stop)
             for _ in range(100):
                 if boxes.call_count >= 3:
                     break
@@ -876,82 +882,82 @@ class StreamCommandTests(unittest.TestCase):
         # HD broadcasts are 1080i: browsers cannot decode interlaced H.264
         for picture in ({"progressive": False}, {"progressive": False, "height": None}, {}):
             with self.subTest(picture=picture):
-                command = app.ffmpeg_command({"codec": "h264", "video": 0, "audio": 1, "services": 1, "height": 1080,
+                command = ffmpeg.ffmpeg_command({"codec": "h264", "video": 0, "audio": 1, "services": 1, "height": 1080,
                                               **picture})
                 self.assertEqual(command[command.index("-c:v") + 1], "libx264")
                 self.assertTrue(command[command.index("-vf") + 1].startswith("yadif=0:-1:1"))
                 self.assertEqual(command[command.index("-preset") + 1], "superfast")
-        command = app.ffmpeg_command({**H264, "progressive": False})
+        command = ffmpeg.ffmpeg_command({**H264, "progressive": False})
         self.assertEqual(command[command.index("-vf") + 1], "yadif=0:-1:1,scale=-2:720")
 
     def test_standard_definition_is_converted_without_scaling(self):
-        command = app.ffmpeg_command({"codec": "mpeg2video", "video": 0, "audio": 1, "services": 1, "height": 576})
+        command = ffmpeg.ffmpeg_command({"codec": "mpeg2video", "video": 0, "audio": 1, "services": 1, "height": 576})
         self.assertEqual(command[command.index("-vf") + 1], "yadif=0:-1:1")
         self.assertEqual(command[command.index("-preset") + 1], "veryfast")
 
     def test_progressive_h264_video_is_copied(self):
-        command = app.ffmpeg_command(H264)
+        command = ffmpeg.ffmpeg_command(H264)
         self.assertEqual(command[command.index("-c:v") + 1], "copy")
         self.assertNotIn("libx264", command)
 
     def test_other_video_is_re_encoded_and_deinterlaced(self):
         for codec in ("mpeg2video", None):
             with self.subTest(codec=codec):
-                command = app.ffmpeg_command({**H264, "codec": codec})
+                command = ffmpeg.ffmpeg_command({**H264, "codec": codec})
                 self.assertEqual(command[command.index("-c:v") + 1], "libx264")
                 self.assertTrue(command[command.index("-vf") + 1].startswith("yadif=0:-1:1"))
 
     def test_exactly_the_chosen_streams_are_mapped(self):
-        command = app.ffmpeg_command({"codec": "h264", "video": 3, "audio": 5, "services": 2})
+        command = ffmpeg.ffmpeg_command({"codec": "h264", "video": 3, "audio": 5, "services": 2})
         maps = [command[i + 1] for i, arg in enumerate(command) if arg == "-map"]
         self.assertEqual(maps, ["0:3", "0:5"])
 
     def test_stream_index_zero_is_a_valid_audio_stream(self):
-        command = app.ffmpeg_command({"codec": "h264", "video": 1, "audio": 0, "services": 1})
+        command = ffmpeg.ffmpeg_command({"codec": "h264", "video": 1, "audio": 0, "services": 1})
         maps = [command[i + 1] for i, arg in enumerate(command) if arg == "-map"]
         self.assertEqual(maps, ["0:1", "0:0"])
 
     def test_a_service_without_audio_is_still_mapped(self):
-        command = app.ffmpeg_command({"codec": "h264", "video": 2, "audio": None, "services": 1})
+        command = ffmpeg.ffmpeg_command({"codec": "h264", "video": 2, "audio": None, "services": 1})
         maps = [command[i + 1] for i, arg in enumerate(command) if arg == "-map"]
         self.assertEqual(maps, ["0:2"])
 
     def test_output_is_browser_playable_fragmented_mp4_on_stdout(self):
-        command = app.ffmpeg_command(H264)
+        command = ffmpeg.ffmpeg_command(H264)
         self.assertEqual(command[command.index("-c:a") + 1], "aac")
         self.assertIn("frag_keyframe+empty_moov+default_base_moof", command)
         self.assertEqual(command[-3:], ["-f", "mp4", "pipe:1"])
 
     def test_the_recording_comes_in_on_stdin(self):
-        command = app.ffmpeg_command(H264)
+        command = ffmpeg.ffmpeg_command(H264)
         self.assertEqual(command[command.index("-i") - 2:command.index("-i") + 2], ["-f", "mpegts", "-i", "pipe:0"])
 
     def test_probe_failures_are_logged_with_the_reason(self):
         result = Mock(stdout=b"", stderr=b"Server returned 404 Not Found\n")
-        with patch.object(app.subprocess, "run", return_value=result), \
-                patch.object(app.logger, "warning") as warning:
-            self.assertIsNone(app.probe_streams("http://box/x"))
+        with patch.object(subprocess, "run", return_value=result), \
+                patch.object(config.logger, "warning") as warning:
+            self.assertIsNone(ffmpeg.probe_streams("http://box/x"))
         self.assertIn("404", str(warning.call_args))
 
     def test_a_probe_that_finds_no_video_is_logged(self):
         result = Mock(stdout=b'{"streams": []}', stderr=b"nothing")
-        with patch.object(app.subprocess, "run", return_value=result), patch.object(app.logger, "warning") as warning:
-            self.assertIsNone(app.probe_streams("http://box/x"))
+        with patch.object(subprocess, "run", return_value=result), patch.object(config.logger, "warning") as warning:
+            self.assertIsNone(ffmpeg.probe_streams("http://box/x"))
         self.assertIn("no video", str(warning.call_args))
 
     def test_only_its_input_pipe_is_allowed(self):
-        command = app.ffmpeg_command(H264)
+        command = ffmpeg.ffmpeg_command(H264)
         self.assertEqual(command[command.index("-protocol_whitelist") + 1], "pipe")
 
     def test_a_single_service_stream_is_read_from_the_stream_list(self):
         info = {"streams": [stream(0, "video", "h264"), stream(1, "audio")]}
-        self.assertEqual(app.pick_streams(info), {"codec": "h264", "video": 0, "audio": 1, "services": 1,
+        self.assertEqual(ffmpeg.pick_streams(info), {"codec": "h264", "video": 0, "audio": 1, "services": 1,
                                                   "progressive": False, "height": None})
         info = {"streams": [stream(0, "video", "h264", field_order="progressive", height=720), stream(1, "audio")]}
-        self.assertTrue(app.pick_streams(info)["progressive"])
-        self.assertEqual(app.pick_streams(info)["height"], 720)
+        self.assertTrue(ffmpeg.pick_streams(info)["progressive"])
+        self.assertEqual(ffmpeg.pick_streams(info)["height"], 720)
         info = {"streams": [stream(0, "video", "h264", field_order="tt", height=1080)]}
-        self.assertFalse(app.pick_streams(info)["progressive"])
+        self.assertFalse(ffmpeg.pick_streams(info)["progressive"])
 
     def test_the_first_service_with_video_is_played_with_its_own_audio(self):
         info = {"streams": [], "programs": [
@@ -959,28 +965,28 @@ class StreamCommandTests(unittest.TestCase):
             {"streams": [stream(4, "video", "mpeg2video"), stream(5, "audio"), stream(6, "audio")]},
             {"streams": [stream(7, "video", "h264"), stream(8, "audio")]},
         ]}
-        self.assertEqual(app.pick_streams(info), {"codec": "mpeg2video", "video": 4, "audio": 5, "services": 2,
+        self.assertEqual(ffmpeg.pick_streams(info), {"codec": "mpeg2video", "video": 4, "audio": 5, "services": 2,
                                                   "progressive": False, "height": None})
 
     def test_no_video_gives_none(self):
-        self.assertIsNone(app.pick_streams({"streams": [stream(0, "audio")]}))
-        self.assertIsNone(app.pick_streams({"streams": [], "programs": [{"streams": []}]}))
-        self.assertIsNone(app.pick_streams({}))
+        self.assertIsNone(ffmpeg.pick_streams({"streams": [stream(0, "audio")]}))
+        self.assertIsNone(ffmpeg.pick_streams({"streams": [], "programs": [{"streams": []}]}))
+        self.assertIsNone(ffmpeg.pick_streams({}))
 
     def test_probe_reads_the_streams(self):
         result = Mock(stdout=json.dumps({"streams": [stream(0, "video", "h264")]}).encode())
-        with patch.object(app.subprocess, "run", return_value=result) as run:
-            self.assertEqual(app.probe_streams("http://box/x"),
+        with patch.object(subprocess, "run", return_value=result) as run:
+            self.assertEqual(ffmpeg.probe_streams("http://box/x"),
                              {"codec": "h264", "video": 0, "audio": None, "services": 1, "progressive": False,
                               "height": None})
-        self.assertEqual(run.call_args.kwargs["timeout"], app.PROBE_TIMEOUT_SEC)
+        self.assertEqual(run.call_args.kwargs["timeout"], config.PROBE_TIMEOUT_SEC)
         self.assertIn("-show_programs", run.call_args.args[0])
 
     def test_probe_warns_when_several_services_have_video(self):
         info = {"programs": [{"streams": [stream(0, "video")]}, {"streams": [stream(1, "video")]}]}
-        with patch.object(app.subprocess, "run", return_value=Mock(stdout=json.dumps(info).encode())):
-            with patch.object(app.logger, "warning") as warning:
-                app.probe_streams("http://box/x")
+        with patch.object(subprocess, "run", return_value=Mock(stdout=json.dumps(info).encode())):
+            with patch.object(config.logger, "warning") as warning:
+                ffmpeg.probe_streams("http://box/x")
         warning.assert_called_once()
 
     def test_probe_failures_give_none(self):
@@ -988,12 +994,12 @@ class StreamCommandTests(unittest.TestCase):
                         {"return_value": Mock(stdout=b"not json")}, {"return_value": Mock(stdout=b"{}")},
                         {"return_value": Mock(stdout=b"[]")}, {"return_value": Mock(stdout=b"null")},
                         {"return_value": Mock(stdout=b'{"streams": []}')}):
-            with self.subTest(outcome=outcome), patch.object(app.subprocess, "run", **outcome):
-                self.assertIsNone(app.probe_streams("http://box/x"))
+            with self.subTest(outcome=outcome), patch.object(subprocess, "run", **outcome):
+                self.assertIsNone(ffmpeg.probe_streams("http://box/x"))
 
     def test_release_once(self):
         release = Mock()
-        once = app.release_once(release)
+        once = ffmpeg.release_once(release)
         once()
         once()
         release.assert_called_once()
@@ -1005,8 +1011,8 @@ class FfmpegErrorLogTests(unittest.TestCase):
             kwargs["stderr"].write(complaint)
             return FakeProcess(video)
         release = Mock()
-        with patch.object(app.subprocess, "Popen", side_effect=popen), patch.object(app.logger, "warning") as warning:
-            list(app.run_ffmpeg(["ffmpeg"], release, iter([])))
+        with patch.object(subprocess, "Popen", side_effect=popen), patch.object(config.logger, "warning") as warning:
+            list(ffmpeg.run_ffmpeg(["ffmpeg"], release, iter([])))
         release.assert_called_once()
         return warning
 
@@ -1021,7 +1027,7 @@ class FfmpegErrorLogTests(unittest.TestCase):
 class FeedTests(unittest.TestCase):
     def test_the_recording_is_copied_into_ffmpeg(self):
         pipe = FakeInput()
-        app.feed(iter([b"ab", b"cd"]), pipe)
+        ffmpeg.feed(iter([b"ab", b"cd"]), pipe)
         self.assertEqual(pipe.written, b"abcd")
 
     def test_ffmpeg_stopping_ends_the_copy_and_closes_the_recording(self):
@@ -1035,7 +1041,7 @@ class FeedTests(unittest.TestCase):
                 closed.append(True)
         pipe = Mock()
         pipe.write.side_effect = BrokenPipeError()
-        app.feed(recording(), pipe)
+        ffmpeg.feed(recording(), pipe)
         self.assertEqual(closed, [True])
         pipe.close.assert_called_once()
 
@@ -1044,8 +1050,8 @@ class FeedTests(unittest.TestCase):
             yield b"x"
             raise box_reader.BoxReadError("ended early")
         pipe = FakeInput()
-        with patch.object(app.logger, "warning") as warning:
-            app.feed(recording(), pipe)
+        with patch.object(config.logger, "warning") as warning:
+            ffmpeg.feed(recording(), pipe)
         self.assertIn("ended early", str(warning.call_args))
         self.assertEqual(pipe.written, b"x")
 
@@ -1054,14 +1060,14 @@ class StreamTests(AppTestCase):
     def setUp(self):
         super().setUp()
         self.slots = threading.BoundedSemaphore(1)
-        self.enterContext(patch.object(app, "stream_slots", self.slots))
-        self.enterContext(patch.object(app.shutil, "which", return_value="/usr/bin/ffmpeg"))
-        self.enterContext(patch.object(app, "probe_streams", return_value=H264))
-        self.opened = self.enterContext(patch.object(app.box_reader, "open_recording",
+        self.enterContext(patch.object(state, "stream_slots", self.slots))
+        self.enterContext(patch.object(shutil, "which", return_value="/usr/bin/ffmpeg"))
+        self.enterContext(patch.object(ffmpeg, "probe_streams", return_value=H264))
+        self.opened = self.enterContext(patch.object(box_reader, "open_recording",
                                                      return_value=(100, iter([b"ts-data"]))))
 
     def stream(self, process, **params):
-        with patch.object(app.subprocess, "Popen", return_value=process) as popen:
+        with patch.object(subprocess, "Popen", return_value=process) as popen:
             result = self.get("/stream", terminal_id=TID, recording_id="1", **params)
             body = result.get_data()
         return result, body, popen
@@ -1072,20 +1078,20 @@ class StreamTests(AppTestCase):
         self.assertEqual(body, b"mp4-bytes" * 100)
         self.assertEqual(result.content_type, "video/mp4")
         self.assertEqual(result.headers["Cache-Control"], "no-store")
-        self.assertEqual(popen.call_args.args[0], app.ffmpeg_command(H264))
+        self.assertEqual(popen.call_args.args[0], ffmpeg.ffmpeg_command(H264))
         self.assertEqual(self.opened.call_args.args, (DLNA + "7.mpg", 0))
         self.assertTrue(process.killed and process.waited)
 
     def test_starting_part_way_through(self):
         timeline = Mock()
         timeline.offset_for.return_value = 18800
-        with patch.object(app.box_reader, "timeline", return_value=timeline):
+        with patch.object(box_reader, "timeline", return_value=timeline):
             self.stream(FakeProcess(b"x"), start="61.5")
         timeline.offset_for.assert_called_once_with(61.5)
         self.assertEqual(self.opened.call_args.args, (DLNA + "7.mpg", 18800))
 
     def test_a_recording_that_cannot_be_seeked_plays_from_the_start(self):
-        with patch.object(app.box_reader, "timeline", return_value=None):
+        with patch.object(box_reader, "timeline", return_value=None):
             self.stream(FakeProcess(b"x"), start="30")
         self.assertEqual(self.opened.call_args.args, (DLNA + "7.mpg", 0))
 
@@ -1105,7 +1111,7 @@ class StreamTests(AppTestCase):
 
     def test_the_slot_is_released_when_the_browser_never_reads(self):
         process = FakeProcess(b"x" * 1000)
-        with patch.object(app.subprocess, "Popen", return_value=process):
+        with patch.object(subprocess, "Popen", return_value=process):
             result = self.http.get("/stream", query_string={"terminal_id": TID, "recording_id": "1"},
                                    buffered=False)
             self.assertEqual(result.status_code, 200)
@@ -1115,7 +1121,7 @@ class StreamTests(AppTestCase):
 
     def test_ffmpeg_is_stopped_when_the_browser_goes_away(self):
         process = FakeProcess(b"x" * 1000)
-        with patch.object(app.subprocess, "Popen", return_value=process), patch.object(app, "STREAM_CHUNK_SIZE", 10):
+        with patch.object(subprocess, "Popen", return_value=process), patch.object(config, "STREAM_CHUNK_SIZE", 10):
             result = self.http.get("/stream", query_string={"terminal_id": TID, "recording_id": "1"},
                                    buffered=False)
             iterator = iter(result.response)
@@ -1126,7 +1132,7 @@ class StreamTests(AppTestCase):
 
     def test_too_many_streams(self):
         self.slots.acquire()
-        with patch.object(app.subprocess, "Popen") as popen, patch.object(app, "STREAM_WAIT_SEC", 0.05):
+        with patch.object(subprocess, "Popen") as popen, patch.object(config, "STREAM_WAIT_SEC", 0.05):
             response = self.get("/stream", terminal_id=TID, recording_id="1")
         self.assertEqual(response.status_code, 429)
         popen.assert_not_called()
@@ -1141,19 +1147,19 @@ class StreamTests(AppTestCase):
         self.assertGreaterEqual(time.monotonic() - started, 0.15)
 
     def test_a_failure_starting_releases_the_slot(self):
-        with patch.object(app, "probe_streams", side_effect=RuntimeError("boom")):
+        with patch.object(ffmpeg, "probe_streams", side_effect=RuntimeError("boom")):
             self.assertEqual(self.get("/stream", terminal_id=TID, recording_id="1").status_code, 500)
         self.assertTrue(self.slots.acquire(blocking=False))
 
     def test_a_recording_that_cannot_be_read_yet_is_a_retryable_error(self):
-        with patch.object(app, "probe_streams", return_value=None), patch.object(app.subprocess, "Popen") as popen:
+        with patch.object(ffmpeg, "probe_streams", return_value=None), patch.object(subprocess, "Popen") as popen:
             response = self.get("/stream", terminal_id=TID, recording_id="1")
         self.assertEqual(response.status_code, 502)
         popen.assert_not_called()
         self.assertTrue(self.slots.acquire(blocking=False), "the slot is given back")
 
     def test_without_ffmpeg(self):
-        with patch.object(app.shutil, "which", return_value=None):
+        with patch.object(shutil, "which", return_value=None):
             response = self.get("/stream", terminal_id=TID, recording_id="1")
         self.assertEqual(response.status_code, 501)
         self.assertIn("ffmpeg", response.json["error"])
@@ -1266,9 +1272,9 @@ class LoginTests(unittest.TestCase):
         self.http = app.app.test_client()
         self.client = Mock(is_connected=True, login_error=None)
         self.client.get_boxes.return_value = {}
-        self.enterContext(patch.object(app, "backend", FetchBackend(self.client)))
+        self.enterContext(patch.object(state, "backend", FetchBackend(self.client)))
         self.enterContext(patch.dict(os.environ, {"PIN": "0123", "WEB_PASSWORD": GOOD}))
-        self.enterContext(patch.object(app, "login_guard", app.LoginGuard()))
+        self.enterContext(patch.object(security, "login_guard", security.LoginGuard()))
 
     def login(self, password, address="192.0.2.20"):
         return self.http.post("/login", data={"password": password}, environ_base={"REMOTE_ADDR": address})
@@ -1309,45 +1315,45 @@ class LoginTests(unittest.TestCase):
         self.assertEqual(self.login("0123").headers["Location"], "login?error=password")
 
     def test_without_a_password_configured_nobody_can_log_in(self):
-        with patch.dict(os.environ, {"WEB_PASSWORD": ""}), patch.object(app.logger, "error") as error:
+        with patch.dict(os.environ, {"WEB_PASSWORD": ""}), patch.object(config.logger, "error") as error:
             self.assertEqual(self.login("").headers["Location"], "login?error=unset")
             self.assertEqual(self.login("0123").headers["Location"], "login?error=unset")
         self.assertEqual(error.call_count, 2)
         self.assertEqual(self.http.get("/boxes").status_code, 401)
 
     def test_the_password_is_checked_at_startup(self):
-        with patch.object(app.logger, "error") as error, patch.object(app.logger, "warning") as warning:
+        with patch.object(config.logger, "error") as error, patch.object(config.logger, "warning") as warning:
             with patch.dict(os.environ, {"WEB_PASSWORD": ""}):
-                app.check_web_password()
+                security.check_web_password()
             self.assertEqual((error.call_count, warning.call_count), (1, 0))
             with patch.dict(os.environ, {"WEB_PASSWORD": "short"}):
-                app.check_web_password()
+                security.check_web_password()
             self.assertEqual((error.call_count, warning.call_count), (1, 1))
-            app.check_web_password()
+            security.check_web_password()
             self.assertEqual((error.call_count, warning.call_count), (1, 1))
 
     def test_too_many_wrong_passwords_lock_the_address_out(self):
-        for _ in range(app.LOGIN_FAILURES_PER_ADDRESS):
+        for _ in range(config.LOGIN_FAILURES_PER_ADDRESS):
             self.login(BAD)
         self.assertEqual(self.login(GOOD).headers["Location"], "login?error=locked")
         self.assertEqual(self.login(GOOD, "192.0.2.21").headers["Location"], "index.html")
 
     def test_too_many_wrong_passwords_from_everywhere_lock_everyone_out(self):
-        for i in range(app.LOGIN_FAILURES_IN_ALL):
+        for i in range(config.LOGIN_FAILURES_IN_ALL):
             self.login(BAD, f"192.0.2.{100 + i}")
         self.assertEqual(self.login(GOOD, "192.0.2.50").headers["Location"], "login?error=locked")
 
     def test_the_lockout_ends(self):
         clock = [1000.0]
-        guard = app.LoginGuard(lambda: clock[0])
-        for _ in range(app.LOGIN_FAILURES_PER_ADDRESS):
+        guard = security.LoginGuard(lambda: clock[0])
+        for _ in range(config.LOGIN_FAILURES_PER_ADDRESS):
             guard.failed("a")
         self.assertTrue(guard.locked("a"))
-        clock[0] += app.LOGIN_LOCKOUT_SEC
+        clock[0] += config.LOGIN_LOCKOUT_SEC
         self.assertFalse(guard.locked("a"))
 
     def test_a_good_login_clears_the_count(self):
-        for _ in range(app.LOGIN_FAILURES_PER_ADDRESS - 1):
+        for _ in range(config.LOGIN_FAILURES_PER_ADDRESS - 1):
             self.login(BAD)
         self.login(GOOD)
         self.login(BAD)
@@ -1374,7 +1380,7 @@ class ForwardedForTests(unittest.TestCase):
             environ["HTTP_X_FORWARDED_FOR"] = forwarded
         if proto is not None:
             environ["HTTP_X_FORWARDED_PROTO"] = proto
-        app.ForwardedFor(inner, app.trusted_networks(networks))(environ, None)
+        security.ForwardedFor(inner, security.trusted_networks(networks))(environ, None)
         return seen["address"], seen["scheme"]
 
     def test_a_trusted_proxy_passes_on_the_client(self):
@@ -1395,19 +1401,19 @@ class ForwardedForTests(unittest.TestCase):
         self.assertEqual(self.seen("198.51.100.0/24", self.PROXY, "198.51.100.8")[0], self.PROXY)
 
     def test_the_setting(self):
-        self.assertEqual([str(n) for n in app.trusted_networks(" 172.16.0.0/12, 198.51.100.5 ,,")],
+        self.assertEqual([str(n) for n in security.trusted_networks(" 172.16.0.0/12, 198.51.100.5 ,,")],
                          ["172.16.0.0/12", "198.51.100.5/32"])
-        with patch.object(app.logger, "error") as error:
-            self.assertEqual([str(n) for n in app.trusted_networks("caddy, 10.0.0.0/8")], ["10.0.0.0/8"])
+        with patch.object(config.logger, "error") as error:
+            self.assertEqual([str(n) for n in security.trusted_networks("caddy, 10.0.0.0/8")], ["10.0.0.0/8"])
         error.assert_called_once()
 
     def test_lockouts_count_the_client_behind_the_proxy(self):
-        guard = app.LoginGuard()
+        guard = security.LoginGuard()
         http = app.app.test_client()
-        with patch.object(app, "login_guard", guard), patch.dict(os.environ, {"WEB_PASSWORD": GOOD}), \
-                patch.object(app.app, "wsgi_app", app.ForwardedFor(app.app.wsgi_app, app.trusted_networks(
+        with patch.object(security, "login_guard", guard), patch.dict(os.environ, {"WEB_PASSWORD": GOOD}), \
+                patch.object(app.app, "wsgi_app", security.ForwardedFor(app.app.wsgi_app, security.trusted_networks(
                     "198.51.100.0/24"))):
-            for _ in range(app.LOGIN_FAILURES_PER_ADDRESS):
+            for _ in range(config.LOGIN_FAILURES_PER_ADDRESS):
                 http.post("/login", data={"password": BAD}, environ_base={"REMOTE_ADDR": self.PROXY},
                           headers={"X-Forwarded-For": "192.0.2.20"})
             other = http.post("/login", data={"password": GOOD}, environ_base={"REMOTE_ADDR": self.PROXY},
@@ -1424,30 +1430,30 @@ class StreamTokenTests(AppTestCase):
 
     def test_a_secret_key_from_the_environment_signs_links_too(self):
         # SECRET_KEY in .env is text, the random default is bytes
-        with patch.dict(app.app.config, {"SECRET_KEY": "text from .env"}):
-            url = app.signed_stream_url(TID, "1")
+        with patch.object(config, "SECRET_KEY", "text from .env"):
+            url = security.signed_stream_url(TID, "1")
             args = dict(part.split("=", 1) for part in url.split("?", 1)[1].split("&"))
             args = {key: urllib.parse.unquote(value) for key, value in args.items()}
-            self.assertTrue(app.valid_stream_token(args))
+            self.assertTrue(security.valid_stream_token(args))
     def test_a_signed_link_plays_without_a_login(self):
-        url = app.signed_stream_url(TID, "1")
-        with patch.object(app.shutil, "which", return_value="/usr/bin/ffmpeg"), \
-                patch.object(app, "probe_streams", return_value=None):
+        url = security.signed_stream_url(TID, "1")
+        with patch.object(shutil, "which", return_value="/usr/bin/ffmpeg"), \
+                patch.object(ffmpeg, "probe_streams", return_value=None):
             response = self.logged_out().get("/" + url + "&start=30")
         # let in: it got as far as reading the recording
         self.assertEqual(response.json, {"error": "The recording cannot be read from the box yet"})
 
     def test_bad_or_expired_links_are_refused(self):
-        url = app.signed_stream_url(TID, "1")
+        url = security.signed_stream_url(TID, "1")
         for changed in (url.replace("recording_id=1", "recording_id=2"), url[:-4] + "0000",
                         url.replace("expires=", "expires=x"), "stream?terminal_id=a&recording_id=1"):
             with self.subTest(url=changed):
                 self.assertEqual(self.logged_out().get("/" + changed).status_code, 401)
-        with patch.object(app.time, "time", return_value=time.time() + app.STREAM_TOKEN_SEC + 5):
+        with patch.object(time, "time", return_value=time.time() + config.STREAM_TOKEN_SEC + 5):
             self.assertEqual(self.logged_out().get("/" + url).status_code, 401)
 
     def test_links_only_play(self):
-        url = app.signed_stream_url(TID, "1")
+        url = security.signed_stream_url(TID, "1")
         query = url.split("?", 1)[1]
         self.assertEqual(self.logged_out().get("/download?" + query).status_code, 401)
 
@@ -1458,7 +1464,7 @@ class OwnPlayerTests(BoxFolderTestCase):
     def setUp(self):
         super().setUp()
         # the test client leaves answers open, which would use up the real slots
-        self.enterContext(patch.object(app, "direct_slots", threading.BoundedSemaphore(50)))
+        self.enterContext(patch.object(state, "direct_slots", threading.BoundedSemaphore(50)))
         self.data = clocked_stream(10)
         self.add_recording("7", self.data, seriesNumber="2", episodeNumber="3", episodeTitle="Pilot")
 
@@ -1470,11 +1476,11 @@ class OwnPlayerTests(BoxFolderTestCase):
         self.assertEqual(lines[:2], ["#EXTM3U", "#EXTINF:-1,Show: One - S2E3 - Pilot"])
         self.assertTrue(lines[2].startswith("http://localhost/ts?terminal_id="), "a full link, for the player")
         query = dict(urllib.parse.parse_qsl(lines[2].split("?", 1)[1]))
-        self.assertTrue(app.valid_stream_token(query))
+        self.assertTrue(security.valid_stream_token(query))
         self.assertEqual(self.get("/play.m3u", terminal_id=TID, recording_id="9").status_code, 422)
 
     def test_the_whole_recording_exactly_without_a_login(self):
-        url = app.signed_stream_url(TID, "1", "ts")
+        url = security.signed_stream_url(TID, "1", "ts")
         result = app.app.test_client().get("/" + url)
         self.assertEqual(result.status_code, 200)
         self.assertEqual(result.get_data(), self.data)
@@ -1495,15 +1501,15 @@ class OwnPlayerTests(BoxFolderTestCase):
 
     def test_only_so_many_play_at_once(self):
         ask = {"path": "/ts", "query_string": {"terminal_id": TID, "recording_id": "1"}}
-        with patch.object(app, "direct_slots", threading.BoundedSemaphore(1)), \
-                patch.object(app, "STREAM_WAIT_SEC", 0.01):
+        with patch.object(state, "direct_slots", threading.BoundedSemaphore(1)), \
+                patch.object(config, "STREAM_WAIT_SEC", 0.01):
             with self.http.get(**ask) as playing:
                 self.assertEqual(playing.status_code, 200)
                 self.assertEqual(self.http.get(**ask).status_code, 429)
             # each way an answer can end lets the next one play
             self.http.head(**ask).close()
             self.http.get("/ts", query_string={"terminal_id": TID, "recording_id": "9"}).close()
-            with patch.object(app.box_reader, "open_recording", side_effect=ZeroDivisionError), \
+            with patch.object(box_reader, "open_recording", side_effect=ZeroDivisionError), \
                     patch.dict(app.app.config, PROPAGATE_EXCEPTIONS=False):
                 self.assertEqual(self.http.get(**ask).status_code, 500)
             with self.http.get(**ask) as again:
@@ -1537,19 +1543,19 @@ class OwnPlayerTests(BoxFolderTestCase):
             if failure:
                 raise failure
             return real(url)
-        with patch.object(app.box_reader, "recording_size", side_effect=size), \
-                patch.object(app, "READY_POLL_SEC", 0.01):
+        with patch.object(box_reader, "recording_size", side_effect=size), \
+                patch.object(config, "READY_POLL_SEC", 0.01):
             result = self.get("/ts", terminal_id=TID, recording_id="1")
         self.assertEqual(result.status_code, 200)
         self.assertEqual(result.get_data(), self.data)
 
     def test_a_recording_that_never_appears_is_reported(self):
         self.fake.status = 404
-        with patch.object(app, "READY_WAIT_SEC", 0.05), patch.object(app, "READY_POLL_SEC", 0.01):
+        with patch.object(config, "READY_WAIT_SEC", 0.05), patch.object(config, "READY_POLL_SEC", 0.01):
             self.assertEqual(self.get("/ts", terminal_id=TID, recording_id="1").status_code, 502)
 
     def test_the_signed_link_is_only_for_playing(self):
-        query = app.signed_stream_url(TID, "1", "ts").split("?", 1)[1]
+        query = security.signed_stream_url(TID, "1", "ts").split("?", 1)[1]
         self.assertEqual(app.app.test_client().get("/play.m3u?" + query).status_code, 401)
         self.assertEqual(app.app.test_client().get("/download?" + query).status_code, 401)
 
@@ -1575,7 +1581,7 @@ class StreamInfoTests(BoxFolderTestCase):
     def test_advertisement_breaks_come_from_the_marker_file(self):
         self.add_recording("7", clocked_stream(30))
         self.assertEqual(self.get("/stream_info", terminal_id=TID, recording_id="1").json["breaks"], [])
-        with TemporaryDirectory() as folder, patch.object(app, "DATA_DIR", Path(folder)):
+        with TemporaryDirectory() as folder, patch.object(state, "DATA_DIR", Path(folder)):
             (Path(folder) / "adbreaks").mkdir()
             (Path(folder) / "adbreaks" / "1.edl").write_text(
                 "700.5\t900.25\t0\n100 160 3\nnot a line\n10\n1085.72 1087.16 0\n50 inf 0\n", encoding="utf-8")
@@ -1588,7 +1594,7 @@ class StreamInfoTests(BoxFolderTestCase):
     def test_how_far_it_was_watched_is_remembered(self):
         self.add_recording("7", clocked_stream(30))
         query = {"terminal_id": TID, "recording_id": "1"}
-        with TemporaryDirectory() as folder, patch.object(app, "DATA_DIR", Path(folder)):
+        with TemporaryDirectory() as folder, patch.object(state, "DATA_DIR", Path(folder)):
             self.assertIsNone(self.get("/stream_info", **query).json["resume"])
             self.assertEqual(self.act("save_position", position="300", duration="3000", **query).status_code, 200)
             self.assertEqual(self.get("/stream_info", **query).json["resume"], 300)
@@ -1614,8 +1620,8 @@ class StreamInfoTests(BoxFolderTestCase):
 
 class FilenameTests(unittest.TestCase):
     def test_create_valid_filename(self):
-        self.assertEqual(app.create_valid_filename('  A<b>:"c"/d\\e|f?g*h\ti  '), "Abcdefgh_i")
-        self.assertEqual(len(app.create_valid_filename("x" * 400)), app.MAX_FILENAME)
+        self.assertEqual(replies.create_valid_filename('  A<b>:"c"/d\\e|f?g*h\ti  '), "Abcdefgh_i")
+        self.assertEqual(len(replies.create_valid_filename("x" * 400)), replies.MAX_FILENAME)
 
 
 
@@ -1625,9 +1631,9 @@ class ChannelEndpointTests(AppTestCase):
     def setUp(self):
         super().setUp()
         folder = self.enterContext(tempfile.TemporaryDirectory())
-        self.enterContext(patch.object(app, "DATA_DIR", Path(folder)))
-        self.enterContext(patch.object(app, "channel_settings", None))
-        self.enterContext(patch.object(app, "scanner", None))
+        self.enterContext(patch.object(state, "DATA_DIR", Path(folder)))
+        self.enterContext(patch.object(state, "channel_settings", None))
+        self.enterContext(patch.object(state, "scanner", None))
         tv = {"channel_type": "Television", "is_recordable": True, "is_visible": True, "multiplex": "m", "service_id": 1}
         self.channels = {
             "1": SimpleNamespace(id="1", number=6, name="7", epg_id=70, high_definition=False, regions=[1], **tv),
@@ -1635,7 +1641,7 @@ class ChannelEndpointTests(AppTestCase):
             "3": SimpleNamespace(id="3", number=20, name="ABC HD", epg_id=20, high_definition=True, regions=[1], **tv),
         }
         self.box_stub = SimpleNamespace(dvb_channels=self.channels)
-        self.enterContext(patch.object(app, "__first_box", return_value=self.box_stub))
+        self.enterContext(patch.object(replies, "first_box", return_value=self.box_stub))
         self.client.epg_regions = {"1": EpgRegion(["SA", "Adelaide"], "1"), "2": EpgRegion(["NSW", "Sydney"], "2")}
         self.client.epg_channels = {"70": object(), "20": object()}
 
@@ -1660,20 +1666,20 @@ class ChannelEndpointTests(AppTestCase):
         self.assertEqual(reply.get_json()["favourites"], ["20", "10"])
         self.act("set_favourite", epg_id="20", favourite="false")
         self.assertEqual(self.get("/channels").get_json()["favourites"], ["10"])
-        self.assertEqual(channels.ChannelSettings(app.DATA_DIR / "channels.json").favourites, ["10"])
+        self.assertEqual(channels.ChannelSettings(state.DATA_DIR / "channels.json").favourites, ["10"])
         for bad in ({}, {"epg_id": "1"}, {"epg_id": "x" * 65, "favourite": "true"}):
             self.assertEqual(self.act("set_favourite", **bad).status_code, 400, bad)
         with patch.object(channels.ChannelSettings, "_save", side_effect=OSError("full")):
             self.assertEqual(self.act("set_favourite", epg_id="1", favourite="true").status_code, 500)
 
     def test_only_what_has_not_been_tested_can_be_asked_for(self):
-        app.channel_settings = channels.ChannelSettings(app.DATA_DIR / "channels.json")
+        state.channel_settings = channels.ChannelSettings(state.DATA_DIR / "channels.json")
         with patch.object(channel_scan.ChannelScan, "start", return_value=True) as start:
             self.assertEqual(self.act("start_channel_scan", untested="true").status_code, 200)
             everything = start.call_args.args[2]
             self.assertTrue(everything)
             done = sorted(everything)[0]
-            app.channel_settings.set_results([channels.Result(done, "1", "One", 0, False, [], status="working")], True)
+            state.channel_settings.set_results([channels.Result(done, "1", "One", 0, False, [], status="working")], True)
             self.act("start_channel_scan", untested="true")
             self.assertEqual(start.call_args.args[2], everything - {done})
 
@@ -1691,8 +1697,8 @@ class ChannelEndpointTests(AppTestCase):
         self.assertFalse(self.get("/channel_scan").get_json()["running"])
 
     def test_scan_results_can_be_forgotten_but_not_mid_scan(self):
-        app.channel_settings = channels.ChannelSettings(app.DATA_DIR / "channels.json")
-        app.channel_settings.set_results([channels.Result("1", "6", "7", 70, False, [], status="working")], True)
+        state.channel_settings = channels.ChannelSettings(state.DATA_DIR / "channels.json")
+        state.channel_settings.set_results([channels.Result("1", "6", "7", 70, False, [], status="working")], True)
         self.assertEqual(self.get("/channels").get_json()["source"], "scan")
         with patch.object(channel_scan.ChannelScan, "running", new=True):
             self.assertEqual(self.act("forget_channel_scan").status_code, 409)
@@ -1704,7 +1710,7 @@ class ChannelEndpointTests(AppTestCase):
         self.assertEqual(response.status_code, 403)
 
     def test_no_box(self):
-        with patch.object(app, "__first_box", return_value=None):
+        with patch.object(replies, "first_box", return_value=None):
             self.assertEqual(self.get("/channels").status_code, 422)
             self.assertEqual(self.act("start_channel_scan").status_code, 422)
 
@@ -1714,13 +1720,13 @@ class WholeNumberTests(unittest.TestCase):
         for given, expected, reported in (("", 2, False), (" 5 ", 5, False), ("1", 1, False),
                                           ("0", 2, True), ("-1", 2, True), ("two", 2, True)):
             with self.subTest(given), patch.dict(os.environ, MAX_STREAMS=given), \
-                    patch.object(app.logger, "error") as error:
-                self.assertEqual(app.whole_number("MAX_STREAMS", 2, 1), expected)
+                    patch.object(config.logger, "error") as error:
+                self.assertEqual(config.whole_number("MAX_STREAMS", 2, 1), expected)
                 self.assertEqual(error.called, reported)
 
     def test_no_live_buffer_can_be_asked_for(self):
         with patch.dict(os.environ, LIVE_BUFFER_MB="0"):
-            self.assertEqual(app.whole_number("LIVE_BUFFER_MB", 4096, 0), 0)
+            self.assertEqual(config.whole_number("LIVE_BUFFER_MB", 4096, 0), 0)
 
 
 class ReleaseVersionTests(unittest.TestCase):
@@ -1748,19 +1754,19 @@ class SettingsTests(unittest.TestCase):
     def setUp(self):
         self.http = app.app.test_client()
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(patch.object(app, "DATA_DIR", folder))
-        self.enterContext(patch.object(app, "backend", None))
+        self.enterContext(patch.object(state, "DATA_DIR", folder))
+        self.enterContext(patch.object(state, "backend", None))
         # the test client leaves answers open, which would use up the real slots
-        self.enterContext(patch.object(app, "direct_slots", threading.BoundedSemaphore(50)))
-        self.enterContext(patch.object(app, "scanner", None))
-        self.enterContext(patch.object(app, "startup_error", "NOT_STARTED"))
+        self.enterContext(patch.object(state, "direct_slots", threading.BoundedSemaphore(50)))
+        self.enterContext(patch.object(state, "scanner", None))
+        self.enterContext(patch.object(state, "startup_error", "NOT_STARTED"))
         self.enterContext(patch.dict(os.environ, {"ACTIVATION_CODE": "", "PIN": ""}))
         # the fake box is on this computer
         real = tvheadend.is_home_address
         self.enterContext(patch.object(phoenix_release, "latest", return_value=None))
         self.enterContext(patch.object(tvheadend, "is_home_address", lambda ip: ip.is_loopback or real(ip)))
         self.fake = self.enterContext(FakeTvheadend())
-        self.addCleanup(lambda: app.backend and app.backend.close())
+        self.addCleanup(lambda: state.backend and state.backend.close())
         with self.http.session_transaction() as session:
             session["user"] = True
 
@@ -1785,8 +1791,8 @@ class SettingsTests(unittest.TestCase):
     def test_a_test_changes_nothing(self):
         result = self.http.post("/settings/test", json=self.phoenix_form()).json
         self.assertTrue(result["ok"])
-        self.assertIsNone(app.backend)
-        self.assertFalse((app.DATA_DIR / "connection.json").exists())
+        self.assertIsNone(state.backend)
+        self.assertFalse((state.DATA_DIR / "connection.json").exists())
         self.assertEqual(self.http.post("/settings/test", json=self.phoenix_form(address="")).status_code, 400)
 
     def test_saving_switches_to_the_box_and_keeps_the_password_to_itself(self):
@@ -1808,7 +1814,7 @@ class SettingsTests(unittest.TestCase):
         response = self.http.post("/settings", json=self.phoenix_form(password="nope"))
         self.assertEqual(response.status_code, 422)
         self.assertEqual(response.json["test"]["error"], "WRONG_LOGIN")
-        self.assertFalse((app.DATA_DIR / "connection.json").exists())
+        self.assertFalse((state.DATA_DIR / "connection.json").exists())
         for body in ({"type": "other"}, self.phoenix_form(username="")):
             self.assertEqual(self.http.post("/settings", json=body).status_code, 400)
 
@@ -1828,7 +1834,7 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(self.http.post("/settings/pair/start", json={}).status_code, 200)
         self.assertEqual(self.pair("12").status_code, 400)
         self.assertEqual(self.pair("000000").status_code, 502)
-        with app.switch_lock:
+        with state.switch_lock:
             self.assertEqual(self.pair().status_code, 409)
         response = self.pair()
         self.assertEqual((response.status_code, response.json["version"]), (200, "2026.01.31 build 7"))
@@ -1838,13 +1844,13 @@ class SettingsTests(unittest.TestCase):
         self.assertNotIn(page.TOKEN, shown.text + response.text)
         # saving again keeps it
         self.http.post("/settings", json=self.phoenix_form(password=""))
-        self.assertEqual(app.backend.web_token, page.TOKEN)
+        self.assertEqual(state.backend.web_token, page.TOKEN)
 
     def test_the_remote_of_a_paired_box(self):
         library(self.fake)
         page = self.enterContext(FakePhoenixPage())
         self.enterContext(patch.object(phoenix_page, "PORT", page.port))
-        self.enterContext(patch.object(app, "STANDBY_RECHECK_SEC", ()))
+        self.enterContext(patch.object(power, "STANDBY_RECHECK_SEC", ()))
         self.http.post("/settings", json=self.phoenix_form())
         ask = {"terminal_id": "phoenix"}
         self.assertEqual(act(self.http, "set_standby", {**ask, "standby": "true"}).status_code, 501)
@@ -1863,7 +1869,7 @@ class SettingsTests(unittest.TestCase):
     def test_pairing_while_the_fetch_box_is_in_use(self):
         page = self.enterContext(FakePhoenixPage())
         self.enterContext(patch.object(phoenix_page, "PORT", page.port))
-        path = app.DATA_DIR / "connection.json"
+        path = state.DATA_DIR / "connection.json"
         saved_connection.save(path, {"type": "fetch", "other": self.phoenix_form()})
         self.http.post("/settings/pair/start", json={})
         self.assertEqual(self.pair().json, {"result": "paired", "version": ""})
@@ -1871,11 +1877,11 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual((saved["type"], saved["other"]["web_token"]), ("fetch", page.TOKEN))
 
     def test_not_while_a_channel_scan_runs(self):
-        with patch.object(app, "scanner", Mock(running=True)):
+        with patch.object(state, "scanner", Mock(running=True)):
             self.assertEqual(self.http.post("/settings", json=self.phoenix_form()).status_code, 409)
 
     def test_one_change_at_a_time(self):
-        with app.switch_lock:
+        with state.switch_lock:
             self.assertEqual(self.http.post("/settings", json=self.phoenix_form()).status_code, 409)
 
     def fetch_client(self, accepts):
@@ -1890,24 +1896,24 @@ class SettingsTests(unittest.TestCase):
     def test_back_to_fetch(self):
         self.http.post("/settings", json=self.phoenix_form())
         client = self.fetch_client(True)
-        with patch.object(app, "create_client", return_value=client):
+        with patch.object(connections, "create_client", return_value=client):
             response = self.http.post("/settings", json={"type": "fetch", "activation_code": "code", "pin": "1234"})
         self.assertEqual(response.status_code, 200)
         client.login.assert_called_once_with("code", "1234")
         self.assertNotIn("1234", response.text)
-        self.assertEqual(saved_connection.load(app.DATA_DIR / "connection.json")["type"], "fetch")
+        self.assertEqual(saved_connection.load(state.DATA_DIR / "connection.json")["type"], "fetch")
 
     def test_a_failed_fetch_login_puts_the_old_box_back(self):
         self.http.post("/settings", json=self.phoenix_form())
-        with patch.object(app, "create_client", return_value=self.fetch_client(False)):
+        with patch.object(connections, "create_client", return_value=self.fetch_client(False)):
             response = self.http.post("/settings", json={"type": "fetch", "activation_code": "code", "pin": "1"})
         self.assertEqual((response.status_code, response.json["error"]), (422, "Fetch login failed: ERR_SUSPENDED"))
-        self.assertIsInstance(app.backend, phoenix.PhoenixClient)
-        self.assertTrue(app.backend.is_connected)
+        self.assertIsInstance(state.backend, phoenix.PhoenixClient)
+        self.assertTrue(state.backend.is_connected)
 
     def test_the_page_is_told_that_the_box_is_being_changed(self):
         self.http.post("/settings", json=self.phoenix_form())
-        connect, seen = app.start_client, []
+        connect, seen = connections.start_client, []
 
         def slowly(client, settings=None):
             # what other requests get meanwhile: with the box as it was, and before the new one has logged in
@@ -1917,26 +1923,26 @@ class SettingsTests(unittest.TestCase):
                 seen.append((boxes.status_code, boxes.json["error"], health.status_code, health.json["error"]))
                 self.assertEqual(self.http.get("/settings").status_code, 200)
             connect(client, settings)
-        with patch.object(app, "start_client", slowly):
+        with patch.object(connections, "start_client", slowly):
             self.assertEqual(self.http.post("/settings", json=self.phoenix_form()).status_code, 200)
-        self.assertEqual(seen, [(503, app.SWITCHING, 503, "SWITCHING")] * 2)
+        self.assertEqual(seen, [(503, replies.SWITCHING, 503, "SWITCHING")] * 2)
         self.assertEqual(self.http.get("/boxes").status_code, 200)
-        with patch.object(app, "start_client", side_effect=ZeroDivisionError), \
+        with patch.object(connections, "start_client", side_effect=ZeroDivisionError), \
                 patch.dict(app.app.config, PROPAGATE_EXCEPTIONS=False):
             self.assertEqual(self.http.post("/settings", json=self.phoenix_form()).status_code, 500)
         self.assertNotEqual(self.http.get("/health").json["error"], "SWITCHING", "a failure does not leave it so")
 
     def test_a_request_caught_by_the_change_is_asked_to_try_again(self):
         self.http.post("/settings", json=self.phoenix_form())
-        current = app.backend
+        current = state.backend
 
         def changed_under_it():
-            app.backend = None
-            return app.backend.get_boxes()
+            state.backend = None
+            return state.backend.get_boxes()
         with patch.object(current, "get_boxes", changed_under_it):
             answer = self.http.get("/recordings")
-        self.assertEqual((answer.status_code, answer.json["error"]), (503, app.SWITCHING))
-        app.backend = current
+        self.assertEqual((answer.status_code, answer.json["error"]), (503, replies.SWITCHING))
+        state.backend = current
         with patch.object(current, "get_boxes", side_effect=ZeroDivisionError), \
                 patch.dict(app.app.config, PROPAGATE_EXCEPTIONS=False):
             self.assertEqual(self.http.get("/recordings").status_code, 500, "any other mistake is still one")
@@ -1965,12 +1971,12 @@ class SettingsTests(unittest.TestCase):
         link = self.http.get("/live_info", query_string={"channel_id": news}).json["url"]
         self.assertEqual(visitor.get("/live?channel_id=" + str(news)).status_code, 401)
         chosen = {"codec": "h264", "video": 0, "audio": 1, "progressive": True, "height": 576}
-        with patch.object(app, "probe_streams", return_value=chosen) as probe, \
-                patch.object(app, "ffmpeg_command", return_value=["cat"]), patch("shutil.which", return_value="cat"):
+        with patch.object(ffmpeg, "probe_streams", return_value=chosen) as probe, \
+                patch.object(ffmpeg, "ffmpeg_command", return_value=["cat"]), patch("shutil.which", return_value="cat"):
             with visitor.get("/" + link) as played:
                 self.assertEqual(played.data, data)
             self.assertEqual(probe.call_args.args[1], data)
-            with patch.object(app, "LIVE_BUFFER_BYTES", 0), patch.object(app, "LiveBuffer") as buffer, \
+            with patch.object(config, "LIVE_BUFFER_BYTES", 0), patch.object(playing, "LiveBuffer") as buffer, \
                     visitor.get("/" + link) as played:
                 self.assertEqual(played.data, data, "with nothing held on disk")
                 buffer.assert_not_called()
@@ -1981,21 +1987,21 @@ class SettingsTests(unittest.TestCase):
 
         # in the computer's own player: as broadcast, through a link that needs no login
         opened = self.http.get("/live.m3u", query_string={"channel_id": news})
-        self.assertEqual((opened.status_code, opened.mimetype), (200, app.PLAYLIST_TYPE))
+        self.assertEqual((opened.status_code, opened.mimetype), (200, config.PLAYLIST_TYPE))
         _, name, address = opened.text.splitlines()
-        self.assertEqual(name, "#EXTINF:-1," + app.backend.channel_name(news))
+        self.assertEqual(name, "#EXTINF:-1," + state.backend.channel_name(news))
         self.assertNotIn("example-password", opened.text)
         path = "/" + address.split("/", 3)[3]
         with visitor.get(path) as played:
-            self.assertEqual((played.data, played.mimetype), (data, app.TS_TYPE))
+            self.assertEqual((played.data, played.mimetype), (data, config.TS_TYPE))
         self.assertEqual(visitor.get("/live_ts", query_string={"channel_id": news}).status_code, 401)
         self.assertEqual(visitor.get(path, headers={"Sec-Fetch-Site": "cross-site"}).status_code, 403)
         self.assertEqual(self.http.get("/live.m3u?channel_id=1").status_code, 422)
         self.assertEqual(self.http.get("/live_ts?channel_id=1").status_code, 422)
-        with patch.object(app.box_reader, "open_at", side_effect=app.BoxReadError("busy")):
+        with patch.object(box_reader, "open_at", side_effect=box_reader.BoxReadError("busy")):
             self.assertEqual(visitor.get(path).status_code, 502)
-        with patch.object(app, "direct_slots", threading.BoundedSemaphore(1)) as slots, \
-                patch.object(app, "STREAM_WAIT_SEC", 0.01):
+        with patch.object(state, "direct_slots", threading.BoundedSemaphore(1)) as slots, \
+                patch.object(config, "STREAM_WAIT_SEC", 0.01):
             slots.acquire()
             self.assertEqual(visitor.get(path).status_code, 429)
 
@@ -2007,7 +2013,7 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual((refused.status_code, refused.json["error"]), (502, phoenix.NOT_ON_BOX))
         key = act(self.http, "send_remote_key", {"terminal_id": "phoenix", "remote_key": "Power"})
         self.assertEqual((key.status_code, key.json["error"]), (501, phoenix.NOT_AVAILABLE), "not the last failure")
-        old = app.DATA_DIR / "pictures.json"
+        old = state.DATA_DIR / "pictures.json"
         old.write_text(f'{{"{news}": {{"width": 1920, "height": 1080, "interlaced": true}}}}', encoding="utf-8")
         best = self.http.get("/channels").json
         self.assertIn(("working", 1080), [(c["status"], c["height"]) for c in best["channels"]])
@@ -2023,7 +2029,7 @@ class SettingsTests(unittest.TestCase):
             {"codec_type": "video", "codec_name": "h264", "index": 0}]}).encode(), stderr=b"")
         with patch.object(box_reader, "read_block", return_value=b"start") as read, \
                 patch("subprocess.run", return_value=answer) as run:
-            self.assertEqual(app.probe_streams(url)["codec"], "h264")
+            self.assertEqual(ffmpeg.probe_streams(url)["codec"], "h264")
         read.assert_called_once()
         self.assertEqual(run.call_args.kwargs["input"], b"start")
         self.assertNotIn(str(url), run.call_args.args[0])
@@ -2032,22 +2038,22 @@ class SettingsTests(unittest.TestCase):
         recording = SimpleNamespace(dlna_url="http://192.0.2.1:49152/web/7")
         client = MagicMock()
         client.get_boxes.return_value = {"a": 1}
-        with patch.object(app, "backend", FetchBackend(client, ("192.0.2.20", 49152))):
-            self.assertEqual(getattr(app, "__file_url")(recording), "http://192.0.2.20:49152/web/7.mpg")
+        with patch.object(state, "backend", FetchBackend(client, ("192.0.2.20", 49152))):
+            self.assertEqual(playing._file_url(recording), "http://192.0.2.20:49152/web/7.mpg")
             client.get_boxes.return_value = {"a": 1, "b": 2}
-            self.assertEqual(getattr(app, "__file_url")(recording), "http://192.0.2.1:49152/web/7.mpg")
+            self.assertEqual(playing._file_url(recording), "http://192.0.2.1:49152/web/7.mpg")
 
     def test_how_long_a_fetch_box_has_been_silent(self):
         def silent_for(terminal_id):
-            return app.backend.silent_for(terminal_id)
+            return state.backend.silent_for(terminal_id)
         now = int(time.time())
         client = MagicMock(messages=[SimpleNamespace(terminal_id="a", time=now - 300),
                                      SimpleNamespace(terminal_id="a", time=now - 100),
                                      SimpleNamespace(terminal_id="b", time=now)])
-        with patch.object(app, "backend", FetchBackend(client)):
+        with patch.object(state, "backend", FetchBackend(client)):
             self.assertAlmostEqual(silent_for("a"), 100, delta=2)
             self.assertIsNone(silent_for("c"))
-        with patch.object(app, "backend", phoenix.PhoenixClient("192.0.2.10", 9981, "u", "p")):
+        with patch.object(state, "backend", phoenix.PhoenixClient("192.0.2.10", 9981, "u", "p")):
             self.assertIsNone(silent_for("a"))
 
     def test_a_fetch_connection_is_tried_without_disturbing_the_one_in_use(self):
@@ -2057,7 +2063,7 @@ class SettingsTests(unittest.TestCase):
         client = MagicMock(is_connected=True, login_error=None)
         client.get_boxes.return_value = {"a": box}
         found = {"name": "STB"}
-        with patch.object(app, "backend", FetchBackend(client)), patch.object(discovery, "probe_fetch", return_value=found), \
+        with patch.object(state, "backend", FetchBackend(client)), patch.object(discovery, "probe_fetch", return_value=found), \
                 patch.dict(os.environ, {"ACTIVATION_CODE": "code", "PIN": "1"}):
             answer = test()
             self.assertEqual((answer["ok"], answer["channels"], answer["name"]), (True, 2, "STB"))
@@ -2071,7 +2077,7 @@ class SettingsTests(unittest.TestCase):
     def test_a_fetch_login_can_be_tried_while_it_is_not_in_use(self):
         client = MagicMock(login_error="HTTP_401")
         client.login.return_value = False
-        with patch.object(app, "backend", None), patch.object(app, "create_client", return_value=client), \
+        with patch.object(state, "backend", None), patch.object(connections, "create_client", return_value=client), \
                 patch.object(discovery, "probe_fetch", return_value=None):
             answer = self.http.post("/settings/test", json={"type": "fetch", "activation_code": "c", "pin": "1",
                                                             "address": "192.168.1.10"}).json
@@ -2080,7 +2086,7 @@ class SettingsTests(unittest.TestCase):
         client.close.assert_called_once_with()
         client = MagicMock()
         client.get_boxes.return_value = {}
-        with patch.object(app, "backend", None), patch.object(app, "create_client", return_value=client), \
+        with patch.object(state, "backend", None), patch.object(connections, "create_client", return_value=client), \
                 patch.object(fetch_system, "TEST_SEC", 0.1), patch.object(discovery, "probe_fetch", return_value=None):
             answer = self.http.post("/settings/test", json={"type": "fetch", "activation_code": "c", "pin": "1"}).json
         self.assertEqual((answer["ok"], answer["steps"]["channels"]), (True, False))
@@ -2088,7 +2094,7 @@ class SettingsTests(unittest.TestCase):
     def test_find(self):
         def find(body, address="192.168.1.20"):
             return self.http.post("/settings/find", json=body, environ_base={"REMOTE_ADDR": address})
-        saved_connection.save(app.DATA_DIR / "last-box.json", {"address": "192.0.2.10"})
+        saved_connection.save(state.DATA_DIR / "last-box.json", {"address": "192.0.2.10"})
         server = {"address": "192.0.2.10", "port": 9981, "name": "Tvheadend", "version": "4.3"}
         with patch.object(discovery, "find", return_value=[server]) as search:
             self.assertEqual(find({}).json, {"found": [server], "network": "192.168.1.0/24"})
@@ -2103,9 +2109,9 @@ class SettingsTests(unittest.TestCase):
             find({"type": "fetch", "network": "10.0.0.0/30"})
             self.assertEqual((search.call_args.args[1], search.call_args.kwargs["ask"]),
                              (discovery.FETCH_PORT, discovery.probe_fetch))
-            with app.find_lock:
+            with state.find_lock:
                 self.assertEqual(find({}).status_code, 409)
-        (app.DATA_DIR / "last-box.json").unlink()
+        (state.DATA_DIR / "last-box.json").unlink()
         self.assertEqual(find({}, "8.8.8.8").json, {"found": [], "network": ""})
 
 

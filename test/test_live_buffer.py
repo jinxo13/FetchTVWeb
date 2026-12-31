@@ -3,7 +3,8 @@ import threading
 import unittest
 from unittest.mock import Mock, patch
 
-import app
+import config
+from streaming import ffmpeg
 from streaming.live_buffer import LiveBuffer
 
 
@@ -73,7 +74,7 @@ class LiveBufferTests(unittest.TestCase):
 class FillTests(unittest.TestCase):
     def test_the_output_is_held_without_anyone_reading_it(self):
         held = LiveBuffer(1000000)
-        app.fill(held, io.BytesIO(b"x" * 200000))
+        ffmpeg.fill(held, io.BytesIO(b"x" * 200000))
         self.assertEqual(everything(held, 65536), b"x" * 200000)
         held.close()
 
@@ -82,14 +83,14 @@ class FillTests(unittest.TestCase):
         held.close()
         output = Mock()
         output.read.return_value = b"more"
-        app.fill(held, output)
+        ffmpeg.fill(held, output)
         output.read.assert_called_once()
 
     def test_a_full_disk_ends_the_stream(self):
         held = LiveBuffer(1000)
         with patch.object(held, "write", side_effect=OSError("No space left")), \
-                patch.object(app.logger, "warning") as warning:
-            app.fill(held, io.BytesIO(b"x"))
+                patch.object(config.logger, "warning") as warning:
+            ffmpeg.fill(held, io.BytesIO(b"x"))
         self.assertIn("No space left", str(warning.call_args))
         self.assertEqual(held.read(), b"")
         held.close()

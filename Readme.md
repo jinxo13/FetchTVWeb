@@ -120,6 +120,23 @@ POST and PUT need is sent as JSON; the page's own list is `www/js/api.js`.
 `<box>` is the box's `terminal_id`, percent-encoded (`100|AA:BB` is `100%7CAA%3ABB`). Up to v2.1.3 these were GET requests
 with other addresses, which no longer work.
 
+## Where things are
+
+`server/app.py` is what runs: it puts the app together and serves it. The rest of `server/`:
+
+| Where | What is in it |
+|---|---|
+| `routes/` | What each address does, a file for each part of the page: logging in, boxes, the guide, recordings, watching, channels and settings |
+| `backends/` | The two kinds of box. `base.py` lists what the app may ask of one; `fetch.py` and `phoenix.py` answer it |
+| `streaming/` | Video from the box to the player |
+| `scanning/` | Which of a box's channel ids work, and the channel scan |
+| `storage/` | What is kept between runs |
+| `services/` | Releases and programme pictures, asked of places other than the box |
+| `security.py` | Logins, signed links, other sites, a reverse proxy |
+| `connections.py` | Connecting to a box, and changing to another |
+| `config.py`, `state.py` | Settings, and what changes while it runs |
+| `replies.py` | How answers are written |
+
 ## Phoenix boxes
 
 [PhoenixDVR](https://github.com/smd81734/PhoenixDVR) is a project by
