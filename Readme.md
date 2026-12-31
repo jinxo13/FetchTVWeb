@@ -88,7 +88,11 @@ The front end has `node:test` + jsdom tests (Node 20 or later): `npm install`, t
 
 ## Phoenix boxes
 
-A Fetch box upgraded to Phoenix no longer answers Fetch's service; it runs
+[PhoenixDVR](https://github.com/smd81734/PhoenixDVR) is a project by
+[smd81734](https://github.com/smd81734) that turns a Fetch box into a recorder of your own. All credit for Phoenix
+goes to its author; FetchTVWeb is a separate project that connects to it. See the PhoenixDVR repository to install it.
+
+A box upgraded to Phoenix no longer answers Fetch's service; it runs
 [Tvheadend](https://tvheadend.org/) on the home network instead. Press the gear in the top bar (**Settings**), choose
 **Phoenix (Tvheadend)**, and:
 
