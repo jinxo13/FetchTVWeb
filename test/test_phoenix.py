@@ -368,6 +368,22 @@ class LibraryTests(PhoenixTestCase):
         series = self.box.recordings.series[0]
         self.assertEqual((series.name, series.channel_name, series.id), ('A Film', 'Example One HD', film.series_id))
 
+    def test_a_page_reading_during_a_refresh_sees_the_old_or_the_new(self):
+        recordings = self.box.recordings
+        items, future, channels = recordings.items, recordings.future, self.box.dvb_channels
+        held = [dict(items), dict(future), dict(channels)]
+        self.fake.answers['api/dvr/entry/grid_finished'] = {'entries': []}
+        self.fake.answers['api/dvr/entry/grid_upcoming'] = {'entries': []}
+        self.box_client._read_recordings(self.box)
+        self.box_client._read_channels(self.box)
+        self.assertEqual([items, future, channels], held, 'what a page is going through is not changed under it')
+        self.assertEqual((recordings.items, recordings.future), ({}, {}))
+        self.assertEqual(sorted(self.box.dvb_channels), sorted(channels))
+
+    def test_a_channel_name_is_never_empty(self):
+        self.assertEqual(self.box_client.channel_name(phoenix.number(NEWS)), 'Example One HD')
+        self.assertEqual(self.box_client.channel_name(1), '1')
+
     def test_a_change_is_told_as_a_fetch_box_tells_it(self):
         self.box_client.check()
         self.box_client.check()

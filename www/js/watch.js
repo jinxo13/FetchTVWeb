@@ -26,7 +26,9 @@ export default function createWatch() {
         LIVE_POLL_MSEC,
         READY_POLL_COUNT,
         READY_POLL_MSEC,
-        NOT_RECORDING
+        NOT_RECORDING,
+        KEPT_UNREAD,
+        CANNOT_LIST
     };
 }
 
@@ -43,6 +45,8 @@ const READY_POLL_COUNT = 20;
 const READY_POLL_MSEC = 1000;
 const NOT_RECORDING = 'The box took the booking but is not recording it. Its tuners may be stuck: restarting the ' +
     'box fixes that (it takes about 10 minutes to come back).';
+const KEPT_UNREAD = 'The recording could not be read in time to play it. It has been kept, as you asked.';
+const CANNOT_LIST = 'The box\'s recordings could not be checked, so nothing was recorded. Try again.';
 
 /** A playlist that opens the recording in the computer's own player, which plays it as the box holds it */
 function playlistUrl(terminalId, recordingId) {
@@ -287,7 +291,7 @@ async function cancelLaterNow(request, terminalId, find, deps) {
         await sleep(LIVE_POLL_MSEC);
         let recording = null;
         try {
-            recording = find(await fetchActiveRecordings(request, terminalId), now());
+            recording = find(await fetchActiveRecordings(request, terminalId) || [], now());
         } catch (err) {
             console.log('Could not look for the live recording to cancel: ' + err);
             return;
@@ -324,9 +328,10 @@ async function recordingFailed(request, terminalId, after) {
     });
 }
 
+/** What the box is recording and has booked, or null if the server cannot say */
 async function fetchActiveRecordings(request, terminalId) {
     const response = await request('active_recordings', {terminal_id: terminalId});
-    return response.ok ? await response.json() : [];
+    return response.ok ? await response.json() : null;
 }
 
 /**
@@ -393,7 +398,7 @@ async function watchProgram(program, option, deps = {}) {
 /**
  * Play a recording in progress, starting one first if there is none: `find(recordings, now)` looks for it in the
  * box's list, `record(request)` asks the box to record. A recording started here is removed when the player
- * closes (unless the user keeps it); one that was already there is never touched.
+ * closes (unless the user keeps it); one that was already there, or already booked, is never touched.
  */
 async function recordAndPlay({terminalId, title, find, record}, deps) {
     // with the computer's own player, the small window that looks after the recording shows how it is going
@@ -406,18 +411,32 @@ async function recordAndPlay({terminalId, title, find, record}, deps) {
         deps,
         session: playerSession
     };
-    let recording = await lookUp(job);
+    job.before = await listBefore(job);
     if (!stillOpen(job)) {
         return false;
     }
-    const started = !recording;
-    if (started) {
-        recording = await startRecording(job);
-        if (!recording) {
-            return false;
-        }
+    if (!job.before) {
+        showError(CANNOT_LIST);  // one already being made could be taken for ours, and deleted
+        return false;
     }
-    return play(job, recording, started);
+    const recording = find(job.before, job.now()) || await startRecording(job);
+    return recording ? play(job, recording, isOurs(job, recording)) : false;
+}
+
+async function listBefore(job) {
+    try {
+        return await fetchActiveRecordings(job.request, job.terminalId);
+    } catch (err) {
+        console.log('Could not list the recordings: ' + err);
+        return null;
+    }
+}
+
+/** The recording was not there, or booked, before the box was asked to record: only such a one may be deleted */
+function isOurs(job, recording) {
+    return !job.before.some(function (rec) {
+        return String(rec.id) === String(recording.id) || String(rec.program_id) === String(recording.program_id);
+    });
 }
 
 /** The player has not been closed (or reopened for something else) since the job began */
@@ -425,8 +444,19 @@ function stillOpen(job) {
     return job.session === playerSession;
 }
 
+/** The recording asked for, or failing that one booked before that has started on the channel since */
 async function lookUp(job) {
-    return job.find(await fetchActiveRecordings(job.request, job.terminalId), job.now());
+    const recordings = await fetchActiveRecordings(job.request, job.terminalId) || [];
+    return findOurs(job, recordings, job.now()) || job.find(recordings, job.now());
+}
+
+function findOurs(job, recordings, now) {
+    return job.find(recordings.filter((rec) => isOurs(job, rec)), now);
+}
+
+/** Tidies up after a player closed before the recording it asked for appeared */
+function cancelOurs(job) {
+    cancelLater(job.request, job.terminalId, (recordings, now) => findOurs(job, recordings, now), job.deps);
 }
 
 function showError(message) {
@@ -444,7 +474,7 @@ async function startRecording(job) {
     const response = await job.record(job.request);
     if (!stillOpen(job)) {
         if (response.ok) {
-            cancelLater(job.request, job.terminalId, job.find, job.deps);
+            cancelOurs(job);
         }
         return null;
     }
@@ -460,16 +490,16 @@ async function waitForRecording(job, after) {
     for (let i = 0; i < LIVE_POLL_COUNT; i++) {
         await job.sleep(LIVE_POLL_MSEC);
         if (!stillOpen(job)) {
-            cancelLater(job.request, job.terminalId, job.find, job.deps);
+            cancelOurs(job);
             return null;
         }
         const recording = await lookUp(job);
         if (recording) {
-            if (!stillOpen(job)) {
-                removeRecording(job.request, job.terminalId, recording.program_id, recording.id);
-                return null;
+            if (stillOpen(job)) {
+                return recording;
             }
-            return recording;
+            cancelOurs(job);
+            return null;
         }
         if (await recordingFailed(job.request, job.terminalId, after)) {
             if (stillOpen(job)) {
@@ -479,7 +509,7 @@ async function waitForRecording(job, after) {
         }
     }
     if (!stillOpen(job)) {
-        cancelLater(job.request, job.terminalId, job.find, job.deps);
+        cancelOurs(job);
         return null;
     }
     showError('The box did not start recording. Check that a tuner is free and try again.');
@@ -488,7 +518,7 @@ async function waitForRecording(job, after) {
 
 /**
  * Waits until the box has data for the recording: its stream details, or null if it never does in time (the error
- * is shown, and a recording started for this is removed) or the player was closed (which removes it already).
+ * is shown, and a recording started for this is removed unless the user chose to keep it) or the player was closed (which removes it already).
  */
 async function waitUntilReadable(job, recording, started) {
     state.player.status = 'Waiting for the box to start writing the recording...';
@@ -505,13 +535,9 @@ async function waitUntilReadable(job, recording, started) {
             return null;
         }
     }
-    if (started) {
-        // stop and delete it: it is of no use, kept or not
-        const cleanup = state.player.cleanup;
-        state.player.cleanup = null;
-        removeRecording(job.request, cleanup.terminal_id, cleanup.program_id, cleanup.recording_id);
-    }
-    showError(NOT_RECORDING);
+    const kept = started && state.player.keep;  // not being readable yet does not mean it is not being made
+    cleanUpRecording(job.request);
+    showError(kept ? KEPT_UNREAD : NOT_RECORDING);
     return null;
 }
 

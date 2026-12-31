@@ -1323,6 +1323,8 @@ class OwnPlayerTests(BoxFolderTestCase):
 
     def setUp(self):
         super().setUp()
+        # the test client leaves answers open, which would use up the real slots
+        self.enterContext(patch.object(app, "direct_slots", threading.BoundedSemaphore(50)))
         self.data = clocked_stream(10)
         self.add_recording("7", self.data, seriesNumber="2", episodeNumber="3", episodeTitle="Pilot")
 
@@ -1356,6 +1358,22 @@ class OwnPlayerTests(BoxFolderTestCase):
         open_ended = self.http.get("/ts", query_string={"terminal_id": TID, "recording_id": "1"},
                                    headers={"Range": f"bytes={start}-"})
         self.assertEqual(open_ended.get_data(), self.data[start:])
+
+    def test_only_so_many_play_at_once(self):
+        ask = {"path": "/ts", "query_string": {"terminal_id": TID, "recording_id": "1"}}
+        with patch.object(app, "direct_slots", threading.BoundedSemaphore(1)), \
+                patch.object(app, "STREAM_WAIT_SEC", 0.01):
+            with self.http.get(**ask) as playing:
+                self.assertEqual(playing.status_code, 200)
+                self.assertEqual(self.http.get(**ask).status_code, 429)
+            # each way an answer can end lets the next one play
+            self.http.head(**ask).close()
+            self.http.get("/ts", query_string={"terminal_id": TID, "recording_id": "9"}).close()
+            with patch.object(app.box_reader, "open_recording", side_effect=ZeroDivisionError), \
+                    patch.dict(app.app.config, PROPAGATE_EXCEPTIONS=False):
+                self.assertEqual(self.http.get(**ask).status_code, 500)
+            with self.http.get(**ask) as again:
+                self.assertEqual(again.get_data(), self.data)
 
     def test_a_range_past_the_end_is_refused(self):
         result = self.http.get("/ts", query_string={"terminal_id": TID, "recording_id": "1"},
@@ -1557,6 +1575,20 @@ class ChannelEndpointTests(AppTestCase):
             self.assertEqual(self.get("/start_channel_scan").status_code, 422)
 
 
+class WholeNumberTests(unittest.TestCase):
+    def test_a_setting_that_cannot_be_used_is_reported(self):
+        for given, expected, reported in (("", 2, False), (" 5 ", 5, False), ("1", 1, False),
+                                          ("0", 2, True), ("-1", 2, True), ("two", 2, True)):
+            with self.subTest(given), patch.dict(os.environ, MAX_STREAMS=given), \
+                    patch.object(app.logger, "error") as error:
+                self.assertEqual(app.whole_number("MAX_STREAMS", 2, 1), expected)
+                self.assertEqual(error.called, reported)
+
+    def test_no_live_buffer_can_be_asked_for(self):
+        with patch.dict(os.environ, LIVE_BUFFER_MB="0"):
+            self.assertEqual(app.whole_number("LIVE_BUFFER_MB", 4096, 0), 0)
+
+
 class ReleaseVersionTests(unittest.TestCase):
     def test_build_version(self):
         for tag, expected in [('v1.2.0', '1.2.0'), ('1.3.0', '1.3.0'),
@@ -1566,6 +1598,7 @@ class ReleaseVersionTests(unittest.TestCase):
 
 
     @patch.dict(os.environ, FETCHTVWEB_VERSION='')
+    @patch.object(release_version, 'ARCHIVED', '$Format:not an archive$')  # these tests may run from one
     @patch.object(Path, 'exists', return_value=True)
     @patch.object(subprocess, 'check_output')
     def test_checkout_version(self, describe, exists):
@@ -1583,6 +1616,8 @@ class SettingsTests(unittest.TestCase):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(app, "DATA_DIR", folder))
         self.enterContext(patch.object(app, "fetchtv", None))
+        # the test client leaves answers open, which would use up the real slots
+        self.enterContext(patch.object(app, "direct_slots", threading.BoundedSemaphore(50)))
         self.enterContext(patch.object(app, "scanner", None))
         self.enterContext(patch.object(app, "startup_error", "NOT_STARTED"))
         self.enterContext(patch.dict(os.environ, {"ACTIVATION_CODE": "", "PIN": ""}))
@@ -1765,6 +1800,10 @@ class SettingsTests(unittest.TestCase):
             with visitor.get("/" + link) as played:
                 self.assertEqual(played.data, data)
             self.assertEqual(probe.call_args.args[1], data)
+            with patch.object(app, "LIVE_BUFFER_BYTES", 0), patch.object(app, "LiveBuffer") as buffer, \
+                    visitor.get("/" + link) as played:
+                self.assertEqual(played.data, data, "with nothing held on disk")
+                buffer.assert_not_called()
             self.assertEqual(self.http.get("/live?channel_id=1").status_code, 422)
             probe.return_value = None
             self.assertEqual(self.http.get("/live", query_string={"channel_id": news}).status_code, 502)
@@ -1785,6 +1824,10 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(self.http.get("/live_ts?channel_id=1").status_code, 422)
         with patch.object(app.box_reader, "open_at", side_effect=app.BoxReadError("busy")):
             self.assertEqual(visitor.get(path).status_code, 502)
+        with patch.object(app, "direct_slots", threading.BoundedSemaphore(1)) as slots, \
+                patch.object(app, "STREAM_WAIT_SEC", 0.01):
+            slots.acquire()
+            self.assertEqual(visitor.get(path).status_code, 429)
 
         for path, more in (("/cancel_recording", {"program_id": 11}), ("/delete_recording", {"recording_id": film})):
             response = self.http.get(path, query_string={"terminal_id": "phoenix", **more})

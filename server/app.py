@@ -1,3 +1,4 @@
+import functools
 import hashlib
 import hmac
 import ipaddress
@@ -49,6 +50,7 @@ NO_SUCH_BOX = 'No such Box matching the provided terminal_id'
 NO_BOX = 'No Box is available'
 COULD_NOT_READ = 'Could not read %s: %s'
 CANNOT_READ_BOX = 'The recording cannot be read from the box'
+TOO_MANY_STREAMS = 'Too many streams are playing, close one and try again'
 ROOT = Path(__file__).resolve().parent.parent  # holds server/, www/ and, outside Docker, .env
 BASE_DIR = ROOT / 'www'
 LOGIN_PAGE = 'login.html'
@@ -74,19 +76,40 @@ TS_TYPE = 'video/mp2t'
 # video (standard definition is often MPEG-2) is re-encoded, and the audio is always re-encoded.
 FFMPEG = os.getenv('FFMPEG', 'ffmpeg')
 FFPROBE = os.getenv('FFPROBE', 'ffprobe')
-MAX_STREAMS = int(os.getenv('MAX_STREAMS', '2'))
-# How much of a channel is held on disk for a browser that has paused it, about two hours of HD
-LIVE_BUFFER_BYTES = int(os.getenv('LIVE_BUFFER_MB', '4096')) * 1024 * 1024
+
+
+def whole_number(name: str, default: int, least: int) -> int:
+    """A setting from .env. One that is not a whole number, or is less than `least`, is reported and not used."""
+    given = os.getenv(name, '').strip()
+    if not given:
+        return default
+    try:
+        value = int(given)
+    except ValueError:
+        value = None
+    if value is None or value < least:
+        logging.getLogger(__name__).error('%s must be a whole number, %d or more, not %r: using %d',
+                                          name, least, given, default)
+        return default
+    return value
+
+
+MAX_STREAMS = whole_number('MAX_STREAMS', 2, 1)
+# Recordings and channels played as they are, in a player such as VLC
+MAX_DIRECT_STREAMS = whole_number('MAX_DIRECT_STREAMS', 4, 1)
+# How much of a channel is held on disk for a browser that has paused it, about two hours of HD. 0 holds nothing.
+LIVE_BUFFER_BYTES = whole_number('LIVE_BUFFER_MB', 4096, 0) * 1024 * 1024
 PROBE_TIMEOUT_SEC = 20
 STREAM_CHUNK_SIZE = 64 * 1024
 # How much of a recording or channel ffprobe is given when it cannot fetch it itself (it needs a login)
 PROBE_SIZE = 2 * 1024 * 1024
 MAX_ENCODED_HEIGHT = 720  # converted video is scaled down to this many lines
 stream_slots = threading.BoundedSemaphore(MAX_STREAMS)
+direct_slots = threading.BoundedSemaphore(MAX_DIRECT_STREAMS)
 # Seeking starts a new stream before the server notices that the browser dropped the old one, so a new
 # stream waits a little for a slot. Each stream holds a server thread while it plays: leave enough for the rest.
 STREAM_WAIT_SEC = 5
-SERVER_THREADS = MAX_STREAMS * 2 + 6
+SERVER_THREADS = MAX_STREAMS * 2 + MAX_DIRECT_STREAMS + 6
 ACTION_ENDPOINTS = frozenset({
     'stream', 'stream_info', 'save_position', 'login', 'logout',
     'send_remote_key', 'set_standby', 'change_channel', 'cancel_recording', 'cancel_series', 'record_series',
@@ -1007,7 +1030,7 @@ def stream():
     if not shutil.which(FFMPEG):
         return __error_response('Watching in the browser needs ffmpeg, which is not installed', 501)
     if not stream_slots.acquire(timeout=STREAM_WAIT_SEC):
-        return __error_response('Too many streams are playing, close one and try again', 429)
+        return __error_response(TOO_MANY_STREAMS, 429)
     release = release_once(stream_slots.release)
     try:
         chosen = probe_streams(__file_url(recording))
@@ -1103,7 +1126,7 @@ def live():
     if not shutil.which(FFMPEG):
         return __error_response('Watching in the browser needs ffmpeg, which is not installed', 501)
     if not stream_slots.acquire(timeout=STREAM_WAIT_SEC):
-        return __error_response('Too many streams are playing, close one and try again', 429)
+        return __error_response(TOO_MANY_STREAMS, 429)
     release = release_once(stream_slots.release)
     try:
         opened, start, source = __live_source(url)
@@ -1112,7 +1135,7 @@ def live():
             opened.close()
             release()
             return __error_response('The box sent no picture for this channel. Its tuners may all be busy.', 502)
-        held = LiveBuffer(LIVE_BUFFER_BYTES)
+        held = LiveBuffer(LIVE_BUFFER_BYTES) if LIVE_BUFFER_BYTES else None
         response = Response(stream_with_context(run_ffmpeg(ffmpeg_command(chosen), release, source, held)),
                             mimetype='video/mp4')
     except (requests.RequestException, BoxReadError) as err:
@@ -1128,6 +1151,24 @@ def live():
     return response
 
 
+def direct_stream(view):
+    """Holds one of the MAX_DIRECT_STREAMS slots for as long as the route's answer is being sent"""
+    @functools.wraps(view)
+    def limited():
+        # a player that seeks asks again before the server notices that it dropped the last answer
+        if not direct_slots.acquire(timeout=STREAM_WAIT_SEC):
+            return __error_response(TOO_MANY_STREAMS, 429)
+        release = release_once(direct_slots.release)
+        try:
+            response = view()
+        except BaseException:
+            release()
+            raise
+        response.call_on_close(release)
+        return response
+    return limited
+
+
 @app.get("/live.m3u")
 def live_playlist():
     """A playlist that opens a channel in the computer's own player, as /play.m3u does a recording"""
@@ -1138,6 +1179,7 @@ def live_playlist():
 
 
 @app.get("/live_ts")
+@direct_stream
 def live_ts():
     """A channel's transport stream as the box broadcasts it, not converted, for a player of its own"""
     url, error = __live_channel()
@@ -1215,6 +1257,7 @@ def __wait_until_readable(url: str) -> None:
 
 
 @app.get("/ts")
+@direct_stream
 def transport_stream():
     """The recording's transport stream as the box holds it, for a player of its own (see /play.m3u). A finished
     recording answers byte ranges, which is how such a player seeks; one still being recorded plays from its start

@@ -5,8 +5,12 @@ import subprocess
 from pathlib import Path
 
 
+# Git writes the release here when it makes an archive of the source
+ARCHIVED = '$Format:%(describe:tags,match=v[0-9]*)$'
+
+
 def release_version():
-    tag = os.getenv('FETCHTVWEB_VERSION') or '$Format:%(describe:tags,match=v[0-9]*)$'
+    tag = os.getenv('FETCHTVWEB_VERSION') or ARCHIVED
     root = Path(__file__).resolve().parent.parent
     if tag.startswith('$Format:') and (root / '.git').exists():
         try:

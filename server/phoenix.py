@@ -25,7 +25,7 @@ from pyfetchtv.api.helpers.similarity import trigram_similarity
 from pyfetchtv.api.json_objects.channel import Channel
 from pyfetchtv.api.json_objects.epg import DEFAULT_PROGRAM_FIELDS, Program
 from pyfetchtv.api.json_objects.epg_channel import EpgChannel
-from pyfetchtv.api.json_objects.recording import Recording
+from pyfetchtv.api.json_objects.recording import Recording, Recordings
 from pyfetchtv.api.json_objects.series import Series
 from pyfetchtv.api.json_objects.set_top_box import SetTopBox
 
@@ -305,6 +305,25 @@ def guide_row(event: dict) -> list:
     return [values.get(name, '') for name in DEFAULT_PROGRAM_FIELDS]
 
 
+class PhoenixRecordings(Recordings):
+    """Recordings replaced as a whole, so that a page asking meanwhile gets the old ones or the new, never none"""
+
+    def __init__(self, box):
+        super().__init__(box, {})
+        self._made, self._booked = {}, {}
+
+    def replace(self, made: dict, booked: dict) -> None:
+        self._made, self._booked = made, booked
+
+    @property
+    def items(self) -> dict:
+        return self._made
+
+    @property
+    def future(self) -> dict:
+        return self._booked
+
+
 class PhoenixBox(SetTopBox):
     def __init__(self, client: 'PhoenixClient', ip_address: str, version: str):
         super().__init__({
@@ -314,6 +333,7 @@ class PhoenixBox(SetTopBox):
             'state': {'playBackState': 'IDLE'},
         })
         self._client = client
+        self._recordings = PhoenixRecordings(self)
         # these go to the pages with the rest of the box: what they should not offer
         self.capabilities = PhoenixClient.capabilities
         self.server_version = version
@@ -325,6 +345,9 @@ class PhoenixBox(SetTopBox):
         self.pausable = None  # whether Pause and Play work, when the play state does not tell
         self.phoenix_version = ''  # what is installed, once the app is paired with the box's own web page
         self.latest_release = None  # {'version', 'url'} of the newest Phoenix
+
+    def set_channels(self, found: dict) -> None:
+        self._dvb_channels = found
 
     def state_message(self) -> dict:
         """What the pages are told of the box every so often"""
@@ -485,10 +508,6 @@ class PhoenixClient:
             self._logos[path] = (body, kind) if kind else None
         return self._logos[path]
 
-    def channel_name(self, channel_id: int) -> str | None:
-        channel = self._channels.get(channel_id)
-        return None if channel is None else channel.get('name', '')
-
     def live_url(self, channel_id: int):
         """Where to read a channel as it is broadcast, or None for a channel the box does not have"""
         channel = self._channels.get(channel_id)
@@ -597,8 +616,7 @@ class PhoenixClient:
                 {'epg_id': key, 'name': item['name'], 'regions': [], 'flags': 4 if is_radio else 0}, item['image'])
         self._channels = channels
         box.sources = self._sources(channels)
-        box.dvb_channels.clear()
-        box.dvb_channels.update(boxes)
+        box.set_channels(boxes)
         self.epg_channels = guide
 
     def _read_recordings(self, box: PhoenixBox) -> None:
@@ -616,10 +634,7 @@ class PhoenixClient:
         items = {key: recording(key, entry) for key, entry in {**finished, **running}.items()}
         self._finished, self._upcoming, self._rules = finished, upcoming, rules
         before = set(box.recordings.items)
-        box.recordings.items.clear()
-        box.recordings.items.update(items)
-        box.recordings.future.clear()
-        box.recordings.future.update({key: recording(key, entry) for key, entry in upcoming.items()})
+        box.recordings.replace(items, {key: recording(key, entry) for key, entry in upcoming.items()})
         box.recordings.set_series([Series(series_json(key, rule, self._channels)) for key, rule in rules.items()])
         try:
             box.set_space(self.server.disk_space())

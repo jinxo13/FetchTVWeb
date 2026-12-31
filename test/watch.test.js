@@ -498,21 +498,88 @@ function neverRecorded(existing) {
     });
 }
 
-test('live: a recording the box never writes is given up on, stopped and deleted, even if kept', async () => {
+test('live: one the user chose to keep while waiting is left alone, readable or not', async () => {
     const calls = neverRecorded(false);
-    state.player.keep = true;
-    try {
-        assert.equal(await watch.watchLive(box(), instantly), false);
+    let waits = 0;
+    const sleep = async () => { if (++waits === 3) state.player.keep = true; };
+    assert.equal(await watch.watchLive(box(), { ...instantly, sleep }), false);
+    assert.equal(state.player.error, watch.KEPT_UNREAD);
+    watch.closePlayer();
+    await watch.idle();
+    assert.equal(calls.some((c) => c.path === 'cancel_recording' || c.path === 'delete_recording'), false);
+});
+
+// ---- only a recording made for the player may be deleted ----
+
+/** The box's list as each look finds it (the last one from then on); returns what was sent */
+function lists(...answers) {
+    return stubFetch((path) => {
+        if (path === 'active_recordings') return answers.length > 1 ? answers.shift() : answers[0];
+        if (path === 'stream_info') return { url: 'stream?signed=5', duration: null, seekable: false };
+        return path === 'messages' ? [] : {};
+    });
+}
+const removals = (calls) => calls.filter((c) => ['cancel_recording', 'delete_recording'].includes(c.path))
+    .map((c) => c.params.recording_id || c.params.program_id);
+const booked = (over = {}) => recording({ id: 8, program_id: 80, record_start: NOW + 1, ...over });
+const begun = (over = {}) => booked({ record_start: NOW - 500, ...over });
+
+test('live: a booking that starts just after the check is played, never deleted', async () => {
+    const calls = lists([booked()], [begun()]);
+    assert.equal(await watch.watchLive(box(), instantly), true);
+    assert.equal(state.player.cleanup, null, 'there is nothing to keep or delete');
+    watch.closePlayer();
+    await watch.idle();
+    assert.deepEqual(removals(calls), []);
+});
+
+test('live: with a booking and ours both running, ours is played and removed', async () => {
+    const calls = lists([booked()], [begun(), recording()]);
+    assert.equal(await watch.watchLive(box(), instantly), true);
+    watch.closePlayer();
+    await watch.idle();
+    assert.deepEqual(removals(calls), ['77', '5']);
+});
+
+test('live: closing early removes only what was asked for, not a booking that started', async () => {
+    for (const [then, removed] of [[[begun()], []], [[begun(), recording()], ['77', '5']]]) {
+        const calls = lists([booked()], then);
+        const sleep = async () => { if (state.player.open) watch.closePlayer(); };
+        assert.equal(await watch.watchLive(box(), { ...instantly, sleep }), false);
         await watch.idle();
-        assert.equal(calls.filter((c) => c.path === 'stream_info').length, watch.READY_POLL_COUNT);
-        assert.equal(state.player.error, watch.NOT_RECORDING);
-        assert.equal(state.player.src, '', 'nothing is played');
-        assert.equal(state.player.cleanup, null);
-        assert.deepEqual(calls.map((c) => c.path).filter((p) => ['cancel_recording', 'delete_recording'].includes(p)),
-            ['cancel_recording', 'delete_recording']);
-    } finally {
-        state.player.keep = false;
+        assert.deepEqual(removals(calls), removed);
     }
+});
+
+test('live: nothing is recorded or deleted when the recordings cannot be listed', async () => {
+    const offline = async (path) => { if (path === 'active_recordings') throw new Error('offline'); return fetch(path); };
+    for (const deps of [instantly, { ...instantly, request: offline }]) {
+        const calls = lists({ ok: false, status: 503, json: { error: 'unavailable' } }, [recording()]);
+        assert.equal(await watch.watchLive(box(), deps), false);
+        assert.equal(state.player.error, watch.CANNOT_LIST);
+        watch.closePlayer();
+        await watch.idle();
+        assert.equal(calls.some((c) => c.path === 'send_remote_key'), false);
+        assert.deepEqual(removals(calls), []);
+    }
+});
+
+test('live: a look that fails while waiting is tried again', async () => {
+    lists([], { ok: false, status: 503, json: { error: 'unavailable' } }, [recording()]);
+    assert.equal(await watch.watchLive(box(), instantly), true);
+    assert.equal(state.player.cleanup.recording_id, 5);
+});
+
+test('live: a recording the box never writes is given up on, stopped and deleted', async () => {
+    const calls = neverRecorded(false);
+    assert.equal(await watch.watchLive(box(), instantly), false);
+    await watch.idle();
+    assert.equal(calls.filter((c) => c.path === 'stream_info').length, watch.READY_POLL_COUNT);
+    assert.equal(state.player.error, watch.NOT_RECORDING);
+    assert.equal(state.player.src, '', 'nothing is played');
+    assert.equal(state.player.cleanup, null);
+    assert.deepEqual(calls.map((c) => c.path).filter((p) => ['cancel_recording', 'delete_recording'].includes(p)),
+        ['cancel_recording', 'delete_recording']);
 });
 
 test('live: one that was already being recorded is only reported, never removed', async () => {

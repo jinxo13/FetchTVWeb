@@ -32,9 +32,9 @@ WEB_PASSWORD=a long passphrase of your own
 ```
 
 The startup log and `/health` show the checked-out release (for example,
-`v2.1.2` becomes `2.1.2`). Between releases Git adds the commit count and
+`v2.1.3` becomes `2.1.3`). Between releases Git adds the commit count and
 short hash. The Docker commands below pass this information into the image.
-For source copies without Git metadata, supply `--build-arg FETCHTVWEB_VERSION=2.1.2`
+For source copies without Git metadata, supply `--build-arg FETCHTVWEB_VERSION=2.1.3`
 using the actual release number. If no version is available the app shows `unknown`.
 
 Beside its version the app says whether it is up to date, or links to the newer release. For that it asks GitHub for
@@ -138,7 +138,8 @@ fragmented MP4 for the browser. Progressive H.264 video is copied. Anything else
 re-encoded to H.264: MPEG-2, and interlaced H.264, which is what HD channels broadcast (1080i) and which
 browsers cannot decode (Chrome stops with an error, Firefox after a few frames). HD is scaled down to 720
 lines so that it converts faster than it plays. Audio becomes AAC. At most 2 streams run at once
-(`MAX_STREAMS`; a seek waits up to 5 seconds for the stream it replaces to finish); the compose file
+(`MAX_STREAMS`; a seek waits up to 5 seconds for the stream it replaces to finish), and at most 4 more in
+players of your own such as VLC (`MAX_DIRECT_STREAMS`); the compose file
 lets the container use up to 4 CPUs (one HD stream needs about 1.5) and 768 MB for transcoding. Set `FFMPEG` / `FFPROBE` to override
 the binaries.
 
@@ -155,13 +156,13 @@ the binaries.
 - **Live TV**: the box cannot stream live TV, so Watch Live records the current program on the
   box's channel (or joins one already recording) and plays that recording as it grows. A recording
   that Watch Live started is stopped and deleted when you close the player; tick "Keep this
-  recording" to keep it. A recording that was already running is never touched. The stream ends
+  recording" to keep it. A recording that was already running or booked is never touched. The stream ends
   when the recording does (the box records about a minute past the end of the program), it does not
   carry on into the next program. If the box is already recording as many programs as it can
   (five in testing), the player says so straight away.
 - **Pausing and fast forward**: pause a channel watched live on a Phoenix box and the server keeps what is
   broadcast meanwhile, on its disk until it is watched (up to 4 GB for each viewer, about two hours; set
-  `LIVE_BUFFER_MB` to change that). The player then shows how far behind you are, with **Go live** and a fast forward
+  `LIVE_BUFFER_MB` to change that, 0 to keep nothing, or `TMPDIR` to keep it in another folder). The player then shows how far behind you are, with **Go live** and a fast forward
   button: 2, 4 or 8 times the speed (right arrow). Play goes back to normal speed (so does the left arrow). It also returns to normal speed once you have
   caught up. A recording that is still being made has the same fast forward button.
 - **Watch live from the guide**: a programme that is on now has a Watch live button in the guide
