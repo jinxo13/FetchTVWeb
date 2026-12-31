@@ -77,10 +77,10 @@ In an activated Python 3.15 virtual environment, run `python -m pip install -r r
 and then `python app.py`. Waitress listens on all interfaces on port 5001. The Fetch client ID and channel choice are kept in `data/`
 (set `DATA_DIR` to put it elsewhere).
 Restrict network access to trusted users and open http://127.0.0.1:5001/index.html locally.
-Run `python -m unittest` for the offline tests (about 150, no box or account needed: `box_fakes.py`
+Run `python -m unittest discover test` for the offline tests (no box or account needed: `test/box_fakes.py`
 stands in for the box's DLNA server, quirks included; the streaming tests use `ffmpeg` if it is installed).
 For coverage: `python -m pip install coverage`, then
-`coverage run --branch --include=app.py,box_reader.py,channels.py,channel_scan.py -m unittest` and `coverage report -m`.
+`coverage run --branch --include=app.py,box_reader.py,channels.py,channel_scan.py -m unittest discover test` and `coverage report -m`.
 
 ### JavaScript tests
 
