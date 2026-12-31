@@ -3,7 +3,8 @@
 Python 3.15 • Waitress • Flask • pyfetchtv 0.8.3
 
 ## Description
-Connects to the FetchTV ecosystem allowing:
+Works with a FetchTV box, or one upgraded to Phoenix (see [Phoenix boxes](#phoenix-boxes)). Connects to the box
+allowing:
 - Sending commands to a Fetch Box
 - Recording free-to-air (FTA) programs
 - Listing and deleting recordings
@@ -30,9 +31,9 @@ WEB_PASSWORD=a long passphrase of your own
 ```
 
 The startup log and `/health` show the checked-out release (for example,
-`v1.2.0` becomes `1.2.0`). Between releases Git adds the commit count and
+`v2.0.0` becomes `2.0.0`). Between releases Git adds the commit count and
 short hash. The Docker commands below pass this information into the image.
-For source copies without Git metadata, supply `--build-arg FETCHTVWEB_VERSION=1.2.0`
+For source copies without Git metadata, supply `--build-arg FETCHTVWEB_VERSION=2.0.0`
 using the actual release number. If no version is available the app shows `unknown`.
 
 ### Docker Compose
@@ -84,6 +85,36 @@ For coverage: `python -m pip install coverage`, then
 
 The front end has `node:test` + jsdom tests (Node 20 or later): `npm install`, then `npm test`
 (or `npm run test:coverage`). They run offline against the files in `www/`.
+
+## Phoenix boxes
+
+A Fetch box upgraded to Phoenix no longer answers Fetch's service; it runs
+[Tvheadend](https://tvheadend.org/) on the home network instead. Press the gear in the top bar (**Settings**), choose
+**Phoenix (Tvheadend)**, and:
+
+1. **Find my box** searches the home network for Tvheadend servers, without sending a login. In Docker the app may
+   not be on that network itself: it searches the one your browser is on, or one you type, such as
+   `192.168.1.0/24`. The address (a private one only) and port (9981) can also be typed in.
+2. Give a Tvheadend username and password. A user of its own, allowed to watch, record and use the web interface,
+   is enough; it need not be an administrator, though an administrator is told more (free space, what the tuners are
+   doing).
+3. **Test connection** shows what that login can do; **Save** switches the app to the box without a restart.
+
+The same page finds, tests and saves a Fetch box, and keeps both logins, so changing back is one choice and Save.
+They are stored in `DATA_DIR/connection.json`, readable only by the app, and take the place of `ACTIVATION_CODE` and
+`PIN` in `.env`. One box is used at a time.
+
+The guide, search, favourites, recording, series, recordings, the player and the Channels tab work as with a Fetch
+box. What differs:
+
+- **Watch live** plays the channel as the box receives it, without recording it.
+- A series is recorded on the channel it was booked on, by its title.
+- A [channel scan](#channels) opens each channel for a few seconds instead of making test recordings, so it takes
+  minutes. A channel that does not answer is listed, and still offered.
+- The box card shows the tuners in use and the latest Phoenix release.
+- There is no remote control, standby or "Now on the TV": nothing on the network offers them.
+- **Skip ad** appears where `DATA_DIR/adbreaks/<recording id>.edl`, a marker file made by
+  [Comskip](https://github.com/erikkaashoek/Comskip), lists the breaks. The app does not run Comskip itself.
 
 ## Watching in the browser
 
@@ -249,7 +280,8 @@ After a scan, ids that failed are left out (the tab says why: the box refused it
 guide), working ones are preferred over untested ones, and of those, clean streams, HD (720 lines or more as measured; the
 box's own HD flag only when there is no scan), more lines, then newer codecs win. The Channels tab shows each
 channel's measured picture as a badge; the box's HD flag is not shown, as it is often wrong.
-*Forget the scan* goes back to choosing from the list. Programmes are booked on the chosen id too.
+*Forget the scan* goes back to choosing from the list. Programmes are booked on the chosen id too. A Phoenix box has
+no regions and is scanned differently (see [Phoenix boxes](#phoenix-boxes)).
 
 ## Downloads
 
