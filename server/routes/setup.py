@@ -86,6 +86,18 @@ def _own_source(given: dict) -> dict:
     return {'playlist': found['playlist'], 'guide': found['guide']}
 
 
+def _add_listings(guide: str, found: dict) -> None:
+    """Puts a source's listings into the TV guide: those of an earlier source do not stay"""
+    if state.pictures is None:
+        return
+    answer = state.pictures.choose_guide({'action': 'iptv', 'url': guide} if guide else {'action': 'iptv-none'})
+    kept = setup_checks.OWN_LISTINGS if guide else ''
+    if answer.get('error'):
+        found['listings_error'] = str(answer['error'])
+        kept = setup_checks.FAILED_LISTINGS
+    setup_checks.choose({'listings_for': kept})
+
+
 @bp.post('/setup/iptv/playlist')
 def iptv_playlist():
     def work():
@@ -99,12 +111,8 @@ def iptv_playlist():
         source = _own_source(given)
         setup_checks.choose({'relay_url': relay})
         found = relay_setup.call('/setup/playlist', {**source, 'relay': relay, 'streams': given.get('streams')}, relay)
-        setup_checks.choose({'iptv_confirmed': False})
-        if state.pictures is not None:  # the listings go into the guide, those of an earlier source do not stay
-            choice = {'action': 'iptv', 'url': source['guide']} if source['guide'] else {'action': 'iptv-none'}
-            answer = state.pictures.choose_guide(choice)
-            if answer.get('error'):
-                found['listings_error'] = str(answer['error'])
+        setup_checks.choose({'iptv_confirmed': False, 'iptv_no_listings': False, 'iptv_verified': 0})
+        _add_listings(source['guide'], found)
         return found
 
     return _relay(work)
@@ -132,6 +140,8 @@ def iptv_add():
         body = {**_options(given), **relay_setup.box(given), 'uuids': uuids}
         if isinstance(uuids, list) and len(uuids) == 1:
             setup_checks.choose({'iptv_confirmed': False})  # another one to try: not seen to work yet
+        if setup_checks.choices().get('iptv_verified'):  # more are being added than were counted
+            setup_checks.choose({'iptv_verified': 0})
         return relay_setup.call('/setup/jobs', body)
 
     return _relay(work)
@@ -144,7 +154,7 @@ def iptv_remove():
         preview = given.get('preview') is not False
         found = relay_setup.call('/setup/remove', {**relay_setup.box(given), 'preview': preview})
         if not preview:
-            setup_checks.choose({'iptv_confirmed': False})
+            setup_checks.choose({'iptv_confirmed': False, 'iptv_verified': 0, 'iptv_no_listings': False})
             if not found.get('kept') and state.pictures is not None:  # their listings have nothing left to be for
                 state.pictures.choose_guide({'action': 'iptv-none'})
         return found
@@ -155,6 +165,19 @@ def iptv_remove():
 @bp.post('/setup/iptv/stop')
 def iptv_stop():
     return _relay(lambda: relay_setup.call('/setup/jobs/stop', {}))
+
+
+@bp.post('/setup/iptv/verify')
+def iptv_verify():
+    given = replies.posted() or {}
+    user, password = (given.get(name) if isinstance(given.get(name), str) else '' for name in ('user', 'password'))
+    if not user.strip() or not password:
+        return _response({'error': 'Give the Tvheadend admin user and password'}, 400)
+    try:
+        setup_checks.verify(user.strip(), password)
+    except ValueError as err:
+        return _response({'error': str(err)}, 422)
+    return _response(setup_checks.status())
 
 
 def _dispatcharr() -> dispatcharr.Client:
@@ -218,7 +241,8 @@ def dispatcharr_source():
     def work():
         source, client = dispatcharr.source_of(given), _dispatcharr()
         return dispatcharr.job.start('Reading the channels and their listings',
-                                     lambda: {'found': client.add_source(source), 'made': None})
+                                     lambda: {'found': client.add_source(source), 'made': None},
+                                     {'found': None, 'made': None})
 
     return _dispatcharr_response(work)
 

@@ -41,7 +41,7 @@ const setupElement = {
         RemoveIptv: removeIptv().removeIptvElement},
     data() {
         return {status: null, open: {}, error: '', busy: false,
-            copyLabel: 'Copy report', LOOK, STEPS};
+            copyLabel: 'Copy report', admin: {user: '', password: ''}, LOOK, STEPS};
     },
     computed: {
         choicesShown() {
@@ -140,8 +140,28 @@ const setupElement = {
                 await this.load();
                 return;
             }
+            this.watchWork();
+        },
+        /** Asks again while something is going on */
+        watchWork() {
+            clearTimeout(this.timer);
             if (this.working && !this.gone) {
                 this.timer = setTimeout(this.load, REFRESH_MS);
+            }
+        },
+        /** One look at the box with an admin login, which is not kept */
+        async verify() {
+            try {
+                const {ok, answer} = await send('setup/iptv/verify', this.admin);
+                this.admin.password = '';
+                if (ok) {
+                    this.show(answer);
+                } else {
+                    this.error = answer.error || 'The box could not be checked';
+                }
+            } catch (err) {
+                console.log(err);
+                this.error = 'The server could not be reached';
             }
         },
         async choose(choices) {
@@ -150,6 +170,7 @@ const setupElement = {
                 if (ok) {
                     this.show(answer);
                     this.stale = this.busy;  // a check still running knows nothing of this choice
+                    this.watchWork();
                 } else {
                     this.error = answer.error || 'That was not saved';
                 }
@@ -246,7 +267,15 @@ const setupElement = {
                             aria-label="Command" :value="check.command" @focus="$event.target.select()"></textarea>
                   <button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="copyRestore" @click="copyCommand">Copy</button>
                 </div>
-                <button v-if="check.confirm" type="button" class="btn btn-sm btn-success mt-2"
+                <form v-if="check.confirm === 'verify'" class="row g-2 mt-1" id="verifyForm" @submit.prevent="verify">
+                  <div class="col-sm-4"><input class="form-control form-control-sm" id="verifyUser" v-model="admin.user" required
+                       placeholder="Tvheadend admin user" aria-label="Tvheadend admin user" autocomplete="off"></div>
+                  <div class="col-sm-4"><input class="form-control form-control-sm" id="verifyPassword" v-model="admin.password" required
+                       type="password" placeholder="Password" aria-label="Password" autocomplete="off"></div>
+                  <div class="col-auto"><button type="submit" class="btn btn-sm btn-outline-primary">Check once</button></div>
+                  <div class="form-text mt-0">Used for this only, and not saved.</div>
+                </form>
+                <button v-else-if="check.confirm" type="button" class="btn btn-sm btn-success mt-2"
                         :id="check.confirm === 'guide_seen' ? 'guideSeen' : 'guideRestored'"
                         @click="choose({[check.confirm]: true})">{{ check.confirm === 'guide_seen' ? 'My TV shows it' : 'I have run it' }}</button>
                 <p v-if="check.fix" class="small mb-0">Run this on the computer with FetchTVWeb: <code>{{ check.fix }}</code></p>

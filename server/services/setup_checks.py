@@ -15,7 +15,7 @@ import socket
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 import requests
 
@@ -41,6 +41,11 @@ BOX_NAMES = {'phoenix': 'Phoenix', 'fetch': 'Fetch'}
 SETUP_SCRIPT = './setup.sh'
 NO_ANSWER, NO_ADDRESS = 'no answer', 'no address'
 NO_SOURCE = 'no source'  # no IPTV source of the user's own yet
+NOT_LISTED = ('no listings by choice', 'listings omitted')  # video without programme listings, as meant
+# what setup.sh was told of the source of IPTV channels, for one who has chosen nothing here yet
+INSTALLED = {'playlist': 'existing', 'dispatcharr': 'build', 'own-dispatcharr': 'build'}
+OWN_LISTINGS, MANUAL_LISTINGS = 'own', 'manual'  # whose the listings in the guide are, beside a Dispatcharr's address
+FAILED_LISTINGS = 'failed'  # those of the source in use could not be read: what is there is another's
 _saving = threading.Lock()
 
 
@@ -60,8 +65,40 @@ def choices() -> dict:
             **{name: kept.get(name) if kept.get(name) in allowed else '' for name, allowed in HAVE.items()},
             **{name: str(kept.get(name) or '') for name in ADDRESSES},
             'iptv_confirmed': kept.get('iptv_confirmed') is True,
+            'iptv_no_listings': kept.get('iptv_no_listings') is True,  # carrying on without listings was chosen
+            'iptv_verified': _count(kept.get('iptv_verified')),  # channels an admin login last saw on the box
+            'listings_for': str(kept.get('listings_for') or ''),
+            'profile': str(kept.get('profile') or ''),  # the Dispatcharr channel profile to take, if not all channels
             'guide_seen': str(kept.get('guide_seen') or ''),  # the box whose TV was said to show the guide
             'guide_restored': str(kept.get('guide_restored') or '')}  # and the one put back to its own guide
+
+
+def _count(value) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
+
+
+def listings_path(profile: str) -> str:
+    """Where Dispatcharr serves the listings of all its channels, or of a profile's"""
+    return '/output/epg' + ('/' + quote(profile, safe='') if profile else '')
+
+
+def listings_source(url: str, chosen: dict) -> str:
+    """Whose listings an address is: Dispatcharr's, by its address without the query, or one typed in"""
+    dispatcharr_url = chosen['dispatcharr_url']
+    if dispatcharr_url and url.startswith(dispatcharr_url + '/output/epg'):
+        return url.split('?')[0]
+    return MANUAL_LISTINGS
+
+
+def _stale(chosen: dict, mode: str) -> bool:
+    """Whether the listings in the guide are those of a source that is no longer the one in use. Ones typed in by
+    the user, or added before this was kept, are left as they are."""
+    kept = chosen['listings_for']
+    if kept in ('', MANUAL_LISTINGS):
+        return False
+    if mode == 'existing':
+        return kept != OWN_LISTINGS
+    return unquote(kept) != unquote(chosen['dispatcharr_url'] + listings_path(chosen['profile']))
 
 
 def origin(value: str) -> str:
@@ -93,13 +130,25 @@ def _said_of_the_guide(given: dict, epg: str | None) -> dict:
     return said
 
 
+def _said_of_iptv(given: dict) -> dict:
+    """What was said of the IPTV source, and what was last seen of it"""
+    said = {name: given[name] is True for name in ('iptv_confirmed', 'iptv_no_listings') if name in given}
+    if 'iptv_verified' in given:
+        said['iptv_verified'] = _count(given['iptv_verified'])
+    for name in ('listings_for', 'profile'):
+        if name in given:
+            said[name] = str(given[name] or '').strip()
+            if len(said[name]) > 200:
+                raise ValueError('That is too long')
+    return said
+
+
 def _chosen(given: dict) -> dict:
     """The choices given, each checked"""
     found = {name: given[name] for name in HAVE if name in given}
     if any(value not in ('', *HAVE[name]) for name, value in found.items()):
         raise ValueError('That is not one of the choices')
-    if 'iptv_confirmed' in given:
-        found['iptv_confirmed'] = given['iptv_confirmed'] is True
+    found.update(_said_of_iptv(given))
     found.update(_said_of_the_guide(given, found.get('epg')))
     if 'skipped' in given:
         if not isinstance(given['skipped'], list):
@@ -113,10 +162,20 @@ def _chosen(given: dict) -> dict:
     return found
 
 
+def _another_source(before: dict, found: dict) -> bool:
+    """Whether the choices take IPTV from somewhere else: what was first given is not a change"""
+    return any(name in found and found[name] != before[name] and (before[name] or name == 'profile')
+               for name in ('iptv', 'profile', *ADDRESSES))
+
+
 def choose(given: dict) -> None:
     """Keeps the choices given, beside those made before. ValueError says which is not right."""
     with _saving:
-        saved_connection.save(choices_file(), {**choices(), **_chosen(given)})
+        before, found = choices(), _chosen(given)
+        # what was seen to work was of the source as it was then
+        if _another_source(before, found):
+            found = {'iptv_confirmed': False, 'iptv_no_listings': False, 'iptv_verified': 0, **found}
+        saved_connection.save(choices_file(), {**before, **found})
 
 
 def _phoenix_box(settings: dict) -> dict:
@@ -280,24 +339,94 @@ def relay(address: str) -> dict:
     return result(OK, 'The relay answers')
 
 
-def imported(settings: dict, relay_url: str, confirmed: bool = False, only: set | None = None) -> dict:
-    """Whether channels that come through the relay are on the box: answering parts are no use without them"""
+def imported(settings: dict, relay_url: str, confirmed: bool = False, only: set | None = None,
+             verified: int = 0, guided: bool = False) -> dict:
+    """Whether channels that come through the relay are on the box: answering parts are no use without them.
+    verified: how many an admin login saw, for a saved login that cannot look. guided: they are meant to have
+    listings, so it is said when the box has yet to link them."""
     if not settings.get('address') or not relay_url:
         return result(TODO, 'No IPTV channels are on your box yet', detail='not added')
     client = tvheadend.Tvheadend(settings['address'], settings.get('port') or 9981, settings.get('username') or '',
                                  settings.get('password') or '')
     try:
-        muxes = client.get('mpegts/mux/grid', limit=1000000, hidemode='none').get('entries') or []
+        ours = _on_box(client, relay_url, only)
+        unlisted = _unlisted(client, ours) if guided and ours else 0
     except tvheadend.NotAllowed:
-        return result(TODO, 'Only an admin login can list the channels added to your box, so this cannot be confirmed '
-                      'here. Save one under Your box', detail='NOT_ALLOWED')
+        return _unverified(verified, confirmed)
     except tvheadend.TvheadendError as error:
         return result(PROBLEM, f'Your box could not be asked for its IPTV channels: {error}', detail=error.code)
     finally:
         client.close()
-    urls = (str(mux.get('iptv_url') or '') for mux in muxes if mux.get('num_chn'))
-    count = sum(1 for url in urls if _through_relay(url, relay_url) and (only is None or url.split('/')[-1] in only))
-    return _counted(count, confirmed)
+    return _linked(_counted(len(ours), confirmed), len(ours), unlisted)
+
+
+def _grid(client, name: str) -> list:
+    return client.get(name, limit=1000000, hidemode='none').get('entries') or []
+
+
+def _on_box(client, relay_url: str, only: set | None) -> list:
+    """The multiplexes of the box's channels that come through the relay"""
+    ours = []
+    for mux in _grid(client, 'mpegts/mux/grid'):
+        url = str(mux.get('iptv_url') or '')
+        if mux.get('num_chn') and _through_relay(url, relay_url) and (only is None or url.split('/')[-1] in only):
+            ours.append(mux)
+    return ours
+
+
+def _unlisted(client, muxes: list) -> int:
+    """How many of those channels the box has linked no listings to"""
+    wanted = {mux.get('uuid') for mux in muxes} - {None}
+    services = {s.get('uuid') for s in _grid(client, 'mpegts/service/grid') if s.get('multiplex_uuid') in wanted}
+    return sum(1 for channel in _grid(client, 'channel/grid')
+               if services.intersection(channel.get('services') or []) and not channel.get('epggrab'))
+
+
+def _linked(found: dict, count: int, unlisted: int) -> dict:
+    """Says what the box has yet to do with the listings of channels that are on it"""
+    if not unlisted or found['state'] != OK:
+        return found
+    if unlisted >= count:
+        message = (f"{found['message']}, but the box has no guide for any of them yet. It picks up listings every "
+                   '12 hours, once it has been given the guide')
+        return {**found, 'state': TODO, 'message': message}
+    return {**found, 'message': f"{found['message']}. {unlisted} have no guide on the box yet: it picks up listings "
+                                'every 12 hours, and some channels have none'}
+
+
+def _unverified(verified: int, confirmed: bool) -> dict:
+    """For a saved login that cannot look: what an admin one saw, if it has been asked"""
+    if verified:
+        found = _counted(verified, confirmed)  # one alone still has to be seen to work
+        if found['state'] != OK:
+            return found
+        words = '1 IPTV channel was' if verified == 1 else f'{verified} IPTV channels were'
+        return {**found, 'message': f'{words} on your box when last checked with an admin login', 'confirm': 'verify'}
+    message = ('Whether your IPTV channels are on the box cannot be checked with the saved login. That does not mean '
+               'adding them failed. Check once with an admin login')
+    return {**result(TODO, message, detail='NOT_ALLOWED'), 'confirm': 'verify'}
+
+
+def verify(user: str, password: str) -> None:
+    """Looks at the box once with an admin login, which is not kept, and keeps how many channels it saw"""
+    chosen = choices()
+    saved = saved_connection.load(connections.connection_file())
+    settings = {**saved_connection.of_type(saved, saved_connection.PHOENIX), 'username': user, 'password': password}
+    only = None
+    if _have(chosen, saved.get('type') or '')['iptv'] == 'existing':
+        from services import relay_setup  # it reads this module's choices
+        try:
+            only = set(relay_setup.call('/setup/playlist')['ids'])
+        except (relay_setup.Refused, KeyError, TypeError) as err:
+            raise ValueError("The relay could not say which channels are your source's") from err
+    found = imported(settings, chosen['relay_url'], True, only)
+    if found.get('confirm') == 'verify':
+        raise ValueError('That login cannot list the channels either: use an admin one')
+    if found['state'] == PROBLEM:
+        raise ValueError(found['message'])
+    if not found.get('count'):
+        raise ValueError('No IPTV channels of this source are on your box yet')
+    choose({'iptv_verified': found['count']})
 
 
 def _counted(count: int, confirmed: bool) -> dict:
@@ -313,7 +442,7 @@ def _counted(count: int, confirmed: bool) -> dict:
     return {**found, 'count': count}
 
 
-def own_source(settings: dict, relay_url: str, confirmed: bool) -> dict:
+def own_source(settings: dict, relay_url: str, confirmed: bool, verified: int = 0, guided: bool = False) -> dict:
     """For a source of the user's own: whether the relay has one, and which of its channels are on the box. Those of
     Dispatcharr that are there too are not counted."""
     from services import relay_setup  # it reads this module's choices
@@ -325,7 +454,8 @@ def own_source(settings: dict, relay_url: str, confirmed: bool) -> dict:
         ids = set()
     if not ids:
         return result(TODO, 'Press Set up and give your IPTV source', detail=NO_SOURCE)
-    return imported(settings, relay_url, confirmed, ids)
+    # a source given without listings has none for the box to link
+    return imported(settings, relay_url, confirmed, ids, verified, guided and not _omitted('existing'))
 
 
 def _through_relay(url: str, relay_url: str) -> bool:
@@ -349,8 +479,25 @@ def defaults() -> dict:
             'relay_port': port('RELAY_PORT', 5007)}
 
 
-def listings() -> dict:
-    """For IPTV channels: whether the guide has their listings"""
+def _omitted(mode: str) -> bool:
+    """Whether the user's own source was given without listings"""
+    if mode != 'existing':
+        return False
+    from services import relay_setup  # it reads this module's choices
+    try:
+        settings = relay_setup.call('/setup/settings')
+    except relay_setup.Refused:
+        return False
+    return bool(settings.get('playlist')) and not settings.get('guide')
+
+
+def listings(mode: str = 'build') -> dict:
+    """For IPTV channels: whether the guide has their listings. mode: 'build' (Dispatcharr) or 'existing'"""
+    chosen = choices()
+    if chosen['iptv_no_listings']:
+        return result(OK, 'Video only: you are carrying on without programme listings', detail=NOT_LISTED[0])
+    if _omitted(mode):
+        return result(OK, 'Video only: you gave no programme listings', detail=NOT_LISTED[1])
     found = state.pictures.guide() if state.pictures else None
     if found is None:
         return result(PROBLEM, 'EPG-Art-Enhancer is not answering, so listings cannot be checked', detail=NO_ANSWER)
@@ -359,6 +506,9 @@ def listings() -> dict:
     if not found['iptv']:
         return result(TODO, 'The listings of your IPTV channels are not added yet. Press Set up to add them',
                       detail='no listings')
+    if _stale(chosen, mode):
+        return result(TODO, "The TV guide has the listings of another IPTV source. Press Set up to replace them",
+                      detail='stale listings')
     return result(OK, f"The listings of your IPTV channels come from {found['iptv']}", detail='listings set')
 
 
@@ -387,7 +537,7 @@ def _have(chosen: dict, actual: str) -> dict:
     """What the user has and wants: what they said, or else what is most likely"""
     addresses = any(chosen[name] for name in ADDRESSES)
     box_type = chosen['box'] or actual
-    iptv = chosen['iptv'] or ('build' if addresses else 'none')
+    iptv = chosen['iptv'] or ('build' if addresses else INSTALLED.get(os.getenv('IPTV_SOURCE', '').strip(), 'none'))
     # one who has set IPTV up and said nothing of the guide has it in one that holds those channels
     have = {'box': box_type, 'epg': chosen['epg'] or ('standard' if iptv == 'none' else 'setup'),
             'pictures': chosen['pictures'] or _pictures_now(), 'iptv': iptv}
@@ -419,25 +569,25 @@ def _wanted(saved: dict, chosen: dict, have: dict, actual: str, connected: bool)
 def _phoenix_steps(saved: dict, chosen: dict, have: dict) -> list:
     address = saved_connection.of_type(saved, saved_connection.PHOENIX).get('address', '')
     steps = []
-    # The box's standard guide has nothing to set up (and rules IPTV out, whose channels it lacks). One
-    # keeping their own guide, with no pictures or IPTV listings to add to it, has nothing to set up either.
+    # The box's standard guide has nothing to set up (and rules IPTV out, whose channels it lacks).
     if have['epg'] == 'standard':
         if address:  # it may still be reading the guide set up before
             steps.append(('guide', "Your box's own guide", [(restore, address)]))
-    elif (have['epg'], have['pictures'], have['iptv']) != ('own', 'normal', 'none'):
+    else:
         title = 'TV Guide (Custom)' if have['epg'] == 'own' else 'TV Guide (Enhanced)'
         steps.append(('guide', title, [(guide, address, have['epg'] == 'own')]))
+    guided = not chosen['iptv_no_listings']  # listings are meant to be on the box
     if have['iptv'] == 'build':
         checks = [(dispatcharr, chosen['dispatcharr_url']), (relay, chosen['relay_url']),
                   (imported, saved_connection.of_type(saved, saved_connection.PHOENIX), chosen['relay_url'],
-                   chosen['iptv_confirmed']),
-                  (listings,), (adding,)]
+                   chosen['iptv_confirmed'], None, chosen['iptv_verified'], guided),
+                  (listings, 'build'), (adding,)]
         steps.append(('iptv', 'IPTV channels', checks))
     elif have['iptv'] == 'existing':  # a source of the user's own, which the relay reads
         checks = [(relay, chosen['relay_url']),
                   (own_source, saved_connection.of_type(saved, saved_connection.PHOENIX), chosen['relay_url'],
-                   chosen['iptv_confirmed']),
-                  (listings,), (adding,)]
+                   chosen['iptv_confirmed'], chosen['iptv_verified'], guided),
+                  (listings, 'existing'), (adding,)]
         steps.append(('iptv', 'IPTV channels', checks))
     elif chosen['relay_url']:  # IPTV was set up before: its channels may still be on the box
         steps.append(('iptv', 'IPTV channels still on your box',
@@ -502,6 +652,7 @@ def _iptv_progress(steps: list, chosen: dict) -> dict:
             # until a source of the user's own is given, the listings in the guide are not its
             'listings': any(check['detail'] == 'listings set' for check in checks)
             and not any(check['detail'] == NO_SOURCE for check in checks),
+            'no_listings': any(check['detail'] in NOT_LISTED for check in checks),
             'confirmed': chosen['iptv_confirmed']}
 
 
@@ -529,5 +680,5 @@ def status() -> dict:
     for step in steps:
         report += [f"{step['id']}: {check['state']} {check['detail']}".rstrip() for check in step['checks']]
     return {'path': path, 'have': have, 'steps': steps, 'skipped': chosen['skipped'], 'defaults': defaults(),
-            **{name: chosen[name] for name in ADDRESSES}, 'report': '\n'.join(report),
+            **{name: chosen[name] for name in ADDRESSES}, 'profile': chosen['profile'], 'report': '\n'.join(report),
             'iptv': _iptv_progress(steps, chosen)}

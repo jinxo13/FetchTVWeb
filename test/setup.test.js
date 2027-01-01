@@ -555,3 +555,78 @@ test('takes an IPTV source of the user\'s own, then the same steps', async () =>
     assert.equal(page.root.querySelectorAll('#tryChannel option').length, 4);  // "choose one", and the three
     page.unmount();
 });
+
+test('a source with no listings asks only whether it plays, and says it is video only', async () => {
+    const status = {...FLOW, have: {...HAVE, iptv: 'existing'}, relay_url: IPTV.settings.relay,
+        iptv: {on_box: 1, listings: false, no_listings: true, confirmed: false}};
+    const replies = {'GET setup/iptv': {settings: {playlist: 'tv.example.lan', guide: '', relay: IPTV.settings.relay}, job: IPTV.job},
+        'POST setup/iptv/channels': {channels: [channel('a', 'added'), channel('b', 'ready')]}};
+    const page = await open(status, replies);
+    await pressed(page, '#step-iptv .toggle');
+    assert.ok(page.root.querySelector('#videoOnly'));
+    assert.equal(path(page).current, '7');
+    assert.equal(page.root.querySelector('#playsYes').textContent.trim(), 'It plays');
+    assert.equal(page.root.querySelector('#noProgrammes'), null);
+    page.unmount();
+});
+
+test('remembers carrying on without listings, and which channel profile to take', async () => {
+    const replies = {'GET setup/dispatcharr': {...DP, connected: true, channels: 3},
+        'GET setup/iptv': {settings: {source: '', relay: ''}, job: IPTV.job},
+        'POST settings/guide': {ok: false, status: 422, json: {error: 'Not read'}}, 'POST setup/choices': FLOW};
+    const page = await open({...FLOW, dispatcharr_url: IPTV.settings.source, profile: 'My TV'}, replies);
+    await pressed(page, '#step-iptv .toggle');
+    const asked = page.calls.find((call) => call.body?.action === 'iptv').body.url;
+    assert.equal(asked, IPTV.settings.source + '/output/epg/My%20TV?tvg_id_source=tvg_id');
+    const profile = page.root.querySelector('#profile');
+    profile.value = ' News ';
+    profile.dispatchEvent(new Event('input'));
+    await tick();
+    page.root.querySelector('#profileForm').dispatchEvent(new Event('submit'));
+    await settle();
+    await pressed(page, '#skipListings');
+    const chosen = page.calls.filter((call) => call.path === 'setup/choices').map((call) => call.body);
+    assert.deepEqual(chosen, [{profile: 'News'}, {iptv_no_listings: true}]);
+    page.unmount();
+});
+
+test('checks the box once with an admin login, and does not keep the password in the form', async () => {
+    const blocked = step('iptv', 'todo', [check('todo', 'Cannot be checked', {confirm: 'verify'})]);
+    const replies = {'POST setup/iptv/verify': {ok: false, status: 422, json: {error: 'That login cannot'}}};
+    const page = await open({...STATUS, steps: [blocked]}, replies);
+    const type = async (id, value) => {
+        const field = page.root.querySelector(id);
+        field.value = value;
+        field.dispatchEvent(new Event('input'));
+        await tick();
+    };
+    const send = async () => {
+        page.root.querySelector('#verifyForm').dispatchEvent(new Event('submit'));
+        await settle();
+    };
+    await type('#verifyUser', 'viewer');
+    await type('#verifyPassword', 'made-up');
+    await send();
+    assert.match(page.root.textContent, /That login cannot/);
+    assert.equal(page.root.querySelector('#verifyPassword').value, '');
+    replies['POST setup/iptv/verify'] = {...STATUS, steps: [step('iptv', 'ok')]};
+    await type('#verifyPassword', 'made-up');
+    await send();
+    assert.deepEqual(page.calls.at(-1).body, {user: 'viewer', password: 'made-up'});
+    assert.equal(page.root.querySelector('#verifyForm'), null);
+    page.unmount();
+});
+
+test('follows the progress of work that a changed choice starts', async (t) => {
+    const busy = step('guide', 'todo', [check('todo', 'Building', {progress: {done: 1, total: 2}})]);
+    const page = await open(STATUS, {'POST setup/choices': {...STATUS, steps: [busy]}});
+    t.mock.timers.enable({apis: ['setTimeout']});
+    page.root.querySelector('#epg-own').click();
+    await settle();
+    const looks = () => page.calls.filter((call) => call.path === 'setup/status').length;
+    const before = looks();
+    t.mock.timers.tick(3000);
+    await settle();
+    assert.ok(looks() > before);
+    page.unmount();
+});

@@ -126,6 +126,10 @@ def set_guide_source():
         return _settings_response({'error': str(found['error'])}, 422)
     if not choice['action'].startswith('iptv'):
         guide_picker.picked_file().unlink(missing_ok=True)  # it is the user's own choice now
+    else:  # whose listings the guide has now, to tell when another source is taken up
+        source = setup_checks.listings_source(str(choice.get('url') or ''), setup_checks.choices()) \
+            if choice['action'] == 'iptv' else ''
+        setup_checks.choose({'listings_for': source, 'iptv_no_listings': False})
     return _guide_response(found)
 
 

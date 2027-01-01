@@ -70,7 +70,8 @@ It asks for:
 1. **A password** for FetchTVWeb. Press Enter to have one made. What you type is not shown.
 2. **This computer's address.** Press Enter if the one shown is right.
 3. **Whether a Phoenix box should get a TV guide with pictures.** Say `n` for a Fetch box.
-4. With Phoenix: **whether you want IPTV channels**, and whether you have Dispatcharr already. If not, it is installed too.
+4. With Phoenix: **whether you want IPTV channels, and from where**: none, your own playlist or Xtream login, your own
+   Dispatcharr, or a Dispatcharr installed here. Only the last one is a large download.
 
 At the end it shows the address to open.
 
@@ -211,9 +212,9 @@ Listings alone do not give you a channel to watch.
 ### Before you start
 
 - Do [step 4](#4-put-the-guide-on-the-tv) first.
-- Run `./setup.sh` (or `./setup.sh change`) and say `y` to IPTV channels. It starts the
-  [relay](https://github.com/jinxo13/dispatcharr-tvheadend-relay), which passes the video to Phoenix, and
-  [Dispatcharr](https://github.com/Dispatcharr/Dispatcharr), which gathers the channels, unless you have your own.
+- Run `./setup.sh` (or `./setup.sh change`) and say where your IPTV channels come from. It starts the
+  [relay](https://github.com/jinxo13/dispatcharr-tvheadend-relay), which passes the video to Phoenix, and, only if you
+  ask for it, [Dispatcharr](https://github.com/Dispatcharr/Dispatcharr), which gathers the channels.
 - Dispatcharr is a large program: about 3 GB to download, and more than 1 GB of memory while it runs.
 - Do it while nothing is being recorded.
 
@@ -264,15 +265,20 @@ If you have an IPTV source already, choose **Custom** for IPTV. Dispatcharr is n
 
 The relay keeps your playlist's address, with any login in it, on your own computer, and reads the playlist again every
 few hours. Films and series in it are left out. A channel with no listings is only added if you tick **Include channels
-with no listings**. Only one source is used at a time: to change to Dispatcharr, or back, go through its first steps again.
+with no listings**.
+
+**No listings at all?** Leave that address empty. The channels play, the page says **Video only**, and it asks only whether
+a channel plays. To add listings later, give their address in step 1.
+
+Only one source is used at a time: to change to Dispatcharr, or back, go through its first steps again.
 
 If you added IPTV channels to your box some other way, choose **None** for IPTV and add the address of their listings
-under **TV Guide**, step 1.
+under **TV Guide**, step 1. **None** means FetchTVWeb does not look after those channels.
 
 ### A Dispatcharr channel profile
 
-Step 4 adds the listings of all your channels. For only those of a profile named `My TV`, go to **TV Guide**
-after choosing **None** for IPTV, and add `http://192.168.1.10:9191/output/epg/My%20TV?tvg_id_source=tvg_id`.
+Step 4 takes all your Dispatcharr channels. For only those of a profile, type its name there, such as `My TV`, and
+press **Use it**: its listings and its channels are the ones then used.
 
 To add channels in a terminal instead, see [the relay's guide](https://github.com/jinxo13/dispatcharr-tvheadend-relay#readme).
 
@@ -344,8 +350,22 @@ with no addresses, names or keys, to send with a question.
 | `Tvheadend refused the login` | Use a Tvheadend user with admin rights |
 | Channels are not added while recording | Wait until the recording is over |
 | A channel was not added | The page says why. Put that right in Dispatcharr, then add it again |
-| A channel plays but has no listings | Check that the listings address is for the same profile. Or pair it on the TV, under **Channel mapping** |
-| Listings, but no channel to watch | That is the other part: do steps 5 to 8 under [Channels into Dispatcharr](#channels-into-dispatcharr) |
+| A channel plays but has no listings | Phoenix picks up listings every 12 hours. Some channels have none. Or pair it on the TV, under **Channel mapping** |
+| Listings, but no channel to watch | That is the other part: add the channels, on the Setup page under **IPTV channels** |
+| Your own playlist: no video | Open the channel in another player. Check that the playlist's address still works, and that your provider's stream limit is not reached |
+| Your own playlist: channels skipped, or no listings | The channel has no entry in your XMLTV file. Check its address opens, or tick **Include channels with no listings** |
+| It cannot be checked with the saved login | Adding did not fail. Give an admin login under **IPTV channels** on the Setup page: it is used once, and not saved |
+
+**Undoing things** These are separate, and none does another's work:
+
+| To | Do |
+|---|---|
+| Stop setting up IPTV here | Choose **None** for IPTV. The channels stay on your box |
+| Take the channels off the box | Press **Remove IPTV channels**. Those with a recording booked stay |
+| Have your box's own guide again | Choose the **Standard** TV guide, then run the command it gives |
+| Go back to Fetch | See [Moving from Fetch to Phoenix](#moving-from-fetch-to-phoenix), and Phoenix's own guide |
+
+Choosing **Enhanced** again after Standard brings back your IPTV choice.
 
 For anything else, run `docker compose logs --tail=100 fetchtvweb` in the `FetchTVWeb` folder.
 

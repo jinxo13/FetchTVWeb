@@ -98,11 +98,13 @@ class RouteTests(Case):
             self.assertEqual(sent['playlist'], 'http://tv.example.lan/get.php?username=a+b&password=p%26q&type=m3u_plus&output=ts')
             self.assertEqual((sent['guide'], sent['streams']),
                              ('http://tv.example.lan/xmltv.php?username=a+b&password=p%26q', 2))
-            choose.assert_called_with({'iptv_confirmed': False})
+            choose.assert_any_call({'iptv_confirmed': False, 'iptv_no_listings': False, 'iptv_verified': 0})
+            choose.assert_called_with({'listings_for': 'own'})  # whose listings the guide has now
             pictures.choose_guide.assert_called_with({'action': 'iptv', 'url': sent['guide']})
             pictures.choose_guide.return_value = {'error': 'Not a guide'}
             answer = self.http.post('/setup/iptv/playlist', json={'relay_url': RELAY, 'playlist': 'http://tv.example.lan/a.m3u'})
             self.assertEqual(answer.get_json()['listings_error'], 'Not a guide')
+            choose.assert_called_with({'listings_for': 'failed'})  # what the guide has is another source's
             pictures.choose_guide.assert_called_with({'action': 'iptv-none'})
         for given in ({'relay_url': 'nonsense'}, {}):
             self.assertEqual(self.http.post('/setup/iptv/playlist', json=given).status_code, 400)

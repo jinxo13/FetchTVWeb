@@ -7,7 +7,6 @@ import iptvSetup from './iptv-setup.js';
 import playlistSource from './playlist-source.js';
 import {send} from './settings.js';
 
-const LISTINGS_PATH = '/output/epg?tvg_id_source=tvg_id';
 
 export default function iptvFlow() {
     return {iptvFlowElement};
@@ -20,7 +19,8 @@ const iptvFlowElement = {
     props: {status: Object, custom: Boolean, usualDispatcharr: String, usualRelay: String},
     emits: ['changed'],
     data() {
-        return {dispatcharr: {}, relay: {}, noLogin: false, skipListings: false, adding: false, listingsError: ''};
+        return {dispatcharr: {}, relay: {}, noLogin: false, skipListings: false, adding: false, listingsError: '',
+            profile: this.status.profile || ''};
     },
     computed: {
         found() {
@@ -28,6 +28,10 @@ const iptvFlowElement = {
         },
         onBox() {
             return Math.max(this.found.on_box || 0, this.relay.added || 0);
+        },
+        /** Carrying on with video alone: chosen, or the user's own source was given without listings */
+        noListings() {
+            return !!this.found.no_listings || this.skipListings || this.custom && !!this.relay.ready && !this.relay.guide;
         },
         /** One who has their channels in Dispatcharr already need not log in to it */
         withoutLogin() {
@@ -43,7 +47,7 @@ const iptvFlowElement = {
             if (this.custom) {
                 // nothing is done until the source is given, whatever is on the box already
                 const read = !!this.relay.ready;
-                const listed = !!this.found.listings || this.skipListings || !this.relay.guide;
+                const listed = !!this.found.listings || this.noListings;
                 return {3: read, 4: read && listed, 5: read, 6: read && rest[6], 7: read && rest[7], 8: read && rest[8]};
             }
             const channels = this.dispatcharr.channels > 0 && !this.dispatcharr.pending || this.withoutLogin || there;
@@ -51,7 +55,7 @@ const iptvFlowElement = {
                 1: !!this.dispatcharr.connected || this.withoutLogin || there,
                 2: channels || !!this.dispatcharr.found,
                 3: channels,
-                4: !!this.found.listings || this.skipListings,
+                4: !!this.found.listings || this.noListings,
                 5: !!this.relay.ready,
                 ...rest,
             };
@@ -71,6 +75,13 @@ const iptvFlowElement = {
         },
     },
     watch: {
+        // another source: what was said of the last one's listings does not go for it
+        'status.dispatcharr_url'() {
+            this.skipListings = false;
+        },
+        'status.profile'() {
+            this.skipListings = false;
+        },
         wanted: {
             immediate: true,
             handler(address) {
@@ -82,20 +93,44 @@ const iptvFlowElement = {
         },
     },
     methods: {
+        /** Kept on the server, so that it holds after the page is opened again */
+        async choose(choices) {
+            try {
+                const {ok} = await send('setup/choices', choices);
+                if (ok) {
+                    this.$emit('changed');
+                }
+            } catch (err) {
+                console.log(err);
+            }
+        },
+        withoutListings() {
+            this.skipListings = true;
+            return this.choose({iptv_no_listings: true});
+        },
+        saveProfile() {
+            this.listingsError = '';
+            return this.choose({profile: this.profile.trim()});
+        },
         /** A source of the user's own was read: its channels are to be listed afresh */
         sourceSaved() {
+            this.skipListings = false;
             this.$refs.setup.refresh();
             this.$emit('changed');
         },
         async addListings() {
-            if (this.adding || !this.wanted) {
+            const address = this.status.dispatcharr_url;
+            if (this.adding || this.custom || !address || !this.done[3]) {
                 return;
             }
             this.adding = true;
             this.listingsError = '';
             try {
-                const {ok, answer} = await send('settings/guide', {action: 'iptv', url: this.wanted + LISTINGS_PATH});
+                const profile = this.status.profile ? '/' + encodeURIComponent(this.status.profile) : '';
+                const url = address + '/output/epg' + profile + '?tvg_id_source=tvg_id';
+                const {ok, answer} = await send('settings/guide', {action: 'iptv', url});
                 if (ok) {
+                    this.skipListings = false;
                     this.$emit('changed');
                 } else {
                     this.listingsError = answer.error || 'The listings were not added';
@@ -125,20 +160,32 @@ const iptvFlowElement = {
       <DispatcharrSetup v-else :address="status.dispatcharr_url" :usual="usualDispatcharr" :current="current" :done="done"
                         @flags="dispatcharr = $event" @nologin="noLogin = true" @changed="$emit('changed')" />
       <FlowStep :number="4" :label="custom ? 2 : 4" title="Their listings in the TV guide" :done="done[4]" :current="current">
-        <p class="small mb-1" v-if="custom && !found.listings">{{ relay.guide ? 'They are not in the TV guide yet. Read the channels again in step 1.' :
-          'You gave no listings, so these channels show no programmes. Add an address in step 1 if you have one.' }}</p>
-        <button type="button" class="btn btn-link btn-sm ps-0" id="skipOwnListings" v-if="custom && !found.listings && relay.guide && !skipListings"
-                @click="skipListings = true">Carry on without them</button>
-        <p class="small mb-1" v-else-if="found.listings">Added: the TV guide has the listings of your IPTV channels.</p>
+        <p class="small mb-1" v-if="found.listings">Added: the TV guide has the listings of your IPTV channels.</p>
         <p class="small mb-1" v-else-if="adding" role="status"><span class="spinner-border spinner-border-sm me-1"></span>Adding their listings to the TV guide</p>
-        <template v-else-if="!custom">
+        <p class="small mb-1" v-else-if="noListings" id="videoOnly">Video only: these channels show no programmes.
+          {{ custom ? 'To add them later, give their address in step 1.' : 'They can be added at any time.' }}</p>
+        <p class="small mb-1" v-else-if="custom">The TV guide does not have them yet, or has another source's. Read the channels
+          again in step 1.</p>
+        <button type="button" class="btn btn-link btn-sm ps-0" id="skipOwnListings" v-if="custom && !found.listings && !noListings"
+                @click="withoutListings">Carry on without them</button>
+        <template v-if="!custom && !adding">
           <div v-if="listingsError" class="alert alert-danger py-2" id="listingsError" role="alert">{{ listingsError }}</div>
-          <button type="button" class="btn btn-primary btn-sm" id="addListings" :disabled="!wanted" @click="addListings">Add their listings</button>
-          <button type="button" class="btn btn-link btn-sm" id="skipListings" @click="skipListings = true">Carry on without them</button>
+          <template v-if="!found.listings">
+            <button type="button" class="btn btn-primary btn-sm" id="addListings" :disabled="!status.dispatcharr_url || !done[3]"
+                    @click="addListings">Add their listings</button>
+            <button type="button" class="btn btn-link btn-sm" id="skipListings" v-if="!noListings" @click="withoutListings">Carry on without them</button>
+          </template>
+          <form class="input-group input-group-sm mt-2" id="profileForm" @submit.prevent="saveProfile">
+            <input class="form-control" id="profile" v-model="profile" autocomplete="off" aria-label="Channel profile"
+                   placeholder="Only one channel profile? Its name, such as My TV">
+            <button type="submit" class="btn btn-outline-secondary" :disabled="profile.trim() === (status.profile || '')">Use it</button>
+          </form>
+          <div class="form-text">Leave empty for all your channels. Dispatcharr matches capitals exactly.</div>
         </template>
       </FlowStep>
       <IptvSetup ref="setup" :custom="custom" :dispatcharr-url="status.dispatcharr_url" :relay-url="status.relay_url" :usual="usualRelay"
-                 :current="current" :done="done" :confirmed="!!found.confirmed"
+                 :current="current" :done="done" :confirmed="!!found.confirmed" :no-listings="noListings"
+                 :profile="custom ? '' : status.profile"
                  @flags="relay = $event" @confirm="confirm" @changed="$emit('changed')" />
       <div v-if="current > 8" class="alert alert-success py-2 mt-2 mb-0" id="iptvDone">Your IPTV channels are on your box. To add
         more, go to step {{ custom ? 3 : 6 }} and press Show channels.</div>

@@ -196,6 +196,11 @@ class HaveTests(Case):
             self.assertEqual((found['detail'], 'count' in found), ('no source', False))
             call.return_value = {'ids': [muxes[0]['iptv_url'].rpartition('/')[2]]}
             self.assertEqual(setup_checks.own_source(box, relay_url, True)['count'], 1)
+            # given without listings, the box is not said to be short of them
+            call.return_value = {'ids': [muxes[0]['iptv_url'].rpartition('/')[2]], 'playlist': 'x', 'guide': ''}
+            with patch.object(setup_checks, '_unlisted') as unlisted:
+                setup_checks.own_source(box, relay_url, True, guided=True)
+            unlisted.assert_not_called()
             call.return_value = {}
             self.assertEqual(setup_checks.own_source(box, relay_url, True)['detail'], 'no source')
             call.side_effect = relay_setup.Refused('Update the relay')
@@ -216,7 +221,9 @@ class HaveTests(Case):
             setup_checks.choose({'iptv': 'build'})
             self.assertEqual(len(self.steps()['iptv']['checks']), 4)
             setup_checks.choose({'epg': 'own', 'iptv': 'none'})
-            self.assertEqual(list(self.steps()), ['box', 'pictures', 'channels'])  # nothing to add to their guide
+            # their own guide is asked for, with or without pictures or IPTV
+            self.assertEqual(list(self.steps()), ['box', 'pictures', 'guide', 'channels'])
+            self.assertEqual(self.steps()['guide']['title'], 'TV Guide (Custom)')
             setup_checks.choose({'epg': 'standard', 'pictures': 'enhanced'})
             self.assertEqual(list(self.steps()), ['box', 'pictures', 'channels'])  # the box's own guide
             setup_checks.choose({'iptv': 'existing'})
@@ -317,7 +324,7 @@ class ImportedTests(Case):
             self.assertEqual(self.steps()['iptv']['state'], 'todo')
             made.return_value.get.return_value = {'entries': [{'iptv_url': f'{self.RELAY}/{self.ID}', 'num_chn': 1}]}
             self.assertEqual(self.steps()['iptv']['state'], 'todo')  # the one to try, not yet seen to work
-            self.assertEqual(setup_checks.status()['iptv'], {'on_box': 1, 'listings': True, 'confirmed': False})
+            self.assertEqual(setup_checks.status()['iptv'], {'on_box': 1, 'listings': True, 'no_listings': False, 'confirmed': False})
             setup_checks.choose({'iptv_confirmed': True})
             self.assertEqual(self.steps()['iptv']['state'], 'ok')
             self.pictures.guide.return_value['iptv'] = ''  # channels, but no listings for them
@@ -416,7 +423,8 @@ class ChoiceTests(Case):
         self.assertEqual(setup_checks.choices(), {'skipped': ['iptv'], 'box': '', 'epg': '', 'pictures': '', 'iptv': '',
                                                   'dispatcharr_url': '',
                                                   'relay_url': 'http://192.0.2.10:5007', 'iptv_confirmed': False, 'guide_seen': '',
-                                                  'guide_restored': ''})
+                                                  'guide_restored': '', 'iptv_no_listings': False,
+                                                  'iptv_verified': 0, 'listings_for': '', 'profile': ''})
         for bad in ({'skipped': 'iptv'}, {'relay_url': 'ftp://x'}):
             with self.assertRaises(ValueError):
                 setup_checks.choose(bad)
@@ -449,6 +457,143 @@ class RouteTests(Case):
         self.assertEqual(self.http.post('/setup/choices', data='skipped').status_code, 400)
         reply = self.http.post('/setup/choices', json={'relay_url': 'ftp://x'})
         self.assertEqual((reply.status_code, 'address' in reply.get_json()['error']), (400, True))
+
+
+class NoListingsTests(Case):
+    def test_video_without_listings_is_said_as_it_is(self):
+        self.pictures.guide.return_value['iptv'] = ''
+        self.assertEqual(setup_checks.listings()['state'], 'todo')  # a failed or missing download is not a choice
+        setup_checks.choose({'iptv_no_listings': True})
+        found = setup_checks.listings()
+        self.assertEqual((found['state'], found['detail'] in setup_checks.NOT_LISTED), ('ok', True))
+        self.assertIn('Video only', found['message'])
+
+    def test_a_source_of_the_users_own_given_without_listings(self):
+        self.pictures.guide.return_value['iptv'] = ''
+        with patch.object(relay_setup, 'call', return_value={'playlist': 'tv.example.lan', 'guide': ''}) as call:
+            self.assertEqual(setup_checks.listings('existing')['detail'], 'listings omitted')
+            call.return_value['guide'] = 'tv.example.lan'
+            self.assertEqual(setup_checks.listings('existing')['state'], 'todo')
+            call.side_effect = relay_setup.Refused('does not answer')
+            self.assertEqual(setup_checks.listings('existing')['state'], 'todo')
+
+
+class StaleListingsTests(Case):
+    DISPATCHARR = 'http://192.0.2.10:9191'
+
+    def state_of(self, mode='build'):
+        self.pictures.guide.return_value['iptv'] = 'tv.example.lan'
+        with patch.object(relay_setup, 'call', return_value={'playlist': 'x', 'guide': 'x'}):
+            return setup_checks.listings(mode)['state']
+
+    def test_another_sources_listings_are_not_this_ones(self):
+        setup_checks.choose({'iptv': 'build', 'dispatcharr_url': self.DISPATCHARR})
+        for kept, mode, expected in (('', 'build', 'ok'), ('manual', 'build', 'ok'), ('own', 'existing', 'ok'), ('failed', 'existing', 'todo'),
+                                     ('own', 'build', 'todo'), (self.DISPATCHARR + '/output/epg', 'build', 'ok'),
+                                     (self.DISPATCHARR + '/output/epg', 'existing', 'todo'),
+                                     ('http://192.0.2.11:9191/output/epg', 'build', 'todo')):
+            setup_checks.choose({'listings_for': kept})
+            with self.subTest(kept=kept, mode=mode):
+                self.assertEqual(self.state_of(mode), expected)
+
+    def test_a_channel_profile_has_listings_of_its_own(self):
+        setup_checks.choose({'dispatcharr_url': self.DISPATCHARR, 'profile': 'My TV',
+                             'listings_for': self.DISPATCHARR + '/output/epg'})
+        self.assertEqual(self.state_of(), 'todo')
+        added = self.DISPATCHARR + '/output/epg/My%20TV?tvg_id_source=tvg_id'
+        setup_checks.choose({'listings_for': setup_checks.listings_source(added, setup_checks.choices())})
+        self.assertEqual(self.state_of(), 'ok')
+        self.assertEqual(setup_checks.listings_source('http://tv.example.lan/a.xml', setup_checks.choices()), 'manual')
+
+    def test_what_was_seen_to_work_is_of_the_source_as_it_was(self):
+        setup_checks.choose({'iptv': 'build', 'dispatcharr_url': self.DISPATCHARR})
+        seen = {'iptv_confirmed': True, 'iptv_no_listings': True, 'iptv_verified': 3}
+        setup_checks.choose(seen)
+        setup_checks.choose({'iptv': 'build', 'dispatcharr_url': self.DISPATCHARR})  # the same again
+        self.assertTrue(setup_checks.choices()['iptv_confirmed'])
+        for change in ({'dispatcharr_url': 'http://192.0.2.11:9191'}, {'iptv': 'existing'}, {'profile': 'News'}):
+            setup_checks.choose(seen)
+            setup_checks.choose(change)
+            with self.subTest(change):
+                kept = setup_checks.choices()
+                self.assertEqual((kept['iptv_confirmed'], kept['iptv_no_listings'], kept['iptv_verified']), (False, False, 0))
+        with self.assertRaises(ValueError):
+            setup_checks.choose({'profile': 'x' * 201})
+
+
+class LinkedTests(Case):
+    RELAY = 'http://192.0.2.10:5008'
+
+    def asked(self, linked, guided=True):
+        muxes = [{'uuid': f'm{n}', 'num_chn': 1, 'iptv_url': f'{self.RELAY}/00000000-0000-4000-8000-00000000000{n}'} for n in range(3)]
+        grids = {'mpegts/mux/grid': muxes,
+                 'mpegts/service/grid': [{'uuid': f's{n}', 'multiplex_uuid': f'm{n}'} for n in range(3)],
+                 'channel/grid': [{'services': [f's{n}'], 'epggrab': ['x'] if n < linked else []} for n in range(3)]}
+        client = Mock()
+        client.get.side_effect = lambda name, **_: {'entries': grids[name]}
+        with patch.object(tvheadend, 'Tvheadend', return_value=client):
+            return setup_checks.imported({'address': '192.0.2.20'}, self.RELAY, guided=guided)
+
+    def test_says_what_the_box_has_yet_to_link(self):
+        found = self.asked(0)
+        self.assertEqual(found['state'], 'todo')
+        self.assertIn('every 12 hours', found['message'])
+        found = self.asked(2)
+        self.assertEqual(found['state'], 'ok')
+        self.assertIn('1 have no guide', found['message'])
+        for found in (self.asked(3), self.asked(0, guided=False)):
+            self.assertEqual((found['state'], found['message']), ('ok', '3 IPTV channels are on your box'))
+
+
+class VerifyTests(Case):
+    RELAY = 'http://192.0.2.10:5008'
+
+    def setUp(self):
+        super().setUp()
+        self.save(PHOENIX)
+        setup_checks.choose({'iptv': 'build', 'relay_url': self.RELAY})
+
+    def box(self, entries=None, error=None):
+        client = Mock()
+        client.get.side_effect = error
+        client.get.return_value = {'entries': entries or []}
+        return patch.object(tvheadend, 'Tvheadend', return_value=client)
+
+    def test_one_look_with_an_admin_login_which_is_not_kept(self):
+        with self.box([{'num_chn': 1, 'iptv_url': f'{self.RELAY}/00000000-0000-4000-8000-000000000001'}]) as made:
+            setup_checks.verify('root', 'made-up-admin')
+        self.assertEqual(made.call_args.args[2:4], ('root', 'made-up-admin'))
+        self.assertEqual(setup_checks.choices()['iptv_verified'], 1)
+        self.assertNotIn('made-up-admin', setup_checks.choices_file().read_text())
+        self.assertEqual(saved_connection.load(state.DATA_DIR / 'connection.json')['password'], 'box-secret')
+        with self.box(error=tvheadend.NotAllowed('no')):
+            found = setup_checks.imported(PHOENIX, self.RELAY, True, verified=1)
+        self.assertEqual((found['state'], found['count'], found['confirm']), ('ok', 1, 'verify'))
+        self.assertIn('1 IPTV channel was', found['message'])
+        with self.box(error=tvheadend.NotAllowed('no')):  # the one to try is not done until it is seen to work
+            self.assertEqual(setup_checks.imported(PHOENIX, self.RELAY, verified=1)['state'], 'todo')
+
+    def test_a_login_that_cannot_look_either(self):
+        for error, words in ((tvheadend.NotAllowed('no'), 'admin'), (tvheadend.Unreachable('no answer'), 'could not')):
+            with self.box(error=error), self.assertRaisesRegex(ValueError, words):
+                setup_checks.verify('viewer', 'x')
+        with self.box(error=tvheadend.NotAllowed('no')):
+            found = setup_checks.imported(PHOENIX, self.RELAY)
+        self.assertIn('does not mean adding them failed', found['message'])
+
+    def test_nothing_there_is_said_not_kept(self):
+        with self.box(), self.assertRaisesRegex(ValueError, 'No IPTV channels'):
+            setup_checks.verify('root', 'x')
+
+    def test_the_route(self):
+        http = app.app.test_client()
+        with http.session_transaction() as session:
+            session['user'] = True
+        with patch.object(setup_checks, 'verify') as verify, patch.object(setup_checks, 'status', return_value={'a': 1}):
+            self.assertEqual(http.post('/setup/iptv/verify', json={'user': 'root'}).status_code, 400)
+            self.assertEqual(http.post('/setup/iptv/verify', json={'user': 'root', 'password': 'p'}).get_json(), {'a': 1})
+            verify.side_effect = ValueError('That login cannot')
+            self.assertEqual(http.post('/setup/iptv/verify', json={'user': 'r', 'password': 'p'}).status_code, 422)
 
 
 class ProbeSettingsTests(unittest.TestCase):

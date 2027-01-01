@@ -150,29 +150,40 @@ class SetupScriptTests(unittest.TestCase):
         self.assertIn('your earlier answers are back', said)
 
     def test_iptv_for_a_phoenix_box(self):
-        status, said = self.run_it('', '', 'y', 'y', 'n')
+        status, said = self.run_it('', '', 'y', '4')
         self.assertEqual(status, 0, said)
-        self.assertEqual(self.settings()['COMPOSE_PROFILES'], 'relay,dispatcharr')
-        status, said = self.run_it('n', 'n', 'y', 'y', 'y', args=['change'], RUNNING='yes')  # Dispatcharr of their own now
-        self.assertEqual((status, self.settings()['COMPOSE_PROFILES']), (0, 'relay'), said)
+        self.assertEqual((self.settings()['COMPOSE_PROFILES'], self.settings()['IPTV_SOURCE']),
+                         ('relay,dispatcharr', 'dispatcharr'))
+        self.assertIn('3 GB', said)
+        status, said = self.run_it('n', 'n', 'y', '3', args=['change'], RUNNING='yes')  # Dispatcharr of their own now
+        self.assertEqual((status, self.settings()['COMPOSE_PROFILES'], self.settings()['IPTV_SOURCE']),
+                         (0, 'relay', 'own-dispatcharr'), said)
+
+    def test_a_playlist_of_ones_own_needs_only_the_relay(self):
+        status, said = self.run_it('', '', 'y', 'what', '2')
+        self.assertEqual(status, 0, said)
+        self.assertIn('Type 1, 2, 3 or 4.', said)
+        self.assertEqual((self.settings()['COMPOSE_PROFILES'], self.settings()['IPTV_SOURCE']), ('relay', 'playlist'))
+        self.assertNotIn('DISPATCHARR_PORT', self.settings())
 
     def test_iptv_turned_off_is_stopped(self):
-        self.assertEqual(self.run_it('', '', 'y', 'y', 'n')[0], 0)
+        self.assertEqual(self.run_it('', '', 'y', '4')[0], 0)
         self.program('bin/docker', 'echo "$*" >> docker.log\n' + DOCKER)
-        status, said = self.run_it('n', 'n', 'y', 'n', args=['change'], RUNNING='yes')
+        status, said = self.run_it('n', 'n', 'y', '1', args=['change'], RUNNING='yes')
         self.assertEqual(status, 0, said)
         self.assertNotIn('COMPOSE_PROFILES', self.settings())
+        self.assertNotIn('IPTV_SOURCE', self.settings())
         log = (self.folder / 'docker.log').read_text()
         self.assertIn('compose --profile relay rm -sf relay', log)
         self.assertIn('compose --profile dispatcharr rm -sf dispatcharr', log)
 
     def test_iptv_kept_on_a_change_keeps_its_services_and_ports(self):
-        self.assertEqual(self.run_it('', '', 'y', 'y', 'n')[0], 0)
+        self.assertEqual(self.run_it('', '', 'y', '4')[0], 0)
         before = self.settings()
         self.program('bin/docker', 'echo "$*" >> docker.log\n' + DOCKER)
         # the relay that answers is this setup's own, and its port is in use by it
         self.program('bin/curl', 'case "$*" in */health*) printf ok ;; *) exit 0 ;; esac')
-        status, said = self.run_it('n', 'n', 'y', 'y', 'n', args=['change'], RUNNING='yes')
+        status, said = self.run_it('n', 'n', 'y', '4', args=['change'], RUNNING='yes')
         self.assertEqual(status, 0, said)
         for name in ('COMPOSE_PROFILES', 'RELAY_PORT', 'DISPATCHARR_PORT'):
             self.assertEqual(self.settings().get(name), before.get(name), name)
@@ -180,7 +191,7 @@ class SetupScriptTests(unittest.TestCase):
 
     def test_a_relay_and_dispatcharr_already_there_are_left_alone(self):
         self.program('bin/curl', 'case "$*" in */health*) printf ok ;; *) exit 7 ;; esac')
-        status, said = self.run_it('', '', 'y', 'y', 'y')
+        status, said = self.run_it('', '', 'y', '3')
         self.assertEqual(status, 0, said)
         self.assertIn('that one is used', said)
         self.assertNotIn('COMPOSE_PROFILES', self.settings())

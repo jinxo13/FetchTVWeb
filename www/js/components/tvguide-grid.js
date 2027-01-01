@@ -144,11 +144,11 @@ const guideElement = defineComponent({
             }
             return [...genres].sort((a, b) => a.localeCompare(b))
         },
-        /** The box's logos (as on the Channels page), by guide channel id; the guide's own logos are used for the rest */
         /** The number each channel has on the box, by guide id: broadcasters give several channels one name */
         boxNumbers() {
             return Object.fromEntries(Object.entries(booking.boxChannelsByEpgId()).map(([epgId, channel]) => [epgId, channel.number]))
         },
+        /** The box's logos (as on the Channels page), by guide channel id; the guide's own logos are used for the rest */
         boxLogos() {
             const result = {}
             for (const [epgId, channel] of Object.entries(booking.boxChannelsByEpgId())) {

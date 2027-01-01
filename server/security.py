@@ -25,6 +25,7 @@ SETTINGS_ENDPOINTS = frozenset({'get_settings', 'save_settings', 'test_settings'
                                 'setup_status', 'setup_choices',
                                 'set_pictures_key', 'iptv_state', 'iptv_settings',
                                 'iptv_channels', 'iptv_add', 'iptv_remove', 'iptv_stop', 'iptv_playlist',
+                                'iptv_verify',
                                 'dispatcharr_state', 'dispatcharr_login', 'dispatcharr_source',
                                 'dispatcharr_channels'})
 

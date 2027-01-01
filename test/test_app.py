@@ -498,6 +498,7 @@ POST /setup/iptv/playlist 401 no 403 yes
 POST /setup/iptv/remove 401 no 403 yes
 POST /setup/iptv/settings 401 no 403 yes
 POST /setup/iptv/stop 401 no 403 yes
+POST /setup/iptv/verify 401 no 403 yes
 GET /setup/status 401 no yes yes
 GET /static/<path:filename> yes yes yes yes
 GET /stream 401 yes 403 503

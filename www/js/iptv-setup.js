@@ -34,7 +34,7 @@ const iptvSetupElement = {
     components: {FlowStep: flowStep, JobProgress: jobProgress},
     // steps 5 to 8 of the IPTV path, which says which is to be done now
     props: {custom: Boolean, dispatcharrUrl: String, relayUrl: String, usual: String, current: Number, done: Object,
-        confirmed: Boolean},
+        confirmed: Boolean, noListings: Boolean, profile: String},
     emits: ['changed', 'flags', 'confirm'],
     data() {
         return {dispatcharr_url: this.dispatcharrUrl || '',
@@ -57,6 +57,13 @@ const iptvSetupElement = {
             },
         },
         ready() {
+            return this.reached();
+        },
+        /** Another profile has other channels */
+        profile() {
+            this.channels = null;
+            this.chosen = {};
+            this.listed = false;
             return this.reached();
         },
         dispatcharrUrl(address) {  // given above, by logging in to Dispatcharr
@@ -160,7 +167,8 @@ const iptvSetupElement = {
             return null;
         },
         options() {
-            return {add_to_name: this.ending.trim() || 'none', without_guide: this.without,
+            return {add_to_name: this.ending.trim() || 'none', without_guide: this.without || this.noListings,
+                ...this.profile ? {profile: this.profile} : {},
                 ...this.askLogin && this.user ? {user: this.user, password: this.password} : {}};
         },
         async list() {
@@ -262,11 +270,10 @@ const iptvSetupElement = {
       </FlowStep>
       <JobProgress v-if="current < 8" :job="job" :failed="failed" @stop="stop" />
       <FlowStep :number="7" :label="custom ? 4 : 7" title="Check it on the TV" :done="done[7]" :current="current">
-        <p class="small mb-2">Play <strong>{{ onBox.length === 1 ? onBox[0].name : 'the channel you added' }}</strong> on the TV, and look
-          at its programme guide.</p>
-        <button type="button" class="btn btn-success btn-sm me-2" id="playsYes" @click="$emit('confirm')">It plays and shows programmes</button>
+        <p class="small mb-2">Play <strong>{{ onBox.length === 1 ? onBox[0].name : 'the channel you added' }}</strong> on the TV{{ noListings ? '.' : ', and look at its programme guide.' }}</p>
+        <button type="button" class="btn btn-success btn-sm me-2" id="playsYes" @click="$emit('confirm')">{{ noListings ? 'It plays' : 'It plays and shows programmes' }}</button>
         <button type="button" class="btn btn-outline-secondary btn-sm me-2" id="playsNo" @click="trouble = 'play'">It does not play</button>
-        <button type="button" class="btn btn-outline-secondary btn-sm" id="noProgrammes" @click="trouble = 'guide'">No programmes</button>
+        <button v-if="!noListings" type="button" class="btn btn-outline-secondary btn-sm" id="noProgrammes" @click="trouble = 'guide'">No programmes</button>
         <div v-if="trouble === 'play'" class="alert alert-warning py-2 mt-2 mb-0" id="trouble">Play the same channel
           {{ custom ? "in your provider's own player" : 'in Dispatcharr' }}. If it does not play there either, its source is at fault:
           add another channel in step {{ custom ? 3 : 6 }}. If it does, check {{ custom ? 'how many streams step 1 allows' : 'that step 5 still answers' }}.</div>

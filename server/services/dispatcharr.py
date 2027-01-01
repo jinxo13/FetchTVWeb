@@ -214,12 +214,12 @@ class Job:
         with self.lock:
             return dict(self.state)
 
-    def start(self, doing: str, work) -> dict:
-        """work() gives what to add to the status"""
+    def start(self, doing: str, work, fresh: dict | None = None) -> dict:
+        """work() gives what to add to the status. fresh: what of an earlier request no longer holds"""
         with self.lock:
             if self.state['running']:
                 raise Problem('Dispatcharr is still busy with the last request')
-            self.state = {**self.state, 'running': True, 'doing': doing, 'error': ''}
+            self.state = {**self.state, **(fresh or {}), 'running': True, 'doing': doing, 'error': ''}
             self.thread = threading.Thread(target=self._run, args=(work,), daemon=True)
         self.thread.start()
         return self.status()

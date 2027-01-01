@@ -131,7 +131,7 @@ if [ "$*" = change ]; then
     say
     change "the password" WEB_PASSWORD
     change "this computer's address, or the TV guide for Phoenix" HOME_NETWORK BIND_ADDRESS
-    change "IPTV channels" COMPOSE_PROFILES
+    change "IPTV channels" COMPOSE_PROFILES IPTV_SOURCE
 fi
 
 # ---- the questions ----
@@ -195,30 +195,38 @@ fi
 # ---- IPTV channels, for a Phoenix box ----
 new_iptv=''
 bound=$(setting BIND_ADDRESS)
-if [ -n "$bound" ] && [ -z "$(setting COMPOSE_PROFILES)" ]; then
+if [ -n "$bound" ] && [ -z "$(setting COMPOSE_PROFILES)" ] && [ -z "$(setting IPTV_SOURCE)" ]; then
     say
-    say "Do you want IPTV (internet) channels on your Phoenix box?"
-    ask "You can say no now, and run this again later. [y/N]"
-    case $answer in
-        [Yy]*)
-            profiles=''
-            relay_port=$(setting RELAY_PORT)
-            if had relay; then
-                profiles=relay
-            elif [ "$(curl -s --noproxy '*' --max-time 3 "http://$bound:${relay_port:-5007}/health" || true)" = ok ]; then
-                say "A relay answers already at http://$bound:${relay_port:-5007}, so that one is used."
-            else
-                profiles=relay
-            fi
-            if had dispatcharr; then
-                ask "Do you have another Dispatcharr to use, in place of the one set up here? [y/N]"
-            else
-                ask "Do you already have Dispatcharr? [y/N]"
-            fi
-            case $answer in [Yy]*) ;; *) profiles=$profiles${profiles:+,}dispatcharr ;; esac
-            [ -z "$profiles" ] || { keep COMPOSE_PROFILES "$profiles"; new_iptv=$profiles; }
-            ;;
-    esac
+    say "Do you want IPTV (internet) channels on your Phoenix box? You can run this again later."
+    say "  1) No, or not yet"
+    say "  2) Yes, from my own playlist or Xtream login"
+    say "  3) Yes, from the Dispatcharr I have already"
+    say "  4) Yes, and install Dispatcharr here to gather them (about 3 GB to download, over 1 GB of memory)"
+    while :; do
+        ask "Choose 1 to 4 [1]:"
+        case $answer in
+            '' | 1 | [Nn]*) source='' ;;
+            2) source=playlist ;;
+            3) source=own-dispatcharr ;;
+            4) source=dispatcharr ;;
+            *) say "Type 1, 2, 3 or 4."; continue ;;
+        esac
+        break
+    done
+    if [ -n "$source" ]; then
+        keep IPTV_SOURCE "$source"  # the Setup page starts from it
+        profiles=''
+        relay_port=$(setting RELAY_PORT)
+        if had relay; then
+            profiles=relay
+        elif [ "$(curl -s --noproxy '*' --max-time 3 "http://$bound:${relay_port:-5007}/health" || true)" = ok ]; then
+            say "A relay answers already at http://$bound:${relay_port:-5007}, so that one is used."
+        else
+            profiles=relay
+        fi
+        [ "$source" != dispatcharr ] || profiles=$profiles${profiles:+,}dispatcharr
+        [ -z "$profiles" ] || { keep COMPOSE_PROFILES "$profiles"; new_iptv=$profiles; }
+    fi
 fi
 
 [ -z "$before" ] || trap - EXIT
