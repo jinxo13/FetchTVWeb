@@ -11,11 +11,11 @@ export default function iptvSetup() {
 }
 
 const iptvSetupElement = {
-    props: {dispatcharrUrl: String, relayUrl: String},
+    props: {dispatcharrUrl: String, relayUrl: String, usual: String},
     emits: ['changed'],
     data() {
         return {dispatcharr_url: this.dispatcharrUrl || '',
-            relay_url: this.relayUrl || `http://${globalThis.location.hostname}:5007`,
+            relay_url: this.relayUrl || this.usual,
             ready: false, channels: null, chosen: {}, ending: 'IPTV', without: false, user: '', password: '',
             askLogin: false, job: null, busy: '', error: '', SAID, STEPS};
     },

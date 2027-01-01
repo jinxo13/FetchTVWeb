@@ -9,10 +9,10 @@ export default function dispatcharrSetup() {
 }
 
 const dispatcharrSetupElement = {
-    props: {address: String},
+    props: {address: String, usual: String},
     emits: ['changed'],
     data() {
-        return {url: this.address || `http://${globalThis.location.hostname}:9191`, user: 'admin', password: '',
+        return {url: this.address || this.usual, user: 'admin', password: '',
             info: null, source: '', area: '', playlist: '', guide: '', xtreamUser: '', xtreamPassword: '', agree: false,
             busy: false, error: '', OWN};
     },

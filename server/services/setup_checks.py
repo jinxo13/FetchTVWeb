@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import os
 import re
 import socket
 import threading
@@ -20,7 +21,7 @@ import requests
 
 import connections
 import state
-from backends import phoenix, problems
+from backends import phoenix, problems, tvheadend
 from release_version import VERSION
 from scanning import channels, for_box
 from storage import saved_connection
@@ -29,6 +30,7 @@ logger = logging.getLogger(__name__)
 
 OK, TODO, PROBLEM, SKIPPED = 'ok', 'todo', 'problem', 'skipped'
 TIMEOUT_SEC = (2, 5)
+CHANNEL_PATH = re.compile(r'/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 MAX_BYTES = 4096
 ADDRESSES = ('dispatcharr_url', 'relay_url')  # what the IPTV step is given
 OPTIONAL = ('pictures', 'channels', 'guide', 'iptv')
@@ -140,14 +142,13 @@ def pictures() -> dict:
     return result(OK, 'Pictures and show details are on')
 
 
-def _box_read(readers: dict, address: str) -> str:
-    """When the box last read the guide, in words, from who has read it: {address: seconds ago}"""
+def _box_read(readers: dict, address: str) -> str | None:
+    """When the box last read the guide, in words, from who has read it: {address: seconds ago}. None if it has not."""
     with contextlib.suppress(OSError):  # readers are known by IP address
         address = socket.gethostbyname(address)
     seconds = readers.get(address)
     if not isinstance(seconds, int):
-        return ('Your box has not read it since EPG-Art-Enhancer started. If the TV does not show it, use the command '
-                'under Set up')
+        return None
     minutes = seconds // 60
     if minutes >= 120:
         return f'Your box last read it {minutes // 60} hours ago'
@@ -175,9 +176,17 @@ def _built(found: dict, box_address: str) -> dict:
     if found.get('changing') or not built:
         return result(TODO, 'The guide is being built. This can take several minutes', detail='building',
                       progress={'done': 0, 'total': 0})
-    if box_address and isinstance(found.get('readers'), dict):
-        return result(OK, 'The guide is built. ' + _box_read(found['readers'], box_address))
-    return result(OK, 'The guide is built. Whether your box uses it shows only on the TV')
+    if not box_address:
+        return result(TODO, 'The guide is built. Connect your box, so that it can be seen reading it', detail='no box')
+    if not isinstance(found.get('readers'), dict):
+        return result(TODO, 'The guide is built, but whether your box reads it cannot be told. Run ./setup.sh, then '
+                      './restart.sh. If the TV shows it already, you can skip this step', detail='readers unknown')
+    when = _box_read(found['readers'], box_address)
+    if when is None:
+        return result(TODO, 'The guide is built, but your box has not read it yet. Use the command under Set up, then '
+                      'check again: the box may take a while. If the TV shows it already, you can skip this step',
+                      detail='not read')
+    return result(OK, 'The guide is built. ' + when)
 
 
 def channel_scan() -> dict:
@@ -235,6 +244,50 @@ def relay(address: str) -> dict:
     if (_ask(address + '/health') or b'').strip() != b'ok':
         return result(PROBLEM, 'The relay does not answer at that address', detail=NO_ANSWER)
     return result(OK, 'The relay answers')
+
+
+def imported(settings: dict, relay_url: str) -> dict:
+    """Whether channels that come through the relay are on the box: answering parts are no use without them"""
+    if not settings.get('address') or not relay_url:
+        return result(TODO, 'No IPTV channels are on your box yet', detail='not added')
+    client = tvheadend.Tvheadend(settings['address'], settings.get('port') or 9981, settings.get('username') or '',
+                                 settings.get('password') or '')
+    try:
+        muxes = client.get('mpegts/mux/grid', limit=1000000, hidemode='none').get('entries') or []
+    except tvheadend.NotAllowed:
+        return result(TODO, 'Only an admin login can list the channels added to your box, so this cannot be confirmed '
+                      'here. Save one under Your box', detail='NOT_ALLOWED')
+    except tvheadend.TvheadendError as error:
+        return result(PROBLEM, f'Your box could not be asked for its IPTV channels: {error}', detail=error.code)
+    finally:
+        client.close()
+    count = sum(1 for mux in muxes if mux.get('num_chn') and _through_relay(str(mux.get('iptv_url') or ''), relay_url))
+    if not count:
+        return result(TODO, 'No IPTV channels are on your box yet. Under Set up, add one to try, then the rest',
+                      detail='0 channels')
+    words = '1 IPTV channel is' if count == 1 else f'{count} IPTV channels are'
+    return result(OK, f'{words} on your box', detail=f'{count} channels')
+
+
+def _through_relay(url: str, relay_url: str) -> bool:
+    """Whether a channel's address is one at the relay: its port, then a channel's id alone. The host may be written
+    another way than the one given here."""
+    try:
+        found, relay_port = urlsplit(url), urlsplit(relay_url).port
+        return found.port == relay_port and bool(CHANNEL_PATH.fullmatch(found.path))
+    except ValueError:
+        return False
+
+
+def defaults() -> dict:
+    """Where ./setup.sh put Dispatcharr and the relay, for the forms to start from: it moves a port that is in use.
+    `host` is '' when not known: the page then takes the one it was opened at."""
+    def port(name: str, usual: int) -> int:
+        value = os.getenv(name, '').strip()
+        return int(value) if value.isascii() and value.isdigit() and 0 < int(value) < 65536 else usual
+
+    return {'host': os.getenv('BIND_ADDRESS', '').strip(), 'dispatcharr_port': port('DISPATCHARR_PORT', 9191),
+            'relay_port': port('RELAY_PORT', 5007)}
 
 
 def listings() -> dict:
@@ -295,7 +348,9 @@ def _phoenix_steps(saved: dict, chosen: dict, have: dict) -> list:
     if (have['epg'], have['pictures'], have['iptv']) != ('own', 'normal', 'none'):
         steps.append(('guide', 'Guide on the TV', [(guide, address, have['epg'] == 'own')]))
     if have['iptv'] == 'build':
-        checks = [(dispatcharr, chosen['dispatcharr_url']), (relay, chosen['relay_url'])]
+        checks = [(dispatcharr, chosen['dispatcharr_url']), (relay, chosen['relay_url']),
+                  (imported, saved_connection.of_type(saved, saved_connection.PHOENIX), chosen['relay_url']),
+                  (listings,)]
         steps.append(('iptv', 'IPTV channels', checks))
     elif have['iptv'] == 'existing':
         steps.append(('iptv', 'IPTV channels', [(listings,)]))
@@ -320,5 +375,5 @@ def status() -> dict:
               f"Wanted: {have['epg']} guide, {have['pictures']} pictures, {have['iptv']} IPTV"]
     for step in steps:
         report += [f"{step['id']}: {check['state']} {check['detail']}".rstrip() for check in step['checks']]
-    return {'path': path, 'have': have, 'steps': steps, 'skipped': chosen['skipped'],
+    return {'path': path, 'have': have, 'steps': steps, 'skipped': chosen['skipped'], 'defaults': defaults(),
             **{name: chosen[name] for name in ADDRESSES}, 'report': '\n'.join(report)}

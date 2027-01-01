@@ -15,7 +15,7 @@ const OTHER = 'other';
 const guideSourceElement = {
     components: {PicturesKey: picturesKey().picturesKeyElement},
     // the Setup page shows pictures as a step of its own; a tab of its own must not be left empty
-    props: {hidePictures: Boolean, explainMissing: Boolean, ownGuide: Boolean},
+    props: {hidePictures: Boolean, explainMissing: Boolean, ownGuide: Boolean, dispatcharrUrl: String},
     data() {
         return {source: null, picked: '', url: '', iptvUrl: '', busy: false, error: '', message: '', OTHER, STEPS, copyLabel: 'Copy'};
     },
@@ -46,6 +46,10 @@ const guideSourceElement = {
             // one who brings a guide of their own is asked for its address
             this.picked = own || this.ownGuide ? OTHER : source.guide || source.suggested || '';
             this.url = '';
+            // the listings of the Dispatcharr set up here are a press away
+            if (!source.iptv && this.dispatcharrUrl) {
+                this.iptvUrl = this.dispatcharrUrl + '/output/epg?tvg_id_source=tvg_id';
+            }
         },
         async load() {
             try {
@@ -63,8 +67,8 @@ const guideSourceElement = {
             try {
                 const {ok, answer} = await send('settings/guide', choice);
                 if (ok) {
-                    this.use(answer);
                     this.iptvUrl = '';
+                    this.use(answer);
                     this.message = 'Saved. The guide is being rebuilt, which can take several minutes.';
                     globalThis.dispatchEvent(new Event('guide-saved'));
                 } else {

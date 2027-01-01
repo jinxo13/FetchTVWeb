@@ -10,7 +10,7 @@ import requests
 
 import app
 import state
-from backends import phoenix, problems
+from backends import phoenix, problems, tvheadend
 from scanning import channels
 from services import enhancer_artwork, setup_checks
 from storage import saved_connection
@@ -130,7 +130,8 @@ class PartTests(Case):
             self.assertEqual(setup_checks.guide()['state'], 'todo')
 
     def test_guide(self):
-        self.assertEqual(setup_checks.guide()['state'], 'ok')
+        self.pictures.guide.return_value = {'guide': 'Anywhere', 'can_change': True, 'readers': {'192.0.2.20': 5}}
+        self.assertEqual(setup_checks.guide('192.0.2.20')['state'], 'ok')
         cases = (({'guide': 'Anywhere', 'can_change': True, 'changing': True}, True, 'todo', True),
                  ({'guide': 'Anywhere', 'can_change': True}, False, 'todo', True),
                  ({'guide': 'Anywhere', 'can_change': True}, None, 'problem', False),
@@ -188,7 +189,7 @@ class HaveTests(Case):
             setup_checks.choose({'pictures': 'normal', 'iptv': 'existing'})
             self.assertEqual(list(self.steps()), ['box', 'channels', 'guide', 'iptv'])
             setup_checks.choose({'iptv': 'build'})
-            self.assertEqual(len(self.steps()['iptv']['checks']), 2)
+            self.assertEqual(len(self.steps()['iptv']['checks']), 4)
             setup_checks.choose({'epg': 'own', 'iptv': 'none'})
             self.assertEqual(list(self.steps()), ['box', 'channels'])  # nothing to add to their guide
             setup_checks.choose({'box': 'fetch'})
@@ -202,8 +203,8 @@ class HaveTests(Case):
     def test_a_guide_of_your_own_is_not_one_of_those_offered(self):
         self.pictures.guide.return_value = {'guide': 'Anywhere', 'guides': ['Anywhere'], 'can_change': True}
         self.assertEqual(setup_checks.guide(own=True)['message'], 'Enter the address of your own guide')
-        self.pictures.guide.return_value['guide'] = 'guide.example.lan'
-        self.assertEqual(setup_checks.guide(own=True)['state'], 'ok')
+        self.pictures.guide.return_value.update(guide='guide.example.lan', readers={'192.0.2.20': 5})
+        self.assertEqual(setup_checks.guide('192.0.2.20', own=True)['state'], 'ok')
 
     def test_listings_of_channels_already_there(self):
         for found, state_ in ((None, 'problem'), ({}, 'todo'), ({'iptv': ''}, 'todo'), ({'iptv': 'tv.example.lan'}, 'ok')):
@@ -226,11 +227,68 @@ class ReadTests(Case):
         for seconds, words in ((30, 'just now'), (600, '10 minutes ago'), (7500, '2 hours ago')):
             guide['readers'] = {'192.0.2.20': seconds}
             self.assertIn(words, setup_checks.guide('192.0.2.20')['message'])
-        guide['readers'] = {'192.0.2.30': 5}
-        self.assertIn('has not read it', setup_checks.guide('192.0.2.20')['message'])
-        self.assertIn('only on the TV', setup_checks.guide()['message'])
+
+    def test_the_guide_is_not_done_until_the_box_has_read_it(self):
+        guide = self.pictures.guide.return_value
+        guide['readers'] = {'192.0.2.30': 5}  # something else has
+        for address, words in (('192.0.2.20', 'has not read it'), ('', 'Connect your box')):
+            check = setup_checks.guide(address)
+            self.assertEqual(check['state'], 'todo')
+            self.assertIn(words, check['message'])
         with patch.object(setup_checks.socket, 'gethostbyname', side_effect=OSError):
-            self.assertIn('has not read it', setup_checks.guide('box.example.lan')['message'])
+            self.assertEqual(setup_checks.guide('box.example.lan')['state'], 'todo')
+        del guide['readers']  # the enhancer does not say
+        self.assertIn('cannot be told', setup_checks.guide('192.0.2.20')['message'])
+
+
+class ImportedTests(Case):
+    RELAY = 'http://192.0.2.10:5008'
+    ID = '00000000-0000-4000-8000-000000000001'
+
+    def asked(self, muxes=None, error=None):
+        client = Mock()
+        client.get.side_effect = error
+        client.get.return_value = {'entries': muxes}
+        with patch.object(tvheadend, 'Tvheadend', return_value=client):
+            found = setup_checks.imported({'address': '192.0.2.20', 'port': 9981}, self.RELAY)
+        client.close.assert_called_once()
+        return found
+
+    def test_parts_that_answer_are_not_done_without_channels(self):
+        self.save(PHOENIX)
+        setup_checks.choose({'iptv': 'build', 'dispatcharr_url': 'http://192.0.2.10:9191', 'relay_url': self.RELAY})
+        self.pictures.guide.return_value['iptv'] = '192.0.2.10'
+        with patch.object(setup_checks, 'dispatcharr', return_value=setup_checks.result('ok', 'answers')), \
+                patch.object(setup_checks, 'relay', return_value=setup_checks.result('ok', 'answers')), \
+                patch.object(phoenix, 'probe_settings', return_value={'ok': False, 'message': 'x', 'error': 'X'}), \
+                patch.object(tvheadend, 'Tvheadend') as made:
+            made.return_value.get.return_value = {'entries': []}
+            self.assertEqual(self.steps()['iptv']['state'], 'todo')
+            made.return_value.get.return_value = {'entries': [{'iptv_url': f'{self.RELAY}/{self.ID}', 'num_chn': 1}]}
+            self.assertEqual(self.steps()['iptv']['state'], 'ok')
+            self.pictures.guide.return_value['iptv'] = ''  # channels, but no listings for them
+            self.assertEqual(self.steps()['iptv']['state'], 'todo')
+
+    def test_counts_only_channels_made_from_the_relay(self):
+        mux = {'iptv_url': f'http://relay.example.lan:5008/{self.ID}', 'num_chn': 1}  # the host written another way
+        others = [{**mux, 'num_chn': 0}, {'num_chn': 1}, {**mux, 'iptv_url': f'http://192.0.2.10:9191/proxy/ts/stream/{self.ID}'},
+                  {**mux, 'iptv_url': f'http://192.0.2.10:8000/{self.ID}'}, {**mux, 'iptv_url': 'http://x:port/y'}]
+        self.assertEqual(self.asked(others)['state'], 'todo')
+        self.assertEqual(self.asked([mux, *others])['message'], '1 IPTV channel is on your box')
+        self.assertEqual(self.asked([mux, mux])['message'], '2 IPTV channels are on your box')
+        self.assertEqual(setup_checks.imported({}, self.RELAY)['state'], 'todo')
+        self.assertIn('admin login', self.asked(error=tvheadend.NotAllowed('no'))['message'])
+        self.assertEqual(self.asked(error=tvheadend.Unreachable('no answer'))['state'], 'problem')
+
+
+class DefaultsTests(Case):
+    def test_the_forms_start_from_the_ports_that_setup_chose(self):
+        given = {'BIND_ADDRESS': '192.0.2.10', 'DISPATCHARR_PORT': '9192', 'RELAY_PORT': '5008'}
+        with patch.dict('os.environ', given):
+            self.assertEqual(setup_checks.status()['defaults'],
+                             {'host': '192.0.2.10', 'dispatcharr_port': 9192, 'relay_port': 5008})
+        with patch.dict('os.environ', {'RELAY_PORT': 'x'}, clear=True):
+            self.assertEqual(setup_checks.defaults(), {'host': '', 'dispatcharr_port': 9191, 'relay_port': 5007})
 
 
 class ChoiceTests(Case):

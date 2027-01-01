@@ -84,7 +84,7 @@ answer what you have and want; the steps below it follow from your answers. Late
 
 ![The Setup page: what you have and want, then a step for each part](../screenshots/guide_setup_page.png)
 
-Each step says **Done**, **To do** or what is wrong. **Skip** leaves out an optional one. The form for your box is the same as
+Each step says **Done**, **To do** or what is wrong. **Done** means it works, not only that it is set up: the guide is done once your box has read it, and IPTV once channels are on your box and their listings are added. **Skip** leaves out an optional one. The form for your box is the same as
 in **Settings**, as pictured below.
 
 ![The first page, with the button Connect my box](../screenshots/guide_welcome.png)

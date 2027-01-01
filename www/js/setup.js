@@ -55,6 +55,12 @@ const setupElement = {
     },
     methods: {
         percent,
+        /** Where ./setup.sh put a part, at this page's own host when the server does not say */
+        address(part) {
+            const found = this.status.defaults || {};
+            const usual = part === 'relay' ? 5007 : 9191;
+            return `http://${found.host || globalThis.location.hostname}:${found[part + '_port'] || usual}`;
+        },
         hasForm(step) {
             // IPTV that is already there has nothing to give here: its listings go with the guide
             return FORMS.has(step.id) && (step.id !== 'iptv' || this.status.have.iptv === 'build');
@@ -178,13 +184,14 @@ const setupElement = {
             <div v-if="open[step.id] && hasForm(step)" class="mt-3">
               <BoxForm v-if="step.id === 'box'" :key="status.have.box" :box-type="status.have.box" />
               <PicturesKey v-else-if="step.id === 'pictures'" />
-              <GuideForm v-else-if="step.id === 'guide'" :key="status.have.epg" :own-guide="status.have.epg === 'own'" hide-pictures />
+              <GuideForm v-else-if="step.id === 'guide'" :key="status.have.epg" :own-guide="status.have.epg === 'own'" hide-pictures
+                          :dispatcharr-url="status.dispatcharr_url" />
               <template v-else-if="step.id === 'iptv'">
-                <DispatcharrSetup :address="status.dispatcharr_url" @changed="load" />
+                <DispatcharrSetup :address="status.dispatcharr_url" :usual="address('dispatcharr')" @changed="load" />
                 <hr>
                 <h3 class="h6">Add the channels to your box</h3>
                 <IptvSetup :dispatcharr-url="status.dispatcharr_url" :relay-url="status.relay_url"
-                           @changed="load" />
+                           :usual="address('relay')" @changed="load" />
               </template>
             </div>
           </div>

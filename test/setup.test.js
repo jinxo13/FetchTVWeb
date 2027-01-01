@@ -217,6 +217,16 @@ test('keeps the reason when a new address is refused, and what was unticked', as
     page.unmount();
 });
 
+test('starts the forms at the ports setup.sh chose', async () => {
+    const page = await open({...STATUS, dispatcharr_url: '', defaults: {host: '192.0.2.10', dispatcharr_port: 9192, relay_port: 5008}},
+        {'GET setup/dispatcharr': DP});
+    page.root.querySelector('#step-iptv .toggle').click();
+    await settle();
+    assert.equal(page.root.querySelector('#dpAddress').value, 'http://192.0.2.10:9192');
+    assert.equal(page.root.querySelector('#relayUrl').value, 'http://192.0.2.10:5008');
+    page.unmount();
+});
+
 test('asks for an admin login when the saved one is refused', async () => {
     const page = await open({...STATUS, relay_url: IPTV.settings.relay}, {'GET setup/iptv': IPTV,
         'POST setup/iptv/channels': {ok: false, status: 422, json: {error: 'Tvheadend refused the login.'}},
