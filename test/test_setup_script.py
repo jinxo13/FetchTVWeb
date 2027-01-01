@@ -60,6 +60,7 @@ class SetupScriptTests(unittest.TestCase):
         self.assertEqual(status, 0, said)
         found = self.settings()
         self.assertEqual(len(found.pop('SECRET_KEY')), 48)
+        self.assertEqual(len(found.pop('SETUP_TOKEN')), 48)
         self.assertEqual(found, {'WEB_PASSWORD': 'a long passphrase', 'TMDB_API_KEY': 'goodkey', 'HOME_NETWORK': '192.168.1.0/24'})
         for text in ('does not accept that key', 'Found a Fetch box', 'discovery 192.168.1.0/24', 'http://192.168.1.10:5002/'):
             self.assertIn(text, said)

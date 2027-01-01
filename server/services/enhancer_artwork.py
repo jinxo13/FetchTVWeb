@@ -37,8 +37,11 @@ class Picture:
 class EnhancerArtwork:
     """Asks an EPG-Art-Enhancer at base_url for programme pictures"""
 
-    def __init__(self, base_url: str, get=requests.get, clock=time.monotonic, post=requests.post):
+    token = ''  # SETUP_TOKEN: what lets the Setup page change the enhancer's settings
+
+    def __init__(self, base_url: str, get=requests.get, clock=time.monotonic, post=requests.post, token: str = ''):
         self.base_url = base_url.rstrip('/')
+        self.token = token
         self._get = get
         self._post = post
         self._clock = clock
@@ -46,7 +49,7 @@ class EnhancerArtwork:
         self._down_until = 0.0
 
     @staticmethod
-    def from_setting(value: str | None) -> EnhancerArtwork | None:
+    def from_setting(value: str | None, token: str | None = None) -> EnhancerArtwork | None:
         """The enhancer named by EPG_ART_ENHANCER_URL, or None when it is not set (or is not an http(s) address)"""
         value = (value or '').strip()
         if not value:
@@ -54,7 +57,7 @@ class EnhancerArtwork:
         if urlsplit(value).scheme not in ('http', 'https') or not urlsplit(value).netloc:
             logger.error('EPG_ART_ENHANCER_URL is not an http(s) address, so there are no programme pictures')
             return None
-        return EnhancerArtwork(value)
+        return EnhancerArtwork(value, token=(token or '').strip())
 
     def picture(self, kind: str, title: str, episode: dict | None = None) -> Picture | None:
         """The picture of a title ('poster' or 'landscape'), or with an episode's numbers, title and description its
@@ -150,7 +153,7 @@ class EnhancerArtwork:
         """The TV guide the enhancer builds on ('' for none yet) and those it offers; None when it cannot say, as
         when it is off or too old to have a choice"""
         try:
-            with self._get(f'{self.base_url}/guide.json', timeout=TIMEOUT_SEC, stream=True) as answer:
+            with self._get(f'{self.base_url}/guide.json', timeout=TIMEOUT_SEC, stream=True, **self._auth()) as answer:
                 body = self._read(answer, MAX_DETAILS_BYTES) if answer.status_code == 200 else None
             found = json.loads(body) if body else None
         except (OSError, ValueError) as err:
@@ -178,6 +181,8 @@ class EnhancerArtwork:
             return None
         if not isinstance(found, dict):
             return None
+        if 'artwork' in found:  # a newer enhancer says so
+            return bool(found['artwork'])
         if 'artwork_titles' in found:
             return True
         return False if 'built' in found or found.get('guide') is False else None
@@ -194,6 +199,25 @@ class EnhancerArtwork:
         if isinstance(found, dict) and (answer.status_code == 200 or found.get('error')):
             return found
         return {'error': 'EPG-Art-Enhancer did not answer'}
+
+    def set_key(self, key: str) -> str:
+        """Gives the enhancer a TMDB key: '' once it is in use, else why not"""
+        try:
+            answer = self._post(f'{self.base_url}/setup/tmdb.json', json={'key': key}, timeout=TIMEOUT_SEC,
+                                allow_redirects=False, **self._auth())
+            if answer.status_code == 200:
+                return ''
+            if answer.status_code == 404:
+                return 'This EPG-Art-Enhancer cannot take a key: update it, and give it the same SETUP_TOKEN'
+            if answer.status_code == 401:
+                return 'EPG-Art-Enhancer has another SETUP_TOKEN: run ./setup.sh, then ./restart.sh'
+            return str(answer.json()['error'])
+        except (OSError, ValueError, KeyError, TypeError) as err:
+            logger.warning('EPG-Art-Enhancer did not take the key: %s', type(err).__name__)
+            return 'EPG-Art-Enhancer did not answer'
+
+    def _auth(self) -> dict:
+        return {'headers': {'Authorization': f'Bearer {self.token}'}} if self.token else {}
 
     @staticmethod
     def _read(answer, limit: int = MAX_BYTES) -> bytes | None:

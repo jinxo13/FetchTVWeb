@@ -6,9 +6,11 @@ holds only codes and versions, as it goes into the report that a user may pass o
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import re
+import socket
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -30,6 +32,10 @@ TIMEOUT_SEC = (2, 5)
 MAX_BYTES = 4096
 ADDRESSES = ('dispatcharr_url', 'relay_url')  # what the IPTV step is given
 OPTIONAL = ('pictures', 'channels', 'guide', 'iptv')
+# what the user says they have and want, which decides the steps shown
+HAVE = {'box': ('phoenix', 'fetch'), 'epg': ('setup', 'own'), 'pictures': ('enhanced', 'normal'),
+        'iptv': ('build', 'existing', 'none')}
+BOX_NAMES = {'phoenix': 'Phoenix', 'fetch': 'Fetch'}
 SETUP_SCRIPT = './setup.sh'
 NO_ANSWER, NO_ADDRESS = 'no answer', 'no address'
 _saving = threading.Lock()
@@ -48,6 +54,7 @@ def choices() -> dict:
     kept = saved_connection.load(choices_file())
     skipped = kept.get('skipped')
     return {'skipped': [step for step in OPTIONAL if isinstance(skipped, list) and step in skipped],
+            **{name: kept.get(name) if kept.get(name) in allowed else '' for name, allowed in HAVE.items()},
             **{name: str(kept.get(name) or '') for name in ADDRESSES}}
 
 
@@ -65,21 +72,27 @@ def origin(value: str) -> str:
     return f'{scheme}://{host}' + (f':{port}' if port else '')
 
 
+def _chosen(given: dict) -> dict:
+    """The choices given, each checked"""
+    found = {name: given[name] for name in HAVE if name in given}
+    if any(value not in ('', *HAVE[name]) for name, value in found.items()):
+        raise ValueError('That is not one of the choices')
+    if 'skipped' in given:
+        if not isinstance(given['skipped'], list):
+            raise ValueError('skipped must be a list')
+        found['skipped'] = [step for step in OPTIONAL if step in given['skipped']]
+    for name in (name for name in ADDRESSES if name in given):
+        try:
+            found[name] = origin(str(given[name] or ''))
+        except ValueError:
+            raise ValueError('Give an address such as http://dispatcharr.example.lan:9191') from None
+    return found
+
+
 def choose(given: dict) -> None:
     """Keeps the choices given, beside those made before. ValueError says which is not right."""
     with _saving:
-        kept = choices()
-        if 'skipped' in given:
-            if not isinstance(given['skipped'], list):
-                raise ValueError('skipped must be a list')
-            kept['skipped'] = [step for step in OPTIONAL if step in given['skipped']]
-        for name in ADDRESSES:
-            if name in given:
-                try:
-                    kept[name] = origin(str(given[name] or ''))
-                except ValueError:
-                    raise ValueError('Give an address such as http://dispatcharr.example.lan:9191') from None
-        saved_connection.save(choices_file(), kept)
+        saved_connection.save(choices_file(), {**choices(), **_chosen(given)})
 
 
 def _phoenix_box(settings: dict) -> dict:
@@ -122,25 +135,48 @@ def pictures() -> dict:
         return result(PROBLEM, 'EPG-Art-Enhancer does not answer. If it has just started, wait a few minutes',
                       'docker compose logs --tail=50 epg-art-enhancer', NO_ANSWER)
     if not found:
-        return result(TODO, 'Add a free TMDB key for posters, ratings and cast', SETUP_SCRIPT, 'no key')
+        fix = None if state.pictures.token else SETUP_SCRIPT  # with the token, the key is given on this page
+        return result(TODO, 'Add a free TMDB key for posters, ratings and cast', fix, 'no key')
     return result(OK, 'Pictures and show details are on')
 
 
-def guide() -> dict:
+def _box_read(readers: dict, address: str) -> str:
+    """When the box last read the guide, in words, from who has read it: {address: seconds ago}"""
+    with contextlib.suppress(OSError):  # readers are known by IP address
+        address = socket.gethostbyname(address)
+    seconds = readers.get(address)
+    if not isinstance(seconds, int):
+        return ('Your box has not read it since EPG-Art-Enhancer started. If the TV does not show it, use the command '
+                'under Set up')
+    minutes = seconds // 60
+    if minutes >= 120:
+        return f'Your box last read it {minutes // 60} hours ago'
+    return f'Your box last read it {minutes} minutes ago' if minutes >= 2 else 'Your box last read it just now'
+
+
+def guide(box_address: str = '', own: bool = False) -> dict:
     found = state.pictures.guide() if state.pictures else None
     if found is None:
         return result(TODO if state.pictures is None else PROBLEM,
                       'EPG-Art-Enhancer is not answering, so there is no guide for the TV', SETUP_SCRIPT, NO_ANSWER)
     if not found.get('can_change'):
         return result(TODO, 'The TV guide is not switched on', SETUP_SCRIPT, NO_ADDRESS)
-    if not found.get('guide'):
-        return result(TODO, 'Choose the guide for your area', detail='not chosen')
+    if not found.get('guide') or own and found['guide'] in (found.get('guides') or []):
+        return result(TODO, 'Enter the address of your own guide' if own else 'Choose the guide for your area',
+                      detail='not chosen')
+    return _built(found, box_address)
+
+
+def _built(found: dict, box_address: str) -> dict:
+    """The state of the guide that has been chosen"""
     built = state.pictures.guide_built()
-    if built is not None and (found.get('changing') or not built):
-        return result(TODO, 'The guide is being built. This can take several minutes', detail='building',
-                      progress={'done': 0, 'total': 0})
     if built is None:
         return result(PROBLEM, 'The guide cannot be read from EPG-Art-Enhancer', detail='unreadable')
+    if found.get('changing') or not built:
+        return result(TODO, 'The guide is being built. This can take several minutes', detail='building',
+                      progress={'done': 0, 'total': 0})
+    if box_address and isinstance(found.get('readers'), dict):
+        return result(OK, 'The guide is built. ' + _box_read(found['readers'], box_address))
     return result(OK, 'The guide is built. Whether your box uses it shows only on the TV')
 
 
@@ -201,6 +237,18 @@ def relay(address: str) -> dict:
     return result(OK, 'The relay answers')
 
 
+def listings() -> dict:
+    """For IPTV channels already on the box: whether the guide has their listings"""
+    found = state.pictures.guide() if state.pictures else None
+    if found is None:
+        return result(PROBLEM, 'EPG-Art-Enhancer is not answering, so listings cannot be checked', detail=NO_ANSWER)
+    if 'iptv' not in found:
+        return result(TODO, "Add your IPTV listings on EPG-Art-Enhancer's Guide page", detail='old enhancer')
+    if not found['iptv']:
+        return result(TODO, 'Add the address of their listings under Guide on the TV', detail='no listings')
+    return result(OK, f"The listings of your IPTV channels come from {found['iptv']}", detail='listings set')
+
+
 def _run(check, *args) -> dict:
     try:
         return check(*args)
@@ -217,25 +265,60 @@ def _step(step_id: str, title: str, checks: list, skipped: list) -> dict:
     return {'id': step_id, 'title': title, 'optional': step_id in OPTIONAL, 'state': overall, 'checks': checks}
 
 
+def _have(chosen: dict, actual: str) -> dict:
+    """What the user has and wants: what they said, or else what is most likely"""
+    addresses = any(chosen[name] for name in ADDRESSES)
+    return {'box': chosen['box'] or actual, 'epg': chosen['epg'] or 'setup',
+            'pictures': chosen['pictures'] or 'enhanced', 'iptv': chosen['iptv'] or ('build' if addresses else 'none')}
+
+
+def _wanted(saved: dict, chosen: dict, have: dict, actual: str, connected: bool) -> list:
+    """The steps to show, each with the checks to run for it"""
+    path = have['box']
+    if actual and path != actual:  # a box of the other type than the one in use: it is yet to be connected
+        wanted = [('box', 'Your box', [(result, TODO, f'Connect your {BOX_NAMES[path]} box', None, 'other type')])]
+    else:
+        wanted = [('box', 'Your box', [(box, saved)])]
+    if have['pictures'] == 'enhanced':
+        wanted.append(('pictures', 'Pictures', [(pictures,)]))
+    if connected and path == actual:
+        wanted.append(('channels', 'Channel check', [(channel_scan,)]))
+    if path == saved_connection.PHOENIX:
+        wanted += _phoenix_steps(saved, chosen, have)
+    return wanted
+
+
+def _phoenix_steps(saved: dict, chosen: dict, have: dict) -> list:
+    address = saved_connection.of_type(saved, saved_connection.PHOENIX).get('address', '')
+    steps = []
+    # one keeping their own guide, with no pictures or IPTV listings to add to it, has nothing to set up
+    if (have['epg'], have['pictures'], have['iptv']) != ('own', 'normal', 'none'):
+        steps.append(('guide', 'Guide on the TV', [(guide, address, have['epg'] == 'own')]))
+    if have['iptv'] == 'build':
+        checks = [(dispatcharr, chosen['dispatcharr_url']), (relay, chosen['relay_url'])]
+        steps.append(('iptv', 'IPTV channels', checks))
+    elif have['iptv'] == 'existing':
+        steps.append(('iptv', 'IPTV channels', [(listings,)]))
+    return steps
+
+
 def status() -> dict:
     """Every step for the box in use, checked now"""
     saved = saved_connection.load(connections.connection_file())
     chosen = choices()
     connected = state.backend is not None and state.backend.is_connected
-    path = saved.get('type') or (saved_connection.FETCH if connected else '')
-    wanted = [('box', 'Your box', [(box, saved)]), ('pictures', 'Pictures', [(pictures,)])]
-    if connected:
-        wanted.append(('channels', 'Channel check', [(channel_scan,)]))
-    if path == saved_connection.PHOENIX:
-        wanted += [('guide', 'Guide on the TV', [(guide,)]),
-                   ('iptv', 'IPTV channels', [(dispatcharr, chosen['dispatcharr_url']), (relay, chosen['relay_url'])])]
+    actual = saved.get('type') or (saved_connection.FETCH if connected else '')
+    have = _have(chosen, actual)
+    path = have['box']
+    wanted = _wanted(saved, chosen, have, actual, connected)
     with ThreadPoolExecutor(max_workers=5) as pool:
         running = [(step_id, title, [pool.submit(_run, *check) for check in checks])
                    for step_id, title, checks in wanted]
         steps = [_step(step_id, title, [future.result() for future in futures], chosen['skipped'])
                  for step_id, title, futures in running]
-    report = [f'FetchTVWeb {VERSION}', f"Box type: {path or 'not chosen'}"]
+    report = [f'FetchTVWeb {VERSION}', f"Box type: {path or 'not chosen'}",
+              f"Wanted: {have['epg']} guide, {have['pictures']} pictures, {have['iptv']} IPTV"]
     for step in steps:
         report += [f"{step['id']}: {check['state']} {check['detail']}".rstrip() for check in step['checks']]
-    return {'path': path, 'steps': steps, 'skipped': chosen['skipped'],
+    return {'path': path, 'have': have, 'steps': steps, 'skipped': chosen['skipped'],
             **{name: chosen[name] for name in ADDRESSES}, 'report': '\n'.join(report)}

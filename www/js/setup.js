@@ -1,6 +1,7 @@
 // The Setup page: each part as it is now, what is wrong with it, and the forms to put it right.
 import {copyFrom} from './utils.js';
 import guideSource from './guide-source.js';
+import picturesKey from './pictures-key.js';
 import settings, {send} from './settings.js';
 
 const REFRESH_MS = 3000;  // while a scan runs or the guide is built
@@ -11,7 +12,17 @@ const LOOK = {
     problem: {icon: 'bi-exclamation-triangle-fill text-danger', word: 'Needs attention'},
     skipped: {icon: 'bi-dash-circle text-secondary', word: 'Skipped'},
 };
-const FORMS = ['box', 'guide', 'iptv'];  // the steps with something to fill in here
+const FORMS = new Set(['box', 'pictures', 'guide', 'iptv']);  // the steps with something to fill in here
+const OPENED = new Set(['box', 'guide']);  // those opened by themselves when there is something to do
+
+// what the user has and wants: {name, label, options: [value, words]}, and whether only a Phoenix box can use it
+const HAVE = [
+    {name: 'box', label: 'Box', options: [['phoenix', 'Phoenix'], ['fetch', 'Fetch']]},
+    {name: 'epg', label: 'TV guide', phoenix: true, options: [['setup', 'Set up a guide'], ['own', 'Use my guide']]},
+    {name: 'pictures', label: 'Pictures', options: [['enhanced', 'Enhanced'], ['normal', 'Normal']]},
+    {name: 'iptv', label: 'IPTV', phoenix: true,
+        options: [['build', 'Build IPTV'], ['existing', 'Use my IPTV'], ['none', 'No IPTV']]},
+];
 
 export default function setup() {
     return {setupElement};
@@ -22,18 +33,28 @@ function percent(progress) {
 }
 
 const setupElement = {
-    components: {BoxForm: settings().settingsElement, GuideForm: guideSource().guideSourceElement},
+    components: {BoxForm: settings().settingsElement, GuideForm: guideSource().guideSourceElement,
+        PicturesKey: picturesKey().picturesKeyElement},
     data() {
         return {status: null, open: {}, urls: {dispatcharr_url: '', relay_url: ''}, error: '', busy: false,
-            copyLabel: 'Copy report', LOOK, FORMS, STEPS};
+            copyLabel: 'Copy report', LOOK, STEPS};
     },
     computed: {
+        choicesShown() {
+            // each answer decides what is asked next: the box first, and only Phoenix has a guide and IPTV
+            const box = this.status.have.box;
+            return HAVE.filter((item) => item.name === 'box' || box && (!item.phoenix || box === 'phoenix'));
+        },
         working() {
             return !!this.status?.steps.some((step) => step.checks.some((check) => check.progress));
         },
     },
     methods: {
         percent,
+        hasForm(step) {
+            // IPTV that is already there has nothing to give here: its listings go with the guide
+            return FORMS.has(step.id) && (step.id !== 'iptv' || this.status.have.iptv === 'build');
+        },
         show(status) {
             const first = !this.status;
             this.status = status;
@@ -43,8 +64,8 @@ const setupElement = {
             }
             for (const step of status.steps) {
                 // open what is needed, once: after that it stays as the user left it
-                if (!(step.id in this.open) && FORMS.includes(step.id)) {
-                    this.open[step.id] = step.id !== 'iptv' && !['ok', 'skipped'].includes(step.state);
+                if (!(step.id in this.open) && FORMS.has(step.id)) {
+                    this.open[step.id] = OPENED.has(step.id) && !['ok', 'skipped'].includes(step.state);
                 }
             }
         },
@@ -118,6 +139,19 @@ const setupElement = {
       <div v-if="error" class="alert alert-danger py-2" role="alert">{{ error }}</div>
       <div v-if="!status && !error" role="status"><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Checking…</div>
       <template v-if="status">
+        <section class="card shadow-sm mb-3" id="have">
+          <div class="card-body">
+            <h2 class="h5">What do you have, and want?</h2>
+            <div v-for="item in choicesShown" :key="item.name" class="d-flex flex-wrap align-items-center gap-2 mb-2">
+              <span class="text-body-secondary" style="width: 5.5rem;" :id="'have-' + item.name">{{ item.label }}</span>
+              <div class="btn-group btn-group-sm" role="group" :aria-labelledby="'have-' + item.name">
+                <button v-for="[value, words] in item.options" :key="value" type="button" :id="item.name + '-' + value"
+                        :class="['btn', status.have[item.name] === value ? 'btn-primary' : 'btn-outline-primary']"
+                        :aria-pressed="status.have[item.name] === value" @click="choose({[item.name]: value})">{{ words }}</button>
+              </div>
+            </div>
+          </div>
+        </section>
         <section v-for="(step, number) in status.steps" :key="step.id" :id="'step-' + step.id" class="card shadow-sm mb-3">
           <div class="card-body">
             <h2 class="h5 d-flex align-items-center gap-2">
@@ -135,15 +169,16 @@ const setupElement = {
               <p v-if="check.fix" class="small mb-0">Run this on the computer with FetchTVWeb: <code>{{ check.fix }}</code></p>
             </div>
             <p v-if="step.id === 'channels'" class="mb-0"><a href="index.html">Open FetchTVWeb's Channels page</a></p>
-            <div class="d-flex gap-2" v-if="FORMS.includes(step.id) || step.optional">
-              <button v-if="FORMS.includes(step.id)" type="button" class="btn btn-sm btn-outline-primary toggle"
+            <div class="d-flex gap-2" v-if="hasForm(step) || step.optional">
+              <button v-if="hasForm(step)" type="button" class="btn btn-sm btn-outline-primary toggle"
                       :aria-expanded="!!open[step.id]" @click="open[step.id] = !open[step.id]">{{ open[step.id] ? 'Close' : step.state === 'ok' ? 'Change' : 'Set up' }}</button>
               <button v-if="step.optional && step.state !== 'ok'" type="button" class="btn btn-sm btn-link skip"
                       @click="skip(step)">{{ step.state === 'skipped' ? 'Do not skip' : 'Skip' }}</button>
             </div>
-            <div v-if="open[step.id]" class="mt-3">
-              <BoxForm v-if="step.id === 'box'" />
-              <GuideForm v-else-if="step.id === 'guide'" hide-pictures />
+            <div v-if="open[step.id] && hasForm(step)" class="mt-3">
+              <BoxForm v-if="step.id === 'box'" :key="status.have.box" :box-type="status.have.box" />
+              <PicturesKey v-else-if="step.id === 'pictures'" />
+              <GuideForm v-else-if="step.id === 'guide'" :key="status.have.epg" :own-guide="status.have.epg === 'own'" hide-pictures />
               <form v-else-if="step.id === 'iptv'" @submit.prevent="choose(urls)">
                 <label class="form-label" for="dispatcharrUrl">Dispatcharr address</label>
                 <input class="form-control mb-2" id="dispatcharrUrl" v-model="urls.dispatcharr_url" autocomplete="off"
@@ -157,7 +192,7 @@ const setupElement = {
             </div>
           </div>
         </section>
-        <p v-if="status.path !== 'phoenix'" class="small text-body-secondary" id="needsPhoenix">A guide on the TV and IPTV channels
+        <p v-if="status.path === 'fetch'" class="small text-body-secondary" id="needsPhoenix">A guide on the TV and IPTV channels
           need a Phoenix box. A Fetch box does not use them.</p>
         <div class="d-flex gap-2">
           <button type="button" class="btn btn-outline-secondary" id="again" @click="load" :disabled="busy">

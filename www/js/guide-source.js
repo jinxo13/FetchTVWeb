@@ -1,5 +1,6 @@
 // The Settings page's pictures and enhanced TV guide, both from EPG-Art-Enhancer: what is missing for pictures, and which
 // XMLTV guide it builds on. Only a Phoenix box or another player uses that guide, so others need not choose one.
+import picturesKey from './pictures-key.js';
 import {send} from './settings.js';
 import {copyFrom} from './utils.js';
 
@@ -12,10 +13,11 @@ export default function guideSource() {
 const OTHER = 'other';
 
 const guideSourceElement = {
+    components: {PicturesKey: picturesKey().picturesKeyElement},
     // the Setup page shows pictures as a step of its own; a tab of its own must not be left empty
-    props: {hidePictures: Boolean, explainMissing: Boolean},
+    props: {hidePictures: Boolean, explainMissing: Boolean, ownGuide: Boolean},
     data() {
-        return {source: null, picked: '', url: '', busy: false, error: '', message: '', OTHER, STEPS, copyLabel: 'Copy'};
+        return {source: null, picked: '', url: '', iptvUrl: '', busy: false, error: '', message: '', OTHER, STEPS, copyLabel: 'Copy'};
     },
     computed: {
         shown() {
@@ -37,7 +39,8 @@ const guideSourceElement = {
             this.source = source;
             // an address of the user's own is never sent back, so only its server is known
             const own = source.guide && !source.guides?.includes(source.guide);
-            this.picked = own ? OTHER : source.guide || source.suggested || '';
+            // one who brings a guide of their own is asked for its address
+            this.picked = own || this.ownGuide ? OTHER : source.guide || source.suggested || '';
             this.url = '';
         },
         async load() {
@@ -57,6 +60,7 @@ const guideSourceElement = {
                 const {ok, answer} = await send('settings/guide', choice);
                 if (ok) {
                     this.use(answer);
+                    this.iptvUrl = '';
                     this.message = 'Saved. The guide is being rebuilt, which can take several minutes.';
                     globalThis.dispatchEvent(new Event('guide-saved'));
                 } else {
@@ -71,6 +75,9 @@ const guideSourceElement = {
         },
         async copy() {
             this.copyLabel = await copyFrom(this.$refs.command) ? 'Copied' : 'Selected: press Ctrl+C (⌘C on a Mac)';
+        },
+        addIptv() {
+            return this.iptvUrl.trim() ? this.change({action: 'iptv', url: this.iptvUrl.trim()}) : null;
         },
         save() {
             return this.change(this.picked === OTHER ? {action: 'enter', url: this.url.trim()} :
@@ -90,12 +97,10 @@ const guideSourceElement = {
     <section v-if="shown">
       <template v-if="source.pictures === false && !hidePictures">
         <h2 class="h5">Pictures and show details</h2>
-        <div class="card card-body shadow-sm mb-4" id="noPictures"><p class="mb-2">Posters, ratings and cast are off. To turn them
-          on, get a free <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">TMDB API key</a>.</p>
-          <p class="mb-0">Then run <code>./setup.sh</code> again on this server, or put the key in <code>.env</code> as
-          <code>TMDB_API_KEY</code> and run <code>./restart.sh</code>.</p></div>
+        <div class="card card-body shadow-sm mb-4" id="noPictures"><p class="mb-2">Posters, ratings and cast are off until a
+          free TMDB key is given.</p><PicturesKey /></div>
       </template>
-      <details :open="open">
+      <details :open="open || hidePictures">
       <summary class="h5">Enhanced TV guide <small class="text-body-secondary fw-normal">{{ source.for_phoenix ? '' : '(optional)' }}</small></summary>
       <form class="card card-body shadow-sm" @submit.prevent="save">
         <div v-if="missing" :class="['alert', 'py-2', source.for_phoenix ? 'alert-warning' : 'alert-light']" id="noGuide">
@@ -143,7 +148,18 @@ const guideSourceElement = {
           </div>
           <p v-else class="mb-1">Next, <a :href="STEPS + '#4-put-the-guide-on-the-tv'" target="_blank" rel="noopener">have your
             Phoenix box use this guide</a>.</p>
-          <p class="mb-0" id="iptv">IPTV channels? <a v-if="source.address" :href="source.address + '/guide'" target="_blank" rel="noopener">Add
+          <div v-if="'iptv' in source" id="iptv">
+            <label class="form-label" for="iptvUrl">Listings of IPTV channels{{ source.iptv ? ', now from ' + source.iptv : '' }}</label>
+            <div class="input-group input-group-sm mb-1">
+              <input class="form-control" id="iptvUrl" type="url" v-model="iptvUrl" autocomplete="off" @keydown.enter.prevent="addIptv"
+                     placeholder="http://192.168.1.10:9191/output/epg?tvg_id_source=tvg_id">
+              <button type="button" class="btn btn-outline-primary" id="addIptv" @click="addIptv" :disabled="busy || !iptvUrl.trim()">Add</button>
+              <button v-if="source.iptv" type="button" class="btn btn-outline-secondary" id="stopIptv" :disabled="busy"
+                      @click="change({action: 'iptv-none'})">Stop</button>
+            </div>
+            <a :href="STEPS + '#5-add-iptv-channels'" target="_blank" rel="noopener">How to add IPTV channels</a>
+          </div>
+          <p v-else class="mb-0" id="iptv">IPTV channels? <a v-if="source.address" :href="source.address + '/guide'" target="_blank" rel="noopener">Add
             their listings</a><template v-else>Add their listings</template>, and
             <a :href="STEPS + '#5-add-iptv-channels'" target="_blank" rel="noopener">follow the steps</a>.</p></div>
       </form>

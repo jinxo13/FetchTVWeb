@@ -95,7 +95,7 @@ class BoxTests(Case):
         self.save(PHOENIX)
         with self.probe():
             found = setup_checks.status()
-        self.assertEqual(list(self.steps(found)), ['box', 'pictures', 'channels', 'guide', 'iptv'])
+        self.assertEqual(list(self.steps(found)), ['box', 'pictures', 'channels', 'guide'])
         self.assertEqual(self.steps(found)['box']['state'], 'ok')
         with self.probe(message='This user can watch but is not allowed to record'):
             self.assertEqual(self.steps()['box']['state'], 'problem')
@@ -178,6 +178,61 @@ class PartTests(Case):
             self.assertEqual(setup_checks.dispatcharr(address)['state'], 'problem')
 
 
+class HaveTests(Case):
+    def test_the_choices_decide_the_steps(self):
+        self.save(PHOENIX)
+        probe = patch.object(phoenix, 'probe_settings', return_value={'ok': True, 'message': '', 'channels': 3, 'version': '4'})
+        with probe:
+            have = setup_checks.status()['have']
+            self.assertEqual(have, {'box': 'phoenix', 'epg': 'setup', 'pictures': 'enhanced', 'iptv': 'none'})
+            setup_checks.choose({'pictures': 'normal', 'iptv': 'existing'})
+            self.assertEqual(list(self.steps()), ['box', 'channels', 'guide', 'iptv'])
+            setup_checks.choose({'iptv': 'build'})
+            self.assertEqual(len(self.steps()['iptv']['checks']), 2)
+            setup_checks.choose({'epg': 'own', 'iptv': 'none'})
+            self.assertEqual(list(self.steps()), ['box', 'channels'])  # nothing to add to their guide
+            setup_checks.choose({'box': 'fetch'})
+            found = setup_checks.status()
+        self.assertEqual(list(self.steps(found)), ['box'])
+        self.assertEqual(self.steps(found)['box']['checks'][0]['message'], 'Connect your Fetch box')
+        for bad in ({'box': 'other'}, {'iptv': 5}):
+            with self.assertRaises(ValueError):
+                setup_checks.choose(bad)
+
+    def test_a_guide_of_your_own_is_not_one_of_those_offered(self):
+        self.pictures.guide.return_value = {'guide': 'Anywhere', 'guides': ['Anywhere'], 'can_change': True}
+        self.assertEqual(setup_checks.guide(own=True)['message'], 'Enter the address of your own guide')
+        self.pictures.guide.return_value['guide'] = 'guide.example.lan'
+        self.assertEqual(setup_checks.guide(own=True)['state'], 'ok')
+
+    def test_listings_of_channels_already_there(self):
+        for found, state_ in ((None, 'problem'), ({}, 'todo'), ({'iptv': ''}, 'todo'), ({'iptv': 'tv.example.lan'}, 'ok')):
+            self.pictures.guide.return_value = found
+            self.assertEqual(setup_checks.listings()['state'], state_)
+
+
+class KeyFixTests(Case):
+    def test_says_where_to_give_the_key(self):
+        self.pictures.has_artwork.return_value = False
+        self.pictures.token = ''
+        self.assertEqual(setup_checks.pictures()['fix'], './setup.sh')
+        self.pictures.token = 'made-up'
+        self.assertIsNone(setup_checks.pictures()['fix'])
+
+
+class ReadTests(Case):
+    def test_says_when_the_box_last_read_the_guide(self):
+        guide = self.pictures.guide.return_value
+        for seconds, words in ((30, 'just now'), (600, '10 minutes ago'), (7500, '2 hours ago')):
+            guide['readers'] = {'192.0.2.20': seconds}
+            self.assertIn(words, setup_checks.guide('192.0.2.20')['message'])
+        guide['readers'] = {'192.0.2.30': 5}
+        self.assertIn('has not read it', setup_checks.guide('192.0.2.20')['message'])
+        self.assertIn('only on the TV', setup_checks.guide()['message'])
+        with patch.object(setup_checks.socket, 'gethostbyname', side_effect=OSError):
+            self.assertIn('has not read it', setup_checks.guide('box.example.lan')['message'])
+
+
 class ChoiceTests(Case):
     def test_only_the_server_of_an_address_is_kept(self):
         self.assertEqual(setup_checks.origin(' 192.168.1.10:9191/dashboard?key=1 '), 'http://192.168.1.10:9191')
@@ -190,7 +245,8 @@ class ChoiceTests(Case):
     def test_choices_are_kept_beside_each_other(self):
         setup_checks.choose({'skipped': ['iptv', 'box', 'nonsense']})
         setup_checks.choose({'relay_url': '192.0.2.10:5007'})
-        self.assertEqual(setup_checks.choices(), {'skipped': ['iptv'], 'dispatcharr_url': '',
+        self.assertEqual(setup_checks.choices(), {'skipped': ['iptv'], 'box': '', 'epg': '', 'pictures': '', 'iptv': '',
+                                                  'dispatcharr_url': '',
                                                   'relay_url': 'http://192.0.2.10:5007'})
         for bad in ({'skipped': 'iptv'}, {'relay_url': 'ftp://x'}):
             with self.assertRaises(ValueError):

@@ -156,6 +156,7 @@ if [ -z "$(setting WEB_PASSWORD)" ]; then
     keep WEB_PASSWORD "$answer"
 fi
 [ -n "$(setting SECRET_KEY)" ] || keep SECRET_KEY "$(random_text 48)"
+[ -n "$(setting SETUP_TOKEN)" ] || keep SETUP_TOKEN "$(random_text 48)"  # lets the Setup page set up the other parts
 
 if [ -z "$(setting TMDB_API_KEY)" ]; then
     say

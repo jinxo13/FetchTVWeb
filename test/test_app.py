@@ -40,7 +40,7 @@ from backends.fetch import FetchBackend
 from box_fakes import FakeBox, FakePhoenixPage, FakeTvheadend, clocked_stream
 from routes import playing, recordings
 from scanning import channel_scan, channels, picture_scan
-from services import enhancer_artwork, phoenix_release
+from services import enhancer_artwork, guide_picker, phoenix_release
 from storage import saved_connection
 from streaming import box_reader, ffmpeg
 from test_phoenix import FILM, NEWS, library
@@ -241,7 +241,7 @@ class ArtworkTests(AppTestCase):
         pictures.has_artwork.return_value = False
         self.assertEqual(self.get("/settings/guide").json, {
             "available": True, "guide": "", "guides": ["Area"], "picked": False, "suggested": "", "pictures": False,
-            "for_phoenix": False, "address": "", "phoenix_command": ""})
+            "for_phoenix": False, "address": "", "phoenix_command": "", "can_set_key": False})
         pictures.guide.return_value = None
         self.assertEqual(self.get("/settings/guide").json, {"available": False})
         post = self.http.post
@@ -250,7 +250,7 @@ class ArtworkTests(AppTestCase):
         answer = post("/settings/guide", json=chosen).json
         self.assertEqual(answer["guide"], "Area")
         self.assertEqual(answer.keys() - {"guides"}, {"available", "guide", "picked", "suggested", "pictures", "for_phoenix",
-                                                     "address", "phoenix_command"})
+                                                     "address", "phoenix_command", "can_set_key"})
         pictures.choose_guide.assert_called_with({"action": "select", "guide": "Area", "url": ""})
         pictures.choose_guide.return_value = {"error": "No"}
         refused = post("/settings/guide", json=chosen)
@@ -262,6 +262,34 @@ class ArtworkTests(AppTestCase):
         self.enterContext(patch.object(state, "pictures", None))
         self.assertEqual(self.get("/settings/guide").json, {"available": False})
         self.assertEqual(post("/settings/guide", json=chosen).status_code, 409)
+
+    def test_giving_the_enhancer_a_key(self):
+        key = {"key": "a-made-up-key-0123"}
+        pictures = MagicMock(token="made-up")
+        pictures.set_key.return_value = ""
+        with patch.object(state, "pictures", pictures):
+            self.assertEqual(self.http.post("/settings/pictures", json=key).status_code, 200)
+            self.assertEqual(self.http.post("/settings/pictures", json={"key": "short"}).status_code, 400)
+            pictures.set_key.return_value = "TMDB does not accept that key"
+            reply = self.http.post("/settings/pictures", json=key)
+            self.assertEqual((reply.status_code, reply.get_json()["error"]), (422, "TMDB does not accept that key"))
+        pictures.set_key.assert_called_with("a-made-up-key-0123")
+        with patch.object(state, "pictures", None):
+            self.assertEqual(self.http.post("/settings/pictures", json=key).status_code, 409)
+
+    def test_the_iptv_listings_and_who_reads_the_guide(self):
+        pictures = MagicMock(token="made-up")
+        found = {"guide": "Anywhere", "guides": ["Anywhere"], "iptv": "tv.example.lan", "readers": {"192.0.2.20": 1}}
+        pictures.choose_guide.return_value = found
+        pictures.has_artwork.return_value = True
+        with patch.object(state, "pictures", pictures), \
+                patch.object(guide_picker, "picked", return_value="Anywhere"), \
+                patch.object(guide_picker, "picked_file") as picked:
+            reply = self.http.post("/settings/guide", json={"action": "iptv", "url": "http://tv.example.lan/epg"})
+            self.assertEqual(reply.status_code, 200)
+            self.assertNotIn("readers", reply.get_json())
+            self.assertTrue(reply.get_json()["can_set_key"])
+            picked.assert_not_called()  # it is not a choice of guide
 
     def test_the_address_of_the_enhanced_guide(self):
         pictures = self.use_pictures(None)
@@ -442,6 +470,7 @@ GET /settings/guide 401 no yes yes
 POST /settings/guide 401 no 403 yes
 POST /settings/pair 401 no 403 yes
 POST /settings/pair/start 401 no 403 yes
+POST /settings/pictures 401 no 403 yes
 POST /settings/test 401 no 403 yes
 POST /setup/choices 401 no 403 yes
 GET /setup/status 401 no yes yes

@@ -49,7 +49,8 @@ if __name__ == "__main__":
     signal.signal(signal.SIGTERM, shutdown)
     security.check_web_password()
     config.logger.info('FetchTV Web %s starting', VERSION)
-    state.pictures = enhancer_artwork.EnhancerArtwork.from_setting(os.getenv('EPG_ART_ENHANCER_URL'))
+    state.pictures = enhancer_artwork.EnhancerArtwork.from_setting(os.getenv('EPG_ART_ENHANCER_URL'),
+                                                            os.getenv('SETUP_TOKEN'))
     app.wsgi_app = security.ForwardedFor(app.wsgi_app, security.trusted_networks(os.getenv('TRUSTED_PROXIES', '')))
     connections.connect(saved_connection.load(connections.connection_file()))
 

@@ -9,7 +9,7 @@ import connections
 import replies
 import state
 from backends import discovery, fetch, phoenix, phoenix_page, problems
-from services import guide_picker
+from services import guide_picker, setup_checks
 from storage import saved_connection
 
 bp = Blueprint('settings', __name__)
@@ -97,7 +97,10 @@ def _guide_response(found: dict):
     guides, guide = found.get('guides') or [], found.get('guide')
     saved = saved_connection.load(connections.connection_file())
     address = _enhancer_address()
-    return _settings_response({**found, 'available': True, 'address': address,
+    shown = {name: value for name, value in found.items() if name != 'readers'}  # the Setup checks' business
+    # an enhancer that says which IPTV guide it adds is new enough to take a key
+    return _settings_response({**shown, 'available': True, 'address': address,
+                               'can_set_key': bool(state.pictures.token) and 'iptv' in found,
                                'phoenix_command': _phoenix_command(saved, address) if guide else '',
                                'pictures': state.pictures.has_artwork(),
                                'for_phoenix': saved.get('type') == saved_connection.PHOENIX,
@@ -107,9 +110,10 @@ def _guide_response(found: dict):
 
 @bp.post("/settings/guide")
 def set_guide_source():
-    """Chooses that guide: select one offered (guide), enter an address (url), or go back to its own setting"""
+    """Chooses that guide: select one offered (guide), enter an address (url), or go back to its own setting. Or adds
+    the listings of IPTV channels from an address (iptv), or stops adding them (iptv-none)."""
     given = replies.posted()
-    if given is None or given.get('action') not in ('select', 'enter', 'setting'):
+    if given is None or given.get('action') not in ('select', 'enter', 'setting', 'iptv', 'iptv-none'):
         return _settings_response({'error': 'Send the guide as JSON, with an action'}, 400)
     if state.pictures is None:
         return _settings_response({'error': 'EPG-Art-Enhancer is not set up'}, 409)
@@ -117,8 +121,23 @@ def set_guide_source():
     found = state.pictures.choose_guide(choice)
     if found.get('error'):
         return _settings_response({'error': str(found['error'])}, 422)
-    guide_picker.picked_file().unlink(missing_ok=True)  # it is the user's own choice now
+    if not choice['action'].startswith('iptv'):
+        guide_picker.picked_file().unlink(missing_ok=True)  # it is the user's own choice now
     return _guide_response(found)
+
+
+@bp.post("/settings/pictures")
+def set_pictures_key():
+    """Gives EPG-Art-Enhancer the TMDB key, which it tries before keeping. The key is not kept here."""
+    key = (replies.posted() or {}).get('key')
+    if not isinstance(key, str) or not re.fullmatch(r'[A-Za-z0-9._-]{16,2000}', key.strip(), re.ASCII):
+        return _settings_response({'error': 'That is not a TMDB key. Copy the API Key, or the Read Access Token'}, 400)
+    if state.pictures is None or not state.pictures.token:
+        return _settings_response({'error': 'Run ./setup.sh on the server first, then ./restart.sh'}, 409)
+    error = state.pictures.set_key(key.strip())
+    if error:
+        return _settings_response({'error': error}, 422)
+    return _settings_response({'result': 'saved'})
 
 
 @bp.post("/settings/find")
@@ -188,6 +207,7 @@ def save_settings():
                 return _settings_response({'error': problems.explain(error)}, 422)
             keep = saved_connection.keep_both(settings, saved)
             saved_connection.save(connections.connection_file(), keep)
+        setup_checks.choose({'box': ''})  # the type chosen on the Setup page is now the one saved
         seen = saved_connection.last_box(connections.last_box_file())
         return _settings_response({'result': 'saved', **saved_connection.public(keep, seen=seen)})
     except saved_connection.SettingsError as err:

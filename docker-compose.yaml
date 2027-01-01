@@ -39,6 +39,8 @@ services:
       # Where players reach it: BIND_ADDRESS, unless .env says otherwise
       PUBLIC_URL: ${PUBLIC_URL:-${BIND_ADDRESS:+http://${BIND_ADDRESS}:${EPG_PORT:-5006}}}
       TMDB_API_KEY: ${TMDB_API_KEY:-}
+      # Lets the Setup page give it settings; ./setup.sh makes one
+      SETUP_TOKEN: ${SETUP_TOKEN:-}
       # Chosen on its Guide page instead, unless .env has them
       SOURCE_URL: ${SOURCE_URL:-}
       IPTV_URL: ${IPTV_URL:-}

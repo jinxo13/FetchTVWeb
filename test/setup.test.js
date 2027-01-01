@@ -8,7 +8,8 @@ const { default: setup } = await import('../www/js/setup.js');
 const check = (state, message, more = {}) => ({state, message, fix: null, detail: '', progress: null, ...more});
 const step = (id, state, checks = [check(state, id + ' says ' + state)]) =>
     ({id, title: 'Title of ' + id, optional: id !== 'box', state, checks});
-const STATUS = {path: 'phoenix', skipped: [], dispatcharr_url: 'http://192.0.2.10:9191', relay_url: '',
+const HAVE = {box: 'phoenix', epg: 'setup', pictures: 'enhanced', iptv: 'build'};
+const STATUS = {path: 'phoenix', have: HAVE, skipped: [], dispatcharr_url: 'http://192.0.2.10:9191', relay_url: '',
     report: 'FetchTVWeb test\nbox: ok',
     steps: [step('box', 'ok'), step('pictures', 'todo', [check('todo', 'Add a key', {fix: './setup.sh'})]),
         step('guide', 'todo'), step('iptv', 'todo')]};
@@ -44,7 +45,8 @@ test('shows each step, and opens only what is needed', async () => {
 });
 
 test('says IPTV needs Phoenix for a Fetch box', async () => {
-    const page = await open({...STATUS, path: 'fetch', steps: [step('box', 'ok')]});
+    const page = await open({...STATUS, path: 'fetch', have: {...HAVE, box: 'fetch'}, steps: [step('box', 'ok')]});
+    assert.equal(page.root.querySelector('#iptv-build'), null);  // only a Phoenix box has these
     assert.ok(page.root.querySelector('#needsPhoenix'));
     page.unmount();
 });
@@ -132,5 +134,24 @@ test('a change made during a check is checked again after it', async () => {
     await first;
     await settle();
     assert.equal(asked(), before + 2);
+    page.unmount();
+});
+
+test('says what is chosen, and changes it', async () => {
+    const existing = {...STATUS, have: {...HAVE, iptv: 'existing', epg: 'own'}};
+    const page = await open(STATUS, {'POST setup/choices': existing});
+    assert.equal(page.root.querySelector('#iptv-build').getAttribute('aria-pressed'), 'true');
+    page.root.querySelector('#iptv-existing').click();
+    await settle();
+    assert.deepEqual(page.calls.filter((call) => call.body).at(-1).body, {iptv: 'existing'});
+    assert.equal(page.root.querySelector('#iptv-existing').getAttribute('aria-pressed'), 'true');
+    assert.equal(page.root.querySelector('#step-iptv .toggle'), null);  // nothing to fill in for it
+    page.unmount();
+});
+
+test('asks only about the box until it is known', async () => {
+    const page = await open({...STATUS, path: '', have: {...HAVE, box: ''}, steps: [step('box', 'todo')]});
+    assert.ok(page.root.querySelector('#box-phoenix'));
+    assert.equal(page.root.querySelector('#pictures-normal'), null);
     page.unmount();
 });

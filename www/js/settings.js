@@ -20,6 +20,7 @@ export async function send(path, body) {
 }
 
 const settingsElement = {
+    props: {boxType: String},  // the type the Setup page has been told of, shown in place of the saved one
     data() {
         return {
             form: {type: 'fetch', address: '', port: 9981, username: '', password: '', activation_code: '', pin: '',
@@ -101,6 +102,7 @@ const settingsElement = {
             for (const name of ['type', 'address', 'port', 'username', 'fetch_address', 'fetch_port']) {
                 this.form[name] = answer[name];
             }
+            this.form.type = this.boxType || this.form.type;
         },
         /** Runs one request at a time, showing what is happening and why it failed */
         async run(label, work) {

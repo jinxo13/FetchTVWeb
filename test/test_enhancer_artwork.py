@@ -89,6 +89,33 @@ class GuideTests(unittest.TestCase):
         self.assertEqual([enhancer.guide() for _ in range(5)], [{'guide': ''}, None, None, None, None])
         self.assertEqual(get.requests[0][0], ENHANCER + '/guide.json')
 
+    def test_the_setup_token_goes_with_the_guide_request(self):
+        get = Mock(side_effect=requests.ConnectionError)
+        EnhancerArtwork.from_setting(ENHANCER, ' made-up ').guide()
+        enhancer = EnhancerArtwork(ENHANCER, get=get, token='made-up')
+        enhancer.guide()
+        self.assertEqual(get.call_args.kwargs['headers'], {'Authorization': 'Bearer made-up'})
+
+    def test_giving_a_key(self):
+        def answer(status, found=None):
+            return Mock(status_code=status, json=Mock(return_value=found))
+
+        for given, words in ((answer(200), ''), (answer(404), 'cannot take a key'), (answer(401), 'another SETUP_TOKEN'),
+                             (answer(422, {'error': 'TMDB does not accept that key'}), 'does not accept'),
+                             (answer(500, []), 'did not answer'), (requests.ConnectionError(), 'did not answer')):
+            post = Mock(side_effect=[given])
+            enhancer = EnhancerArtwork(ENHANCER, post=post, token='made-up')
+            said = enhancer.set_key('a-made-up-key-0123')
+            self.assertIn(words, said)
+            self.assertEqual(bool(said), bool(words))
+        self.assertEqual(post.call_args.args[0], ENHANCER + '/setup/tmdb.json')
+        self.assertFalse(post.call_args.kwargs['allow_redirects'])
+
+    def test_a_newer_enhancer_says_whether_it_has_artwork(self):
+        get = FakeEnhancer(FakeAnswer(body=b'{"artwork": true, "built": 1}'), FakeAnswer(body=b'{"artwork": false}'))
+        enhancer = EnhancerArtwork(ENHANCER, get=get)
+        self.assertEqual([enhancer.has_artwork(), enhancer.has_artwork()], [True, False])
+
     def test_choosing_a_guide(self):
         def answer(status, found):
             return Mock(status_code=status, json=Mock(**({'side_effect': found} if isinstance(found, Exception)

@@ -22,7 +22,8 @@ SAFE_METHODS = frozenset({'GET', 'HEAD', 'OPTIONS'})
 # These work with no box connected: they are how one is set up
 SETTINGS_ENDPOINTS = frozenset({'get_settings', 'save_settings', 'test_settings', 'find_box', 'show_pairing_code',
                                 'pair_box', 'get_guide_source', 'set_guide_source',
-                                'setup_status', 'setup_choices'})
+                                'setup_status', 'setup_choices',
+                                'set_pictures_key'})
 
 
 def endpoint() -> str | None:
