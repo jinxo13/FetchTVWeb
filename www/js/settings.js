@@ -213,6 +213,9 @@ const settingsElement = {
     },
     template: `
     <form class="card card-body shadow-sm" @submit.prevent="save">
+      <!-- the box and where it is, beside how to get into it, where there is room for two columns -->
+      <div class="row g-4">
+      <div class="col-lg-6">
       <fieldset class="mb-3">
         <legend class="form-label fs-6">Box type</legend>
         <div class="form-check form-check-inline">
@@ -264,6 +267,8 @@ const settingsElement = {
           </div>
         </div>
 
+      </div>
+      <div class="col-lg-6">
       <template v-if="form.type === 'fetch'">
         <label class="form-label" for="code">Activation code</label>
         <input class="form-control mb-3" id="code" v-model="form.activation_code" :placeholder="fetchHint" autocomplete="off">
@@ -296,6 +301,9 @@ const settingsElement = {
             the TV, each tuner, how well channels are received and the Phoenix version installed. Needs Phoenix build 62 or later.</div>
         </div>
       </template>
+
+      </div>
+      </div>
 
       <ul v-if="test" class="list-unstyled mb-3" role="status">
         <li v-for="step in steps" :key="step.key" :class="step.done ? 'text-success' : 'text-danger'">

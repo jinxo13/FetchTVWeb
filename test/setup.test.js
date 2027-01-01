@@ -100,6 +100,7 @@ test('shows progress, and looks again until it is done', async (t) => {
     t.mock.timers.tick(30000);
     await settle();
     assert.equal(page.calls.filter((call) => call.path === 'setup/status').length, asked);
+    assert.equal(page.root.querySelector('#step-channels a').getAttribute('href'), 'index.html#channels');
     page.unmount();
 });
 

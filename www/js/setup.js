@@ -206,7 +206,7 @@ const setupElement = {
                         @click="choose({guide_seen: true})">My TV shows it</button>
                 <p v-if="check.fix" class="small mb-0">Run this on the computer with FetchTVWeb: <code>{{ check.fix }}</code></p>
               </div>
-              <p v-if="step.id === 'channels'" class="mb-0"><a href="index.html">Open FetchTVWeb's Channels page</a></p>
+              <p v-if="step.id === 'channels'" class="mb-0"><a href="index.html#channels">Open FetchTVWeb's Channels page</a></p>
               <div class="d-flex gap-2" v-if="hasForm(step) || step.optional">
                 <button v-if="hasForm(step)" type="button" class="btn btn-sm btn-outline-primary toggle"
                         :aria-expanded="!!open[step.id]" @click="open[step.id] = !open[step.id]">{{ open[step.id] ? 'Close' : step.state === 'ok' ? 'Change' : 'Set up' }}</button>
