@@ -52,7 +52,9 @@ test('locks the guide and IPTV for a Fetch box, and says why', async () => {
     }
     assert.ok(!page.root.querySelector('#pictures-enhanced').disabled);  // those work in the app
     const group = page.root.querySelector('#iptv-build').parentElement;
-    assert.match(page.root.querySelector('#' + group.getAttribute('aria-describedby')).textContent, /Needs a Phoenix box/);
+    const why = page.root.querySelector('#' + group.getAttribute('aria-describedby'));
+    assert.match(why.textContent, /Needs a Phoenix box/);
+    assert.ok(why.classList.contains('visually-hidden'));  // heard, not seen
     page.unmount();
 });
 
@@ -501,5 +503,14 @@ test('shows the guide for a Phoenix box as two steps', async () => {
     assert.deepEqual([state(1), state(2)], ['done', 'current']);
     assert.match(page.root.querySelector('#guide-step-1').textContent, /Choose the guide for your area/);
     assert.ok(page.root.querySelector('#guide-step-2 #command'));
+    page.unmount();
+});
+
+test('does not offer the standard guide with IPTV, and says why', async () => {
+    const page = await open({...STATUS, have: {...STATUS.have, box: 'phoenix', epg: 'setup', iptv: 'build'}, steps: [step('box', 'ok')]});
+    assert.ok(page.root.querySelector('#epg-standard').disabled);
+    assert.ok(!page.root.querySelector('#epg-own').disabled);
+    assert.ok(!page.root.querySelector('#iptv-none').disabled);
+    assert.match(page.root.querySelector('#needs-epg').textContent, /IPTV needs Enhanced or Custom/);
     page.unmount();
 });

@@ -375,6 +375,8 @@ def _have(chosen: dict, actual: str) -> dict:
             'iptv': chosen['iptv'] or ('build' if addresses else 'none')}
     if box_type == saved_connection.FETCH:  # only Phoenix can have another guide or IPTV: the choices are kept for it
         have.update(epg='standard', iptv='none')
+    elif have['iptv'] != 'none' and have['epg'] == 'standard':  # the box's own guide has no IPTV channels in it
+        have['epg'] = 'setup'
     return have
 
 
@@ -399,12 +401,10 @@ def _wanted(saved: dict, chosen: dict, have: dict, actual: str, connected: bool)
 def _phoenix_steps(saved: dict, chosen: dict, have: dict) -> list:
     address = saved_connection.of_type(saved, saved_connection.PHOENIX).get('address', '')
     steps = []
-    # The box's standard guide has nothing to set up, but IPTV channels have no listings in it. One keeping their own
-    # guide, with no pictures or IPTV listings to add to it, has nothing to set up either.
+    # The box's standard guide has nothing to set up (and is not offered with IPTV, whose channels it lacks). One
+    # keeping their own guide, with no pictures or IPTV listings to add to it, has nothing to set up either.
     if have['epg'] == 'standard':
-        if have['iptv'] != 'none':
-            steps.append(('guide', 'Listings for your IPTV channels', [(guide, address, False)]))
-        elif address:  # it may still be reading the guide set up before
+        if address:  # it may still be reading the guide set up before
             steps.append(('guide', "Your box's own guide", [(restore, address)]))
     elif (have['epg'], have['pictures'], have['iptv']) != ('own', 'normal', 'none'):
         steps.append(('guide', 'Guide on the TV', [(guide, address, have['epg'] == 'own')]))

@@ -91,7 +91,8 @@ The first of each is chosen to start with, and needs the least setting up:
 
 With a Fetch box, **TV guide** and **IPTV** are fixed at Standard and None: they need Phoenix.
 
-With IPTV channels, the Standard guide still asks for their listings, as your box has none for them. Later, open the same page with the gear at the top of FetchTVWeb.
+IPTV channels are not in your box's own guide, so with IPTV the TV guide is **Enhanced** or **Custom**, and needs
+[step 4](#4-put-the-guide-on-the-tv). Later, open the same page with the gear at the top of FetchTVWeb.
 
 ![The Setup page: your preferred configuration, then a step for each part](../screenshots/guide_setup_page.png)
 

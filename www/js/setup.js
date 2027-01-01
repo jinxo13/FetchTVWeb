@@ -48,7 +48,7 @@ const setupElement = {
             // the box is asked first. What only Phoenix can change is still shown to a Fetch owner, but locked
             const box = this.status.have.box;
             return HAVE.filter((item) => item.name === 'box' || box)
-                .map((item) => ({...item, locked: !!item.phoenix && box === 'fetch'}));
+                .map((item) => ({...item, ...this.barred(item, box)}));
         },
         working() {
             return !!this.status?.steps.some((step) => step.checks.some((check) => check.progress));
@@ -56,6 +56,16 @@ const setupElement = {
     },
     methods: {
         percent,
+        /** Which of a choice's buttons cannot be pressed, and why: {off: [values], why} */
+        barred(item, box) {
+            if (item.phoenix && box === 'fetch') {
+                return {off: item.options.map(([value]) => value), why: 'Needs a Phoenix box', unseen: true};  // the greyed buttons show it
+            }
+            if (item.name === 'epg' && this.status.have.iptv !== 'none') {  // IPTV channels are not in the box's own guide
+                return {off: ['standard'], why: 'IPTV needs Enhanced or Custom'};
+            }
+            return {off: [], why: ''};
+        },
         /** Where ./setup.sh put a part, at this page's own host when the server does not say */
         address(part) {
             const found = this.status.defaults || {};
@@ -84,8 +94,8 @@ const setupElement = {
         },
         /** How far the two guide steps are; null where there is only the one form to show */
         guideStage(step) {
-            const {box, epg, iptv} = this.status.have;
-            if (box !== 'phoenix' || epg === 'standard' && iptv === 'none') {
+            const {box, epg} = this.status.have;
+            if (box !== 'phoenix' || epg === 'standard') {
                 return null;
             }
             return {built: step.checks.some((check) => check.built), shown: step.state === 'ok'};
@@ -184,13 +194,13 @@ const setupElement = {
                 <div v-for="item in choicesShown" :key="item.name" class="d-flex flex-wrap align-items-center gap-2 mb-2">
                   <span class="text-body-secondary" style="width: 5.5rem;" :id="'have-' + item.name">{{ item.label }}</span>
                   <div class="btn-group btn-group-sm" role="group" :aria-labelledby="'have-' + item.name"
-                       :aria-describedby="item.locked ? 'needs-' + item.name : null">
+                       :aria-describedby="item.why ? 'needs-' + item.name : null">
                     <button v-for="[value, words] in item.options" :key="value" type="button" :id="item.name + '-' + value"
                             :class="['btn', status.have[item.name] === value ? 'btn-primary' : 'btn-outline-primary']"
-                            :aria-pressed="status.have[item.name] === value" :disabled="item.locked"
+                            :aria-pressed="status.have[item.name] === value" :disabled="item.off.includes(value)"
                             @click="choose({[item.name]: value})">{{ words }}</button>
                   </div>
-                  <small v-if="item.locked" class="text-body-secondary" :id="'needs-' + item.name">Needs a Phoenix box</small>
+                  <small v-if="item.why" :class="item.unseen ? 'visually-hidden' : 'text-body-secondary'" :id="'needs-' + item.name">{{ item.why }}</small>
                 </div>
               </div>
             </section>

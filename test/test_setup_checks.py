@@ -202,7 +202,8 @@ class HaveTests(Case):
             setup_checks.choose({'epg': 'standard', 'pictures': 'enhanced'})
             self.assertEqual(list(self.steps()), ['box', 'pictures', 'channels'])  # the box's own guide
             setup_checks.choose({'iptv': 'existing'})
-            self.assertEqual(self.steps()['guide']['title'], 'Listings for your IPTV channels')  # it has none for them
+            self.assertEqual(setup_checks.status()['have']['epg'], 'setup')  # the box's own guide lacks IPTV channels
+            self.assertEqual(self.steps()['guide']['title'], 'Guide on the TV')
             setup_checks.choose({'box': 'fetch'})
             found = setup_checks.status()
         self.assertEqual(list(self.steps(found)), ['box', 'pictures'])
