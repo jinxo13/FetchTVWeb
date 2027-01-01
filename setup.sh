@@ -120,6 +120,7 @@ change() {
 
 before=''
 old_bound=$(setting BIND_ADDRESS)
+old_profiles=$(setting COMPOSE_PROFILES)
 if [ "$*" = change ]; then
     before=$(cat .env)
     put_back() { printf '%s\n' "$before" > .env; }
@@ -213,6 +214,13 @@ if [ -n "$bound" ] && [ -z "$(setting COMPOSE_PROFILES)" ]; then
 fi
 
 [ -z "$before" ] || trap - EXIT
+
+# IPTV that is no longer wanted is stopped: compose leaves running what no profile names. Its settings are kept.
+for service in relay dispatcharr; do
+    case ,$old_profiles, in *,$service,*) ;; *) continue ;; esac
+    case ,$(setting COMPOSE_PROFILES), in *,$service,*) continue ;; esac
+    docker compose --profile "$service" rm -sf "$service" >/dev/null 2>&1 || say "Stop it by hand: docker compose --profile $service rm -sf $service"
+done
 
 # ---- start it ----
 to_check=''  # the ports that it does not have yet, so they have to be free

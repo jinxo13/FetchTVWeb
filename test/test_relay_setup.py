@@ -22,7 +22,7 @@ def answer(status, found=None):
 class Case(unittest.TestCase):
     def setUp(self):
         self.choices = {'relay_url': RELAY}
-        for patcher in (patch.dict('os.environ', {'SETUP_TOKEN': 'made-up-token'}),
+        for patcher in (patch.dict('os.environ', {'SETUP_TOKEN': 'made-up-token', 'BIND_ADDRESS': '192.168.1.10'}),
                         patch.object(setup_checks, 'choices', lambda: self.choices),
                         patch.object(relay_setup.saved_connection, 'load', return_value=BOX)):
             patcher.start()
@@ -60,9 +60,13 @@ class CallTests(Case):
         self.assertEqual(relay_setup.box({}), {'tvheadend': 'http://192.168.1.20:9981', 'user': 'admin',
                                                'password': 'made-up'})
         self.assertEqual(relay_setup.box({'user': 'root', 'password': 'x'})['user'], 'root')
+        self.choices = {'relay_url': 'http://192.168.1.66:5007'}  # another computer
+        with self.assertRaisesRegex(relay_setup.Refused, 'admin login'):
+            relay_setup.box({})
+        self.assertEqual(relay_setup.box({'user': 'root', 'password': 'x'})['password'], 'x')
         with patch.object(relay_setup.saved_connection, 'load', return_value={**BOX, 'address': '8.8.8.8'}), \
                 self.assertRaisesRegex(relay_setup.Refused, 'home network'):
-            relay_setup.box({})
+            relay_setup.box({'user': 'root', 'password': 'x'})
         with patch.object(relay_setup.saved_connection, 'load', return_value={}), \
                 self.assertRaisesRegex(relay_setup.Refused, 'Phoenix box first'):
             relay_setup.box({})

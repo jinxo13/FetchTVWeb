@@ -202,6 +202,7 @@ Listings alone do not give you a channel to watch.
 - Run `./setup.sh` (or `./setup.sh change`) and say `y` to IPTV channels. It starts the
   [relay](https://github.com/jinxo13/dispatcharr-tvheadend-relay), which passes the video to Phoenix, and
   [Dispatcharr](https://github.com/Dispatcharr/Dispatcharr), which gathers the channels, unless you have your own.
+- Dispatcharr is a large program: about 3 GB to download, and more than 1 GB of memory while it runs.
 - Do it while nothing is being recorded.
 
 ### Channels into Dispatcharr

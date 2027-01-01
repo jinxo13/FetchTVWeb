@@ -156,6 +156,16 @@ class SetupScriptTests(unittest.TestCase):
         status, said = self.run_it('n', 'n', 'y', 'y', 'y', args=['change'], RUNNING='yes')  # Dispatcharr of their own now
         self.assertEqual((status, self.settings()['COMPOSE_PROFILES']), (0, 'relay'), said)
 
+    def test_iptv_turned_off_is_stopped(self):
+        self.assertEqual(self.run_it('', '', 'y', 'y', 'n')[0], 0)
+        self.program('bin/docker', 'echo "$*" >> docker.log\n' + DOCKER)
+        status, said = self.run_it('n', 'n', 'y', 'n', args=['change'], RUNNING='yes')
+        self.assertEqual(status, 0, said)
+        self.assertNotIn('COMPOSE_PROFILES', self.settings())
+        log = (self.folder / 'docker.log').read_text()
+        self.assertIn('compose --profile relay rm -sf relay', log)
+        self.assertIn('compose --profile dispatcharr rm -sf dispatcharr', log)
+
     def test_a_relay_and_dispatcharr_already_there_are_left_alone(self):
         self.program('bin/curl', 'case "$*" in */health*) printf ok ;; *) exit 7 ;; esac')
         status, said = self.run_it('', '', 'y', 'y', 'y')

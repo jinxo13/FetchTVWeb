@@ -62,13 +62,22 @@ def call(path: str, body: dict | None = None, relay: str = '') -> dict:
         raise Refused('The relay does not answer at that address', 502) from err
 
 
+def _on_this_computer(relay: str) -> bool:
+    """Whether the relay is on FetchTVWeb's own computer, at the address ./setup.sh gave it"""
+    own = (os.getenv('BIND_ADDRESS') or '').strip()
+    return bool(own) and urlsplit(relay).hostname == own
+
+
 def box(given: dict) -> dict:
-    """How the relay reaches Tvheadend: the saved box, or an admin login given for this once"""
+    """How the relay reaches Tvheadend: the saved box, or an admin login given for this once. The saved password goes
+    only to a relay on this computer, so that another address cannot be typed in to collect it."""
     saved = saved_connection.of_type(saved_connection.load(connections.connection_file()), saved_connection.PHOENIX)
     if not saved.get('address'):
         raise Refused('Connect your Phoenix box first')
     user, password = given.get('user'), given.get('password')
     if not (isinstance(user, str) and user.strip() and isinstance(password, str)):
+        if not _on_this_computer(setup_checks.choices()['relay_url']):
+            raise Refused('Give the Tvheadend admin login: the saved one is sent only to a relay on this computer', 422)
         user, password = saved.get('username') or '', saved.get('password') or ''
     box_client = tvheadend.Tvheadend(saved['address'], saved.get('port') or 9981, user, password)
     try:

@@ -27,6 +27,10 @@ const guideSourceElement = {
         open() {
             return !!(this.source.for_phoenix || this.source.guide);
         },
+        /** The Setup page shows this only for a Phoenix box, which may not be connected yet */
+        forPhoenix() {
+            return !!this.source?.for_phoenix || this.hidePictures;
+        },
         missing() {
             return !this.source.guide;
         },
@@ -103,8 +107,8 @@ const guideSourceElement = {
       <details :open="open || hidePictures">
       <summary class="h5">Enhanced TV guide <small class="text-body-secondary fw-normal">{{ source.for_phoenix ? '' : '(optional)' }}</small></summary>
       <form class="card card-body shadow-sm" @submit.prevent="save">
-        <div v-if="missing" :class="['alert', 'py-2', source.for_phoenix ? 'alert-warning' : 'alert-light']" id="noGuide">
-          {{ source.for_phoenix ? 'No guide is chosen yet. Choose one for your area to get a guide with pictures on the TV.' :
+        <div v-if="missing" :class="['alert', 'py-2', forPhoenix ? 'alert-warning' : 'alert-light']" id="noGuide">
+          {{ forPhoenix ? 'No guide is chosen yet. Choose one for your area to get a guide with pictures on the TV.' :
           'You do not need this for a Fetch box. It makes a guide with pictures for Phoenix or another player.' }}<span v-if="source.suggested" id="guideSuggested">
           Your box's channels suggest {{ source.suggested }}.</span></div>
         <p v-else class="mb-3">In use: <strong>{{ source.guide }}</strong><span v-if="source.picked" id="guidePicked"> · picked from
