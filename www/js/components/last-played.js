@@ -78,7 +78,6 @@ const lastPlayedElement = defineComponent({
                    :aria-valuenow="watched(r)" aria-valuemin="0" aria-valuemax="100">
                 <div class="progress-bar" :style="{width: watched(r) + '%'}"></div>
               </div>
-              <div v-if="r.description" class="small text-body-secondary line-clamp-2">{{ r.description }}</div>
             </div>
             <button type="button" class="btn-close flex-none last-remove" @click="remove(r)"
                     :aria-label="'Take ' + r.name + ' off Last played'" title="Take off this list"></button>
