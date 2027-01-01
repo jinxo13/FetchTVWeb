@@ -169,10 +169,11 @@ const setupElement = {
             </section>
             <nav class="list-group shadow-sm mb-3" id="overview" aria-label="Steps">
               <a v-for="(step, number) in status.steps" :key="step.id" :href="'#step-' + step.id" @click="hasForm(step) && (open[step.id] = true)"
-                 class="list-group-item list-group-item-action d-flex align-items-center gap-2">
+                 class="list-group-item list-group-item-action d-flex align-items-center gap-2"
+                 :class="{'list-group-item-success': step.state === 'ok'}">
                 <i :class="['bi', LOOK[step.state].icon]" aria-hidden="true"></i>
                 <span>{{ number + 1 }}. {{ step.title }}</span>
-                <small class="text-body-secondary ms-auto">{{ LOOK[step.state].word }}</small>
+                <small class="text-body-secondary ms-auto" :class="{'visually-hidden': step.state === 'ok'}">{{ LOOK[step.state].word }}</small>
               </a>
             </nav>
             <div class="d-flex gap-2">
@@ -186,12 +187,13 @@ const setupElement = {
           </div>
         </aside>
         <div class="col-lg-8">
-          <section v-for="(step, number) in status.steps" :key="step.id" :id="'step-' + step.id" class="card shadow-sm mb-3">
+          <section v-for="(step, number) in status.steps" :key="step.id" :id="'step-' + step.id" class="card shadow-sm mb-3"
+                   :class="{'bg-success-subtle border-success-subtle': step.state === 'ok'}">
             <div class="card-body">
               <h2 class="h5 d-flex align-items-center gap-2">
                 <i :class="['bi', LOOK[step.state].icon]" aria-hidden="true"></i>
                 <span>{{ number + 1 }}. {{ step.title }}</span>
-                <small class="text-body-secondary fw-normal fs-6 ms-auto">{{ LOOK[step.state].word }}{{ step.optional && step.state === 'todo' ? ' · optional' : '' }}</small>
+                <small class="text-body-secondary fw-normal fs-6 ms-auto" :class="{'visually-hidden': step.state === 'ok'}">{{ LOOK[step.state].word }}{{ step.optional && step.state === 'todo' ? ' · optional' : '' }}</small>
               </h2>
               <div v-for="(check, index) in shownChecks(step)" :key="index" class="mb-2">
                 <p class="mb-1" :class="{'text-danger': check.state === 'problem'}">{{ check.message }}</p>

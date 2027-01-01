@@ -391,3 +391,14 @@ test('adds the listings only once Dispatcharr has finished with the channels', a
         page.unmount();
     }
 });
+
+test('shows a finished step by its colour, keeping the word for screen readers', async () => {
+    const page = await open({...STATUS, steps: [step('box', 'ok'), step('pictures', 'todo')]});
+    const done = page.root.querySelector('#step-box');
+    assert.ok(done.classList.contains('bg-success-subtle'));
+    assert.ok(done.querySelector('h2 small').classList.contains('visually-hidden'));
+    assert.ok(page.root.querySelector('#overview a[href="#step-box"]').classList.contains('list-group-item-success'));
+    assert.equal(page.root.querySelector('#step-pictures').classList.contains('bg-success-subtle'), false);
+    assert.equal(page.root.querySelector('#step-pictures h2 small').classList.contains('visually-hidden'), false);
+    page.unmount();
+});
