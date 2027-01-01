@@ -265,6 +265,10 @@ def imported(settings: dict, relay_url: str, confirmed: bool = False) -> dict:
     finally:
         client.close()
     count = sum(1 for mux in muxes if mux.get('num_chn') and _through_relay(str(mux.get('iptv_url') or ''), relay_url))
+    return _counted(count, confirmed)
+
+
+def _counted(count: int, confirmed: bool) -> dict:
     if not count:
         return result(TODO, 'No IPTV channels are on your box yet. Under Set up, add one to try, then the rest',
                       detail='0 channels')

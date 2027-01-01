@@ -6,11 +6,15 @@ export const flowStep = {
     },
     computed: {
         state() {
-            return this.number === this.current ? 'current' : this.done && this.number < this.current ? 'done' :
-                this.current > 8 ? 'done' : 'later';
+            if (this.number === this.current) {
+                return 'current';
+            }
+            const passed = this.current > 8 || this.done && this.number < this.current;
+            return passed ? 'done' : 'later';
         },
         shown() {
-            return this.state === 'current' || this.state === 'done' && this.opened;
+            const reopened = this.opened && this.state !== 'later';
+            return this.number === this.current || reopened;
         },
     },
     template: `
