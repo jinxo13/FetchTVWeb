@@ -451,7 +451,7 @@ def adding() -> dict:
         return result(OK, '', detail='idle')
     if not running or total < 2:  # the one to try has its own step
         return result(OK, '', detail='idle')
-    return result(OK, f'Setup is complete. Channels are scanned one at a time: {done} of {total} done. '
+    return result(OK, f'Setup is complete. Your channels are being scanned: {done} of {total} done. '
                   'You can leave this page and come back at any time', detail='adding',
                   progress={'done': done, 'total': total})
 

@@ -190,7 +190,7 @@ test('adds one IPTV channel to try, then the rest', async () => {
     assert.match(page.root.querySelector('#job').textContent, /Adding Channel a/);
     page.root.querySelector('#stopJob').click();
     await settle();
-    assert.match(page.root.querySelector('#job').textContent, /Stopping after this one/);
+    assert.match(page.root.querySelector('#job').textContent, /Stopping once those started are done/);
     state = ['added', 'ready', 'no_guide'];
     replies['GET setup/iptv'] = {...IPTV, job: {...job, running: false, done: 1,
         results: [{uuid: 'z', name: 'Dead', state: 'silent', message: 'does not play'}]}};
@@ -456,7 +456,7 @@ test('shows the adding in the step that does it, without the list', async () => 
     await pressed(page, '#step-iptv .toggle');
     assert.equal(path(page).current, '8');  // some are on the box, and it is not over
     assert.ok(page.root.querySelector('#iptv-step-8 #job'));
-    assert.match(page.root.querySelector('#jobNote').textContent, /Setup is complete.*scanned.*come back/s);
+    assert.match(page.root.querySelector('#jobNote').textContent, /Setup is complete.*scanned.*four at a time.*come back/s);
     assert.equal(page.root.querySelectorAll('#job').length, 1);
     assert.equal(page.root.querySelector('#channelList'), null);
     assert.equal(page.root.querySelector('#addRest'), null);

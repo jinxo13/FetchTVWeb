@@ -13,11 +13,11 @@ const jobProgress = {
     template: `
     <div v-if="job && job.total" class="my-2" id="job" role="status">
         <p v-if="job.running && job.total > 1" class="small mb-1" id="jobNote">Setup is complete. Adding takes a while, as each channel is tried, added and
-          scanned in turn, about half a minute each. You can leave this page and come back to check on progress at any time.</p>
+          scanned, in about half a minute, up to four at a time. You can leave this page and come back to check on progress at any time.</p>
         <div class="progress mb-1"><div class="progress-bar" :style="{width: (100 * job.done / job.total) + '%'}"></div></div>
         <div class="small">{{ job.running ? 'Adding ' + job.current + ': ' : 'Finished: ' }}{{ job.done }} of {{ job.total }} done
           <button v-if="job.running" type="button" class="btn btn-link btn-sm" id="stopJob" @click="$emit('stop')" :disabled="job.stopping">
-            {{ job.stopping ? 'Stopping after this one' : 'Stop' }}</button></div>
+            {{ job.stopping ? 'Stopping once those started are done' : 'Stop' }}</button></div>
         <ul v-if="failed.length" class="small text-danger mb-0"><li v-for="result in failed" :key="result.uuid">{{ result.name }}: {{ result.message }}</li></ul>
       </div>
     `

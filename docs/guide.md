@@ -232,7 +232,8 @@ step can be opened again.
 6. **Add one channel** to your box.
 7. **Check it on the TV**, then say whether it plays and shows programmes.
 8. **Add the rest.** Those your box has by aerial, and those with no listings, are not ticked. Each is tried, added and
-   scanned in turn, which takes about half a minute, so 100 take about 50 minutes. You can **Stop**, and carry on later: those already there are left alone.
+   scanned, which takes about half a minute. Four are done at a time (fewer if the relay allows under 8
+   streams), so 100 take well under an hour. You can **Stop**, and carry on later: those already there are left alone.
 
 To take them off your box again, press **Remove IPTV channels** under **IPTV channels**. It says how many first. Those
 with a recording booked stay, as do recordings already made, and nothing in Dispatcharr changes.
