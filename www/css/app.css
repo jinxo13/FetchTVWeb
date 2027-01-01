@@ -174,3 +174,10 @@ a.cast-link:hover .cast-name { text-decoration: underline; }
 
 /* Remote control */
 .remote .btn { min-width: 2.5rem; }
+/* Last played: cards in a row that is scrolled sideways; the whole card plays, its cross takes it off */
+.carousel-row { display: flex; gap: .75rem; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: .5rem; }
+.last-card { flex: none; width: min(26rem, 88vw); scroll-snap-align: start; }
+.last-card:hover { border-color: var(--bs-primary); }
+.last-card .program-poster { width: 5rem; height: 7.5rem; }
+.last-card .program-poster.program-poster-wide { width: 8rem; height: 4.5rem; }
+.last-card .last-remove { position: relative; z-index: 2; font-size: .7rem; }

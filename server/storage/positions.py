@@ -49,6 +49,23 @@ def played(path: Path) -> list:
     return [(key, entry) for key, entry in reversed(found) if entry]
 
 
+def unlist(path: Path, key: str) -> None:
+    """Takes a recording off what was last played. Where it was left is kept, and playing it lists it again."""
+    with _lock:
+        saved = _load(path)
+        entry = _entry(saved.get(key))
+        if entry:
+            saved[key] = {**entry, 'hidden': True}
+            _store(path, saved)
+
+
+def _store(path: Path, saved: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix('.tmp')
+    temporary.write_text(json.dumps(saved, indent=1) + '\n', encoding='utf-8')
+    temporary.replace(path)
+
+
 def save(path: Path, key: str, position: float, duration: float) -> None:
     """Remembers how far it was watched, or forgets the recording if it is hardly started. One that is all but over
     is remembered as watched to the end."""
@@ -63,7 +80,4 @@ def save(path: Path, key: str, position: float, duration: float) -> None:
             return
         for oldest in list(saved)[:-MAX_ENTRIES]:
             del saved[oldest]
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_suffix('.tmp')
-        temporary.write_text(json.dumps(saved, indent=1) + '\n', encoding='utf-8')
-        temporary.replace(path)
+        _store(path, saved)

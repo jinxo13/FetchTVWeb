@@ -25,6 +25,16 @@ class PositionTests(unittest.TestCase):
         positions.save(self.path, 'a', 5, 1000)  # started again, and hardly: gone from the list
         self.assertEqual(positions.played(self.path), [])
 
+    def test_one_taken_off_the_list_keeps_its_place_until_played_again(self):
+        positions.save(self.path, 'a', 100, 1000)
+        positions.unlist(self.path, 'a')
+        positions.unlist(self.path, 'never played')
+        self.assertEqual(positions.get(self.path, 'a'), 100)
+        [(_, entry)] = positions.played(self.path)
+        self.assertTrue(entry['hidden'])
+        positions.save(self.path, 'a', 200, 1000)
+        self.assertNotIn('hidden', positions.played(self.path)[0][1])
+
     def test_lists_the_latest_first_and_reads_an_older_file(self):
         self.path.parent.mkdir(parents=True)
         self.path.write_text('{"old": 120.5, "odd": "x"}', encoding='utf-8')

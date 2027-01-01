@@ -442,6 +442,7 @@ PUT /boxes/<terminal_id>/channel 401 no 403 503
 POST /boxes/<terminal_id>/keys 401 no 403 503
 DELETE /boxes/<terminal_id>/recordings 401 no 403 503
 DELETE /boxes/<terminal_id>/recordings/<recording_id> 401 no 403 503
+DELETE /boxes/<terminal_id>/recordings/<recording_id>/played 401 no 403 503
 PUT /boxes/<terminal_id>/recordings/<recording_id>/position 401 no 403 503
 DELETE /boxes/<terminal_id>/series 401 no 403 503
 PUT /boxes/<terminal_id>/standby 401 no 403 503
@@ -690,7 +691,7 @@ class ActionEndpointTests(AppTestCase):
         rules = {rule.endpoint.rpartition(".")[2]: [next(iter(rule.methods - {"HEAD", "OPTIONS"})), rule.rule.strip("/")]
                  for rule in app.app.url_map.iter_rules()}
         actions = page_actions()
-        self.assertEqual(len(actions), 16)
+        self.assertEqual(len(actions), 17)
         self.assertEqual({name: rules.get(name) for name in actions}, actions)
 
     def test_the_addresses(self):
@@ -1771,6 +1772,9 @@ class StreamInfoTests(BoxFolderTestCase):
             self.assertEqual(self.get("/stream_info", **query).json["resume"], 300)
             [entry] = self.http.get("/positions").get_json()["played"]
             self.assertEqual((entry["position"], entry["duration"], entry["recording_id"]), (300, 3000, query["recording_id"]))
+            self.assertEqual(self.act("unlist_played", **query).status_code, 200)
+            self.assertTrue(self.http.get("/positions").get_json()["played"][0]["hidden"])
+            self.assertEqual(self.act("unlist_played", terminal_id=TID, recording_id="9").status_code, 422)
             for bad in ({}, {"position": "x", "duration": "1"}, {"position": "nan", "duration": "1"}):
                 self.assertEqual(self.act("save_position", **query, **bad).status_code, 400, bad)
             self.assertEqual(self.act("save_position", terminal_id=TID, recording_id="9").status_code, 422)

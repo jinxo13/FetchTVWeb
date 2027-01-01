@@ -10,6 +10,7 @@ export const ACTIONS = {
     cancel_series: ['DELETE', 'boxes/{terminal_id}/series'],
     delete_recording: ['DELETE', 'boxes/{terminal_id}/recordings/{recording_id}'],
     delete_recordings: ['DELETE', 'boxes/{terminal_id}/recordings'],
+    unlist_played: ['DELETE', 'boxes/{terminal_id}/recordings/{recording_id}/played'],
     save_position: ['PUT', 'boxes/{terminal_id}/recordings/{recording_id}/position'],
     set_favourite: ['PUT', 'channels/{epg_id}/favourite'],
     set_channel_region: ['PUT', 'channels/region'],

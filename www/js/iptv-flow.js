@@ -41,9 +41,10 @@ const iptvFlowElement = {
                 8: this.onBox > 1 && !this.relay.adding,  // still going: not finished yet
             };
             if (this.custom) {
-                const read = !!this.relay.ready || there;
-                const noGuide = !!this.relay.ready && !this.relay.guide;
-                return {3: read, 4: !!this.found.listings || this.skipListings || noGuide, 5: read, ...rest};
+                // nothing is done until the source is given, whatever is on the box already
+                const read = !!this.relay.ready;
+                const listed = !!this.found.listings || this.skipListings || !this.relay.guide;
+                return {3: read, 4: read && listed, 5: read, 6: read && rest[6], 7: read && rest[7], 8: read && rest[8]};
             }
             const channels = this.dispatcharr.channels > 0 && !this.dispatcharr.pending || this.withoutLogin || there;
             return {
@@ -140,7 +141,7 @@ const iptvFlowElement = {
                  :current="current" :done="done" :confirmed="!!found.confirmed"
                  @flags="relay = $event" @confirm="confirm" @changed="$emit('changed')" />
       <div v-if="current > 8" class="alert alert-success py-2 mt-2 mb-0" id="iptvDone">Your IPTV channels are on your box. To add
-        more, open step {{ custom ? 5 : 8 }}, Add the rest.</div>
+        more, go to step {{ custom ? 3 : 6 }} and press Show channels.</div>
     </div>
     `
 };

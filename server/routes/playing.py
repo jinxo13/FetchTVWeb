@@ -89,7 +89,7 @@ def played_positions():
     for key, entry in positions.played(_positions_file()):
         terminal_id, _, recording_id = key.partition('/')
         played.append({'terminal_id': terminal_id, 'recording_id': recording_id, 'position': entry['position'],
-                       'duration': entry.get('duration')})
+                       'duration': entry.get('duration'), 'hidden': bool(entry.get('hidden'))})
     return replies.valid_response({'played': played})
 
 
@@ -118,6 +118,20 @@ def save_position(terminal_id: str, recording_id: str):
     except OSError as err:
         config.logger.warning('Could not save %s: %s', _positions_file(), err)
         return replies.error_response('The position could not be saved', 500)
+    return replies.valid_response({})
+
+
+@bp.delete("/boxes/<terminal_id>/recordings/<recording_id>/played")
+def unlist_played(terminal_id: str, recording_id: str):
+    """Takes a recording off Last played"""
+    _, error = _recording(terminal_id, recording_id)
+    if error:
+        return error
+    try:
+        positions.unlist(_positions_file(), _position_key(terminal_id, recording_id))
+    except OSError as err:
+        config.logger.warning('Could not save %s: %s', _positions_file(), err)
+        return replies.error_response('The list could not be saved', 500)
     return replies.valid_response({})
 
 

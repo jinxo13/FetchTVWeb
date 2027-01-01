@@ -521,12 +521,13 @@ const OWN = {settings: {source: '', relay: '', playlist: '', guide: '', streams:
 test('takes an IPTV source of the user\'s own, then the same steps', async () => {
     const status = {...FLOW, have: {...HAVE, iptv: 'existing'}};
     const replies = {'GET setup/iptv': OWN, 'POST setup/iptv/playlist': {channels: 400, listed: 390, listings_error: 'No luck'}};
-    const page = await open(status, replies);
+    const page = await open({...status, iptv: {on_box: 99, listings: true, confirmed: true}}, replies);
     page.root.querySelector('#step-iptv .toggle').click();
     await settle();
     const text = () => page.root.querySelector('#iptvFlow').textContent;
     assert.match(text(), /1\. Your IPTV source/);
     assert.match(text(), /3\. Add one channel/);
+    assert.equal(page.root.querySelector('#iptvDone'), null);  // channels on the box already are not this source's
     assert.equal(page.root.querySelector('#dispatcharrUrl'), null);  // no Dispatcharr, and nothing to add sources to
     assert.equal(page.root.querySelector('#relayForm'), null);
     for (const [id, value] of [['#playlist', 'http://tv.example.lan'], ['#xtreamUser', 'u'], ['#xtreamPassword', 'p']]) {

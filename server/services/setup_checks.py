@@ -40,6 +40,7 @@ HAVE = {'box': ('phoenix', 'fetch'), 'epg': ('setup', 'standard', 'own'), 'pictu
 BOX_NAMES = {'phoenix': 'Phoenix', 'fetch': 'Fetch'}
 SETUP_SCRIPT = './setup.sh'
 NO_ANSWER, NO_ADDRESS = 'no answer', 'no address'
+NO_SOURCE = 'no source'  # no IPTV source of the user's own yet
 _saving = threading.Lock()
 
 
@@ -279,7 +280,7 @@ def relay(address: str) -> dict:
     return result(OK, 'The relay answers')
 
 
-def imported(settings: dict, relay_url: str, confirmed: bool = False) -> dict:
+def imported(settings: dict, relay_url: str, confirmed: bool = False, only: set | None = None) -> dict:
     """Whether channels that come through the relay are on the box: answering parts are no use without them"""
     if not settings.get('address') or not relay_url:
         return result(TODO, 'No IPTV channels are on your box yet', detail='not added')
@@ -294,7 +295,8 @@ def imported(settings: dict, relay_url: str, confirmed: bool = False) -> dict:
         return result(PROBLEM, f'Your box could not be asked for its IPTV channels: {error}', detail=error.code)
     finally:
         client.close()
-    count = sum(1 for mux in muxes if mux.get('num_chn') and _through_relay(str(mux.get('iptv_url') or ''), relay_url))
+    urls = (str(mux.get('iptv_url') or '') for mux in muxes if mux.get('num_chn'))
+    count = sum(1 for url in urls if _through_relay(url, relay_url) and (only is None or url.split('/')[-1] in only))
     return _counted(count, confirmed)
 
 
@@ -309,6 +311,21 @@ def _counted(count: int, confirmed: bool) -> dict:
         words = '1 IPTV channel is' if count == 1 else f'{count} IPTV channels are'
         found = result(OK, f'{words} on your box', detail=f'{count} channels')
     return {**found, 'count': count}
+
+
+def own_source(settings: dict, relay_url: str, confirmed: bool) -> dict:
+    """For a source of the user's own: whether the relay has one, and which of its channels are on the box. Those of
+    Dispatcharr that are there too are not counted."""
+    from services import relay_setup  # it reads this module's choices
+    try:
+        ids = set(relay_setup.call('/setup/playlist')['ids'])
+    except relay_setup.Refused as err:
+        return result(PROBLEM if relay_url else TODO, str(err), detail=NO_SOURCE)
+    except (KeyError, TypeError):
+        ids = set()
+    if not ids:
+        return result(TODO, 'Press Set up and give your IPTV source', detail=NO_SOURCE)
+    return imported(settings, relay_url, confirmed, ids)
 
 
 def _through_relay(url: str, relay_url: str) -> bool:
@@ -417,7 +434,7 @@ def _phoenix_steps(saved: dict, chosen: dict, have: dict) -> list:
         steps.append(('iptv', 'IPTV channels', checks))
     elif have['iptv'] == 'existing':  # a source of the user's own, which the relay reads
         checks = [(relay, chosen['relay_url']),
-                  (imported, saved_connection.of_type(saved, saved_connection.PHOENIX), chosen['relay_url'],
+                  (own_source, saved_connection.of_type(saved, saved_connection.PHOENIX), chosen['relay_url'],
                    chosen['iptv_confirmed']),
                   (listings,), (adding,)]
         steps.append(('iptv', 'IPTV channels', checks))
@@ -481,7 +498,9 @@ def _iptv_progress(steps: list, chosen: dict) -> dict:
     """How far the IPTV steps have got, for the page to show the next one"""
     checks = next((step['checks'] for step in steps if step['id'] == 'iptv'), [])
     return {'on_box': next((check['count'] for check in checks if 'count' in check), 0),
-            'listings': any(check['detail'] == 'listings set' for check in checks),
+            # until a source of the user's own is given, the listings in the guide are not its
+            'listings': any(check['detail'] == 'listings set' for check in checks)
+            and not any(check['detail'] == NO_SOURCE for check in checks),
             'confirmed': chosen['iptv_confirmed']}
 
 

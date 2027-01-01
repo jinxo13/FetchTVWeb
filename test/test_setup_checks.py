@@ -183,6 +183,24 @@ class PartTests(Case):
 
 
 class HaveTests(Case):
+    def test_a_source_of_the_users_own_counts_only_its_channels(self):
+        relay_url = 'http://192.0.2.10:5007'
+        muxes = [{'num_chn': 1, 'iptv_url': f'{relay_url}/{n * 8}-{n * 4}-{n * 4}-{n * 4}-{n * 12}'} for n in 'ab']
+        client = MagicMock()
+        client.get.return_value = {'entries': muxes}
+        box = {'address': '192.0.2.20'}
+        with patch.object(setup_checks.tvheadend, 'Tvheadend', return_value=client), \
+                patch.object(relay_setup, 'call') as call:
+            call.return_value = {'ids': []}
+            found = setup_checks.own_source(box, relay_url, True)
+            self.assertEqual((found['detail'], 'count' in found), ('no source', False))
+            call.return_value = {'ids': [muxes[0]['iptv_url'].rpartition('/')[2]]}
+            self.assertEqual(setup_checks.own_source(box, relay_url, True)['count'], 1)
+            call.return_value = {}
+            self.assertEqual(setup_checks.own_source(box, relay_url, True)['detail'], 'no source')
+            call.side_effect = relay_setup.Refused('Update the relay')
+            self.assertEqual(setup_checks.own_source(box, relay_url, True)['state'], setup_checks.PROBLEM)
+
     def test_the_choices_decide_the_steps(self):
         self.save(PHOENIX)
         probe = patch.object(phoenix, 'probe_settings', return_value={'ok': True, 'message': '', 'channels': 3, 'version': '4'})

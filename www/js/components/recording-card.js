@@ -87,7 +87,7 @@ const recordingElement = defineComponent({
                 return null
             }
             // one saved by an older version has no length: go by the booked times
-            const length = found.duration || this.recording.record_end - this.recording.record_start
+            const length = found.duration || (this.recording.record_end - this.recording.record_start) / 1000  // times are in ms
             return length > 0 ? Math.min(100, Math.round(100 * found.position / length)) : null
         },
         recordingNow() {

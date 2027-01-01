@@ -8,6 +8,7 @@ import myProgrammeBackdrop from "./programme-backdrop.js";
 import myProgrammeAbout from "./programme-about.js";
 import myBoxSpace from "./box-space.js";
 import myWatch from "../watch.js";
+import myLastPlayed from "./last-played.js";
 
 export default function recordingsCard() {
     return {recordingsElement, classify, findDuplicates};
@@ -42,7 +43,7 @@ const SORTS = [
 // With this few shows left by a search, they open by themselves
 const AUTO_EXPAND = 3;
 // how many are listed as last played
-const LAST_PLAYED = 5;
+const LAST_PLAYED = 12;
 
 /** series: has an episode number; specials: a season but no episode; movies: neither */
 function classify(recording) {
@@ -96,6 +97,7 @@ const recordingsElement = defineComponent({
     components: {
         'box-space': myBoxSpace().spaceElement,
         'recording-item': recordingElement,
+        'last-played': myLastPlayed().lastPlayedElement,
         'program-poster': myProgramPoster().posterElement,
         'programme-about': myProgrammeAbout().aboutElement,
         'programme-backdrop': myProgrammeBackdrop().backdropElement
@@ -134,7 +136,7 @@ const recordingsElement = defineComponent({
             if (this.searchQuery.trim() || this.filter !== 'all') {
                 return []
             }
-            return state.played.map((p) => this.available.find((r) =>
+            return state.played.filter((p) => !p.hidden).map((p) => this.available.find((r) =>
                 r.terminal_id === p.terminal_id && String(r.id) === p.recording_id)).filter(Boolean).slice(0, LAST_PLAYED)
         },
         filteredRecordings() {
@@ -281,12 +283,7 @@ const recordingsElement = defineComponent({
       <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Loading recordings…
     </div>
     <template v-else>
-      <section v-if="lastPlayed.length" id="lastPlayed" class="mb-3" aria-labelledby="lastPlayedTitle">
-        <h2 class="h6" id="lastPlayedTitle">Last played</h2>
-        <div class="list-group">
-          <recording-item v-for="recording in lastPlayed" :key="recording.id" :recording="recording" type="stored"/>
-        </div>
-      </section>
+      <last-played v-if="lastPlayed.length" :recordings="lastPlayed"/>
 
       <p class="small text-body-secondary mb-2">
         {{ filteredRecordings.length }} {{ filteredRecordings.length === 1 ? 'recording' : 'recordings' }} · {{ totalSize }}
