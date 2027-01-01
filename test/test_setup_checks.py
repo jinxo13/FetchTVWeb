@@ -198,7 +198,7 @@ class HaveTests(Case):
             self.assertEqual(self.steps()['guide']['title'], 'Listings for your IPTV channels')  # it has none for them
             setup_checks.choose({'box': 'fetch'})
             found = setup_checks.status()
-        self.assertEqual(list(self.steps(found)), ['box'])
+        self.assertEqual(list(self.steps(found)), ['box', 'pictures'])
         self.assertEqual(self.steps(found)['box']['checks'][0]['message'], 'Connect your Fetch box')
         for bad in ({'box': 'other'}, {'iptv': 5}):
             with self.assertRaises(ValueError):

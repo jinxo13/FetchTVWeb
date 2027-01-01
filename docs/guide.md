@@ -209,7 +209,7 @@ Listings alone do not give you a channel to watch.
 
 ### Channels into Dispatcharr
 
-On the Setup page, choose **Build IPTV** and open **IPTV channels**. It is eight steps, one open at a time. A finished
+On the Setup page, choose **Setup** for IPTV and open **IPTV channels**. It is eight steps, one open at a time. A finished
 step can be opened again.
 
 ![The IPTV steps, at checking the first channel on the TV](../screenshots/guide_iptv.png)
@@ -239,7 +239,7 @@ settings › Channel mapping**.
 ### A Dispatcharr channel profile
 
 Step 4 adds the listings of all your channels. For only those of a profile named `My TV`, go to **Guide on the TV**
-after choosing **Use my IPTV**, and add `http://192.168.1.10:9191/output/epg/My%20TV?tvg_id_source=tvg_id`.
+after choosing **Custom** for IPTV, and add `http://192.168.1.10:9191/output/epg/My%20TV?tvg_id_source=tvg_id`.
 
 To add channels in a terminal instead, see [the relay's guide](https://github.com/jinxo13/dispatcharr-tvheadend-relay#readme).
 

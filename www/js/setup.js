@@ -22,7 +22,7 @@ const HAVE = [
     {name: 'epg', label: 'TV guide', phoenix: true, options: [['setup', 'Enhanced'], ['standard', 'Standard'], ['own', 'Custom']]},
     {name: 'pictures', label: 'Pictures', options: [['enhanced', 'Enhanced'], ['normal', 'Standard']]},
     {name: 'iptv', label: 'IPTV', phoenix: true,
-        options: [['build', 'Build IPTV'], ['existing', 'Use my IPTV'], ['none', 'No IPTV']]},
+        options: [['none', 'None'], ['build', 'Setup'], ['existing', 'Custom']]},
 ];
 
 export default function setup() {
