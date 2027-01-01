@@ -109,31 +109,32 @@ An IPTV channel comes in two parts: its **listings** and the **channel** itself.
 
 Each channel in the guide now has "IPTV" after its name, such as `News 24 IPTV`.
 
-**How Phoenix gets the video**
-
-Choose one:
-
-- **Straight from Dispatcharr.** This is simplest. In Dispatcharr's proxy settings, set **New Client Buffer (seconds)** to
-  0, so that channels start cleanly.
-- **Through the [relay](https://github.com/jinxo13/dispatcharr-tvheadend-relay).** Recordings then carry on after a stream
-  drops. Set it up with its own guide, then come back here.
-
 **Channels**
 
-1. Open `http://192.168.1.10:9191/output/m3u`, Dispatcharr's playlist, and find your channel. The line below its name is its
-   address. The long ID at the end of that is the channel's own.
-2. Open Tvheadend on the box, `http://192.168.1.20:9981`, with the login from step 2. Go to **Configuration › DVB Inputs ›
-   Networks**, press **Add**, choose **IPTV Network** and name it `Dispatcharr`. Leave the networks already there alone:
-   they are your aerial's.
-3. On the **Muxes** tab, press **Add**, choose that network and fill in:
-   - **URL**: `http://192.168.1.10:9191/proxy/ts/stream/` and the ID, or for the relay `http://192.168.1.10:5007/` and the ID
-   - **Mux name** and **Service name**: the channel's name with ` IPTV` after it, exactly as in the guide, such as
-     `News 24 IPTV`
-4. Wait for **Scan result** to say **OK**.
-5. On the **Services** tab, select the new service, then choose **Map services › Map selected services**.
+The [relay](https://github.com/jinxo13/dispatcharr-tvheadend-relay) passes the channels from Dispatcharr to Phoenix, and its
+setup adds them for you. It needs Python 3.12 or later. Do this while nothing is recording, in a folder outside
+FetchTVWeb's:
 
-Do one channel first and check that it plays and has listings, then repeat 1, 3, 4 and 5 for the others. New listings show
-after Phoenix next reads the guide.
+```sh
+git clone https://github.com/jinxo13/dispatcharr-tvheadend-relay.git
+cd dispatcharr-tvheadend-relay
+./setup.sh
+```
+
+1. Give Dispatcharr's address, `http://192.168.1.10:9191`. It is tested.
+2. For **Add to the names**, press Enter for `IPTV`. The names then match the guide from step 4.
+3. Press Enter for the relay's address, and say `y` to start it.
+4. It looks for Tvheadend on your network. Check that it found your box, `http://192.168.1.20:9981`, and press Enter.
+5. Press Enter to use every channel, or give the name of a Dispatcharr channel profile to use only those.
+6. Give the Tvheadend login from step 2.
+7. Press Enter to scan for channels that play and add them, or choose `2` to pick some from a list. To begin with, pick one
+   and check that it plays.
+
+Each channel takes about 10 seconds. Only channels with programmes in Dispatcharr's own guide are added. To add more
+later, or if you stopped part way, run `./setup.sh` again: channels already there are left alone.
+
+The listings show after Phoenix next reads the guide. To add channels by hand instead, or if the script reports a problem,
+see [the relay's guide](https://github.com/jinxo13/dispatcharr-tvheadend-relay#readme).
 
 ## Moving from Fetch to Phoenix
 
@@ -163,7 +164,7 @@ your Fetch login is still there.
 | No pictures | See **Settings**: it says so if the TMDB key is missing. Behind a reverse proxy, check that FetchTVWeb is on [both networks](setup.md#behind-a-reverse-proxy) |
 | The guide's address does not open | Wait a few minutes. Then check the address in **Settings**: its port is not 5006 if that was in use |
 | An IPTV channel has no listings | Its name in Tvheadend must be the guide's, with ` IPTV` at the end. Or pair it on the TV, under **Channel mapping** |
-| An IPTV channel's scan says **FAIL** | Check that it plays in Dispatcharr, then set **Scan status** to **PEND** to try again |
+| An IPTV channel was not added | The script says why. Check that it plays in Dispatcharr and has a guide there, then run `./setup.sh` again |
 
 For anything else, run `docker compose logs --tail=100 fetchtvweb` in the FetchTVWeb folder.
 
