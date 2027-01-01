@@ -77,7 +77,7 @@ const guideSourceElement = {
           your box's channels. Change it if that is not your area.</span></p>
         <p class="form-text mt-0">This is the guide EPG-Art-Enhancer adds pictures to. The guide in this app comes from your box.</p>
         <div v-if="!source.can_change" class="alert alert-info py-2 mb-0" id="noAddress">To have a guide, first set
-          <code>PUBLIC_URL</code> and <code>BIND_ADDRESS</code> in <code>.env</code> to this server's address, then restart.</div>
+          <code>BIND_ADDRESS</code> in <code>.env</code> to this server's address, then restart.</div>
         <template v-else>
           <label class="form-label" for="guideName">Guide</label>
           <select class="form-select mb-3" id="guideName" v-model="picked">

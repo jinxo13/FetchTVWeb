@@ -9,10 +9,10 @@ book recordings, and watch live TV and recordings in your browser.
 
 You need Docker, on the same network as the box.
 
-1. Create a file named `.env` next to `docker-compose.yaml`:
+1. Copy [`.env.example`](.env.example) to `.env`, and set `WEB_PASSWORD` in it to a long passphrase of your own:
 
-   ```dotenv
-   WEB_PASSWORD=a long passphrase of your own
+   ```sh
+   cp .env.example .env
    ```
 
 2. Build and start it. With Docker Compose:
@@ -43,17 +43,17 @@ TMDB_API_KEY=your-key
 It can also make a TV guide with pictures for Phoenix or another player. It needs a guide for your
 area:
 
-1. Add this computer's address to `.env` (change `192.168.1.10`), then run `./restart.sh`. `PUBLIC_URL` is where your
-   player gets the guide's pictures, and `BIND_ADDRESS` lets other devices on your network reach them:
+1. Add this computer's address to `.env` (change `192.168.1.10`), so that your player can reach the guide and its
+   pictures. Then run `./restart.sh`:
 
    ```dotenv
-   PUBLIC_URL=http://192.168.1.10:5006
    BIND_ADDRESS=192.168.1.10
    ```
 
 2. FetchTVWeb picks the guide for your area when your box's channels make that clear. Check it in **Settings**, under
    **Enhanced TV guide**: if it isn't right, or none was picked, choose your area in Australia or enter the address of
    any other XMLTV guide.
+3. If you have IPTV channels, for example from Dispatcharr, add their guide at `http://192.168.1.10:5006/guide`.
 
 Then [use it on Phoenix](docs/phoenix.md). FetchTVWeb's own guide comes from your box and needs none of this.
 

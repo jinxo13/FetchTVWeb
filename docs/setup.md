@@ -2,9 +2,8 @@
 
 ## Running the web client
 
-Run these commands from the repository root. Create a private file named
-`.env` alongside [docker-compose.yaml](../docker-compose.yaml) with a password for the web client. Keep this file out of
-version control.
+Run these commands from the repository root. Copy [.env.example](../.env.example) to `.env`
+and set a password for the web client in it; the rest of the file is optional. Keep `.env` out of version control.
 
 ```dotenv
 WEB_PASSWORD=a long passphrase of your own
@@ -164,15 +163,18 @@ To have it also make an enhanced TV guide, for Phoenix or another player, add th
 `192.168.1.10`):
 
 ```dotenv
-PUBLIC_URL=http://192.168.1.10:5006
 BIND_ADDRESS=192.168.1.10
 ```
 
 Run `./restart.sh`. FetchTVWeb then picks the guide for your area, if there is none yet and the box makes the area clear:
 a Phoenix box's channels often name it, and a Fetch box has a region once one is chosen or channels are scanned. Check it
 in **Settings**, under **Enhanced TV guide**. If it isn't right, or none was picked, choose your area in Australia or
-enter the address of any other XMLTV guide. `SOURCE_URL` in `.env` also sets one; a guide
-chosen in Settings goes before it.
+enter the address of any other XMLTV guide.
+
+To add IPTV channels, for example from Dispatcharr, enter their guide's address at `http://192.168.1.10:5006/guide`.
+
+If players reach EPG-Art-Enhancer some other way than `BIND_ADDRESS`, such as through a reverse proxy, set `PUBLIC_URL`
+to that address: the guide's picture links start with it.
 
 Run `./restart.sh` after changing `.env`. Wrong pictures can be corrected on the programme in FetchTVWeb, or at
 `http://192.168.1.10:5006/artwork`.
