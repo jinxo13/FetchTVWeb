@@ -379,7 +379,8 @@ def _wanted(saved: dict, chosen: dict, have: dict, actual: str, connected: bool)
     else:
         wanted = [('box', 'Your box', [(box, saved)])]
     # with standard pictures there is nothing to set up, but where they come from is still said
-    checks = (pictures,) if have['pictures'] == 'enhanced' else (result, OK, 'Pictures are the ones your TV guide provides')
+    standard = (result, OK, 'Pictures are the ones your TV guide provides')
+    checks = (pictures,) if have['pictures'] == 'enhanced' else standard
     wanted.append(('pictures', 'Pictures', [checks]))
     if connected and path == actual:
         wanted.append(('channels', 'Channel check', [(channel_scan,)]))
