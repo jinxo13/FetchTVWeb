@@ -424,7 +424,7 @@ class ChoiceTests(Case):
                                                   'dispatcharr_url': '',
                                                   'relay_url': 'http://192.0.2.10:5007', 'iptv_confirmed': False, 'guide_seen': '',
                                                   'guide_restored': '', 'iptv_no_listings': False,
-                                                  'iptv_verified': 0, 'listings_for': '', 'profile': ''})
+                                                  'iptv_verified': 0, 'listings_for': '', 'profile': '', 'name_ending': ''})
         for bad in ({'skipped': 'iptv'}, {'relay_url': 'ftp://x'}):
             with self.assertRaises(ValueError):
                 setup_checks.choose(bad)

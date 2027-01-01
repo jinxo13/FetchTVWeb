@@ -39,26 +39,33 @@ def _public(host: str) -> bool:
     return bool(found) and all(ipaddress.ip_address(ip.split('%')[0]).is_global for ip in found)
 
 
+def _may_ask(url: str, home: str) -> bool:
+    where = urlsplit(url)
+    return where.scheme in ('http', 'https') and (where.netloc == home or _public(where.hostname or ''))
+
+
+def _body(answer, limit: int) -> bytes | None:
+    if answer.status_code != 200:
+        return None
+    body = b''
+    for part in answer.iter_content(65536):
+        body += part
+        if len(body) > limit:
+            return None
+    return body
+
+
 def _read(url: str, limit: int, home: str) -> bytes | None:
     """What is at an address: Dispatcharr's own (home), or one on the internet. A playlist can name any address, so
     nothing else on the home network is asked."""
     try:
         for _ in range(MAX_MOVES + 1):
-            where = urlsplit(url)
-            if where.scheme not in ('http', 'https') or not (where.netloc == home or _public(where.hostname or '')):
+            if not _may_ask(url, home):
                 return None
             with _session.get(url, timeout=TIMEOUT_SEC, stream=True, allow_redirects=False) as answer:
-                if answer.is_redirect:
-                    url = urljoin(url, answer.headers['location'])
-                    continue
-                if answer.status_code != 200:
-                    return None
-                body = b''
-                for part in answer.iter_content(65536):
-                    body += part
-                    if len(body) > limit:
-                        return None
-                return body
+                if not answer.is_redirect:
+                    return _body(answer, limit)
+                url = urljoin(url, answer.headers['location'])
     except (requests.RequestException, ValueError) as error:  # ValueError: an address that makes no sense
         logger.info('No logo: %s', type(error).__name__)
     return None
@@ -101,7 +108,8 @@ def find(channel_name: str) -> tuple | None:
     logos = _logos(address)
     # the name as it is on the box, then without what Setup added to it
     endings = (ENDING, ' ' + chosen['name_ending'].casefold())
-    url = next((logos[each] for each in (name, *(name.removesuffix(ending) for ending in endings)) if each in logos), '')
+    names = (name, *(name.removesuffix(ending) for ending in endings))
+    url = next((logos[each] for each in names if each in logos), '')
     if not url:
         return None
     try:

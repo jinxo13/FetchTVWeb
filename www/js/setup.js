@@ -15,13 +15,12 @@ const LOOK = {
     skipped: {icon: 'bi-dash-circle text-secondary', word: 'Skipped'},
 };
 const FORMS = new Set(['box', 'pictures', 'guide', 'iptv']);  // the steps with something to fill in here
-// the areas in the menu. choice: what is chosen there; none: said where there is nothing to set up
+// the areas in the menu. choice: what is chosen there
 const AREAS = [
     {id: 'box', title: 'Your box', icon: 'bi-hdd-network', choice: 'box'},
     {id: 'pictures', title: 'Artwork', icon: 'bi-image', choice: 'pictures'},
-    {id: 'guide', title: 'TV guide', icon: 'bi-calendar3', choice: 'epg',
-        none: "Your box uses its own guide: there is nothing to set up."},
-    {id: 'iptv', title: 'IPTV channels', icon: 'bi-broadcast', choice: 'iptv', none: 'No IPTV channels are being set up.'},
+    {id: 'guide', title: 'TV guide', icon: 'bi-calendar3', choice: 'epg'},
+    {id: 'iptv', title: 'IPTV channels', icon: 'bi-broadcast', choice: 'iptv'},
     {id: 'channels', title: 'Channel check', icon: 'bi-check2-square'},
 ];
 const SUMMARY = 'summary';
@@ -30,9 +29,15 @@ const SUMMARY = 'summary';
 const HAVE = [
     {name: 'box', label: 'Box', options: [['phoenix', 'Phoenix'], ['fetch', 'Fetch']]},
     {name: 'pictures', label: 'Artwork', options: [['normal', 'Standard'], ['enhanced', 'Enhanced']]},
-    {name: 'epg', label: 'TV guide', phoenix: true, options: [['standard', 'Standard'], ['setup', 'Enhanced'], ['own', 'Custom']]},
+    {name: 'epg', label: 'TV guide', phoenix: true, options: [['standard', 'Standard'], ['setup', 'Enhanced'], ['own', 'Custom']],
+        about: {standard: 'The guide your box has already: there is nothing to set up.',
+            setup: "A guide for your area, with pictures, in place of your box's own.",
+            own: 'A guide of your own, from an address you give.'}},
     {name: 'iptv', label: 'IPTV', phoenix: true,
-        options: [['none', 'None'], ['build', 'Dispatcharr'], ['existing', 'Custom']]},
+        options: [['none', 'None'], ['build', 'Dispatcharr'], ['existing', 'Custom']],
+        about: {none: 'Only the channels your box receives itself: no internet channels.',
+            build: 'Internet channels gathered in Dispatcharr, from a playlist or a free source.',
+            existing: 'Internet channels from your own playlist or Xtream login, without Dispatcharr.'}},
 ];
 
 export default function setup() {
@@ -65,16 +70,12 @@ const setupElement = {
             return AREAS.map((area) => ({...area, step: this.status.steps.find((step) => step.id === area.id),
                 item: HAVE.find((item) => item.name === area.choice)}))
                 .filter((area) => area.id === 'box' || (area.id === 'channels' ? area.step : box))
-                .map((area) => ({...area, item: area.item && {...area.item, ...this.barred(area.item, box)}}));
+                .map((area) => ({...area, item: area.item && {...area.item, ...this.barred(area.item, box)},
+                    // the box's own guide has nothing to set up, and is there all the same
+                    state: area.step?.state || (area.id === 'guide' && this.status.have.epg === 'standard' ? 'ok' : '')}));
         },
         current() {
             return this.areas.find((area) => area.id === this.area);
-        },
-        /** Where to go from this area: the next with something still to do */
-        next() {
-            const from = this.areas.findIndex((area) => area.id === this.area);
-            return [...this.areas.slice(from + 1), ...this.areas.slice(0, from + 1)]
-                .find((area) => area.id !== this.area && ['todo', 'problem'].includes(area.step?.state));
         },
         working() {
             return !!this.status?.steps.some((step) => step.checks.some((check) => check.progress));
@@ -120,6 +121,10 @@ const setupElement = {
                 return 'Open';
             }
             return area.step && area.step.state !== 'ok' ? 'Set up' : 'Change';
+        },
+        /** What the option chosen in an area means; said in place of that where it cannot be chosen */
+        about(area) {
+            return area.item?.why || area.item?.about?.[this.status.have[area.item.name]] || '';
         },
         /** The words of what is chosen in an area */
         chosen(area) {
@@ -269,10 +274,10 @@ const setupElement = {
                class="list-group-item list-group-item-action d-flex align-items-center gap-2"
                :class="{active: area === each.id}" :aria-current="area === each.id ? 'page' : null" @click.prevent="go(each.id)">
               <i :class="['bi', each.icon]" aria-hidden="true"></i><span>{{ each.title }}</span>
-              <span v-if="each.step" class="ms-auto">
-                <span v-if="adding(each.step)" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
-                <i v-else :class="['bi', LOOK[each.step.state].icon, {'text-white': area === each.id}]" aria-hidden="true"></i>
-                <span class="visually-hidden">{{ word(each.step) }}</span></span>
+              <span v-if="each.state" class="ms-auto">
+                <span v-if="each.step && adding(each.step)" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+                <i v-else :class="['bi', LOOK[each.state].icon, {'text-white': area === each.id}]" aria-hidden="true"></i>
+                <span class="visually-hidden">{{ each.step ? word(each.step) : LOOK[each.state].word }}</span></span>
             </a>
           </nav>
           <button type="button" class="btn btn-sm btn-outline-secondary" id="again" @click="load" :disabled="busy">
@@ -285,7 +290,7 @@ const setupElement = {
             <div class="list-group list-group-flush">
               <div v-for="each in areas" :key="each.id" :id="'summary-' + each.id" class="list-group-item py-3">
                 <div class="d-flex align-items-start gap-2">
-                  <i :class="['bi', each.step ? LOOK[each.step.state].icon : 'bi-dash-circle text-secondary']" aria-hidden="true"></i>
+                  <i :class="['bi', each.state ? LOOK[each.state].icon : 'bi-dash-circle text-secondary']" aria-hidden="true"></i>
                   <div class="flex-grow-1 min-w-0">
                     <h2 class="h6 mb-1">{{ each.title }}
                       <span v-if="chosen(each)" class="fw-normal text-body-secondary">· {{ chosen(each) }}</span>
@@ -300,7 +305,7 @@ const setupElement = {
                         </div>
                       </div>
                     </template>
-                    <p v-else class="small mb-0">{{ each.item?.why || each.none }}</p>
+                    <p v-else class="small mb-0">{{ about(each) }}</p>
                   </div>
                   <button type="button" class="btn btn-sm open"
                           :class="each.step && ['todo', 'problem'].includes(each.step.state) ? 'btn-primary' : 'btn-outline-primary'"
@@ -321,7 +326,7 @@ const setupElement = {
           <section :key="current.id" :id="'step-' + current.id" class="card shadow-sm mb-3">
             <div class="card-body">
               <h2 class="h5 d-flex align-items-center gap-2">
-                <i v-if="current.step" :class="['bi', LOOK[current.step.state].icon]" aria-hidden="true"></i>
+                <i v-if="current.state" :class="['bi', LOOK[current.state].icon]" aria-hidden="true"></i>
                 <span>{{ current.step ? current.step.title : current.title }}</span>
                 <small v-if="current.step" class="text-body-secondary fw-normal fs-6 ms-auto">
                   <span v-if="adding(current.step)" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{ word(current.step) }}{{ current.step.optional && current.step.state === 'todo' ? ' · optional' : '' }}</small>
@@ -337,6 +342,7 @@ const setupElement = {
                 </div>
                 <small v-if="current.item.why" :class="current.item.unseen ? 'visually-hidden' : 'text-body-secondary'" :id="'needs-' + current.item.name">{{ current.item.why }}</small>
               </div>
+              <p v-if="current.item?.about" class="mb-2 about">{{ about(current) }}</p>
               <template v-if="current.step">
                 <div v-for="(check, index) in shownChecks(current.step)" :key="index" class="mb-2">
                   <p class="mb-1" :class="{'text-danger': check.state === 'problem'}">{{ check.message }}</p>
@@ -377,11 +383,8 @@ const setupElement = {
                 <button v-if="current.step.optional && current.step.state !== 'ok'" type="button" class="btn btn-sm btn-link skip ps-0"
                         @click="skip(current.step)">{{ current.step.state === 'skipped' ? 'Do not skip' : 'Skip' }}</button>
               </template>
-              <p v-else class="mb-0">{{ current.item?.why || current.none }}</p>
             </div>
           </section>
-          <button v-if="next" type="button" class="btn btn-outline-primary btn-sm" id="next" @click="go(next.id)">Next: {{ next.title }}
-            <i class="bi bi-arrow-right ms-1" aria-hidden="true"></i></button>
         </div>
       </div>
     </div>

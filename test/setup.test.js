@@ -52,7 +52,6 @@ test('starts with a summary of every area, and opens one from the menu', async (
     assert.equal(globalThis.location.hash, '#box');  // reloading stays here
     assert.match(page.root.querySelector('#step-box').textContent, /Title of box.*Done/s);
     assert.equal(page.root.querySelector('#address').value, '192.0.2.20');
-    assert.match(page.root.querySelector('#next').textContent, /Next: Artwork/);
     await go(page, 'pictures');
     assert.match(page.root.querySelector('#step-pictures').textContent, /To do · optional.*\.\/setup\.sh/s);
     await go(page, 'summary');
@@ -777,5 +776,24 @@ test('asks nothing more of the relay once the IPTV area is left', async (t) => {
     t.mock.timers.tick(10000);
     await settled();
     assert.equal(asked(), before);
+    page.unmount();
+});
+
+test("keeps the TV guide ticked when the box's own guide leaves nothing to set up", async () => {
+    const page = await open({...STATUS, have: {...HAVE, epg: 'standard', iptv: 'none'}, steps: [step('box', 'ok')]});
+    for (const where of ['#menu-guide', '#summary-guide']) {
+        assert.ok(page.root.querySelector(where + ' .bi-check-circle-fill'), where);
+    }
+    await go(page, 'guide');
+    assert.ok(page.root.querySelector('#step-guide h2 .bi-check-circle-fill'));
+    page.unmount();
+});
+
+test('says what the chosen guide and IPTV options mean', async () => {
+    const page = await open({...STATUS, have: {...HAVE, epg: 'setup', iptv: 'existing'}, steps: [step('box', 'ok')]});
+    await go(page, 'guide');
+    assert.match(page.root.querySelector('#step-guide .about').textContent, /A guide for your area/);
+    await go(page, 'iptv');
+    assert.match(page.root.querySelector('#step-iptv .about').textContent, /your own playlist or Xtream login/);
     page.unmount();
 });
