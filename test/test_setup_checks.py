@@ -470,6 +470,16 @@ class InstalledTests(Case):
             self.assertEqual(setup_checks._have(setup_checks.choices(), 'phoenix')['iptv'], 'build')
 
 
+class TurnedOffTests(Case):
+    def test_turning_iptv_off_leaves_the_guide_as_it_was(self):
+        setup_checks.choose({'relay_url': 'http://192.0.2.10:5007'})  # IPTV set up, nothing said of the guide
+        setup_checks.choose({'iptv': 'none'})
+        self.assertEqual(setup_checks.choices()['epg'], 'setup')
+        setup_checks.choose({'epg': 'standard'})
+        setup_checks.choose({'iptv': 'none'})
+        self.assertEqual(setup_checks.choices()['epg'], 'standard')  # one chosen is left alone
+
+
 class NoListingsTests(Case):
     def test_video_without_listings_is_said_as_it_is(self):
         self.pictures.guide.return_value['iptv'] = ''

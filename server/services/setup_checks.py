@@ -172,6 +172,9 @@ def choose(given: dict) -> None:
     """Keeps the choices given, beside those made before. ValueError says which is not right."""
     with _saving:
         before, found = choices(), _chosen(given)
+        # turning IPTV off leaves the guide as it was: else it would go to Standard, which rules IPTV out
+        if found.get('iptv') == 'none' and not before['epg'] and _have(before, '')['iptv'] != 'none':
+            found['epg'] = 'setup'
         # what was seen to work was of the source as it was then
         if _another_source(before, found):
             found = {'iptv_confirmed': False, 'iptv_no_listings': False, 'iptv_verified': 0, **found}
