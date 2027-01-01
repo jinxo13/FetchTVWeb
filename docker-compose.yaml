@@ -33,7 +33,7 @@ services:
   # Pictures, show details and an enhanced TV guide: it needs TMDB_API_KEY in .env, and does nothing without it.
   # See "Better pictures and show details" in docs/setup.md
   epg-art-enhancer:
-    build: https://github.com/jinxo13/epg-art-enhancer.git#main
+    build: https://github.com/jinxo13/epg-art-enhancer.git#v0.1.0
     restart: unless-stopped
     environment:
       # Where players reach it: BIND_ADDRESS, unless .env says otherwise

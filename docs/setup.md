@@ -139,6 +139,9 @@ cookie to HTTPS. Then run `docker compose up -d`.
 
 ## Updating dependencies
 
+EPG-Art-Enhancer is built from the [release](https://github.com/jinxo13/epg-art-enhancer/releases) named on its `build:`
+line in `docker-compose.yaml`. To upgrade it, change the version there and run `./restart.sh`.
+
 To upgrade [pyfetchtv](https://pypi.org/project/pyfetchtv/), update the pin in
 `requirements.txt`, rebuild the image and run the tests.
 
