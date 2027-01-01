@@ -42,7 +42,7 @@ const iptvFlowElement = {
                 5: !!this.relay.ready,
                 6: there,
                 7: this.onBox > 1 || there && !!this.found.confirmed,
-                8: this.onBox > 1,
+                8: this.onBox > 1 && !this.relay.adding,  // still going: not finished yet
             };
         },
         /** The step to do now: 9 when there is none */

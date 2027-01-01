@@ -446,3 +446,18 @@ test('asks for the box type in one place only', async () => {
     assert.equal(page.root.querySelector('#typeFetch'), null);
     page.unmount();
 });
+
+test('shows the adding in the step that does it, without the list', async () => {
+    const saved = {...FLOW, dispatcharr_url: IPTV.settings.source, relay_url: IPTV.settings.relay,
+        iptv: {on_box: 2, listings: true, confirmed: true}};
+    const job = {running: true, stopping: false, total: 5, done: 1, current: 'Channel c', results: []};
+    const page = await open(saved, {'GET setup/dispatcharr': DP, 'GET setup/iptv': {settings: IPTV.settings, job},
+        'POST setup/iptv/channels': {channels: [channel('a', 'added'), channel('b', 'added'), channel('c', 'ready')]}});
+    await pressed(page, '#step-iptv .toggle');
+    assert.equal(path(page).current, '8');  // some are on the box, and it is not over
+    assert.ok(page.root.querySelector('#iptv-step-8 #job'));
+    assert.equal(page.root.querySelectorAll('#job').length, 1);
+    assert.equal(page.root.querySelector('#channelList'), null);
+    assert.equal(page.root.querySelector('#addRest'), null);
+    page.unmount();
+});

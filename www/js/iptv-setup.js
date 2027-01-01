@@ -7,12 +7,26 @@ const POLL_MS = 2000;
 const SAID = {added: 'already added', off: 'switched off in Tvheadend', direct: 'in Tvheadend without the relay',
     no_guide: 'no listings, or a shared name or number'};
 
+const jobProgress = {
+    props: {job: Object, failed: Array},
+    emits: ['stop'],
+    template: `
+    <div v-if="job && job.total" class="my-2" id="job" role="status">
+        <div class="progress mb-1"><div class="progress-bar" :style="{width: (100 * job.done / job.total) + '%'}"></div></div>
+        <div class="small">{{ job.running ? 'Adding ' + job.current + ': ' : 'Finished: ' }}{{ job.done }} of {{ job.total }} done
+          <button v-if="job.running" type="button" class="btn btn-link btn-sm" id="stopJob" @click="$emit('stop')" :disabled="job.stopping">
+            {{ job.stopping ? 'Stopping after this one' : 'Stop' }}</button></div>
+        <ul v-if="failed.length" class="small text-danger mb-0"><li v-for="result in failed" :key="result.uuid">{{ result.name }}: {{ result.message }}</li></ul>
+      </div>
+    `
+};
+
 export default function iptvSetup() {
     return {iptvSetupElement};
 }
 
 const iptvSetupElement = {
-    components: {FlowStep: flowStep},
+    components: {FlowStep: flowStep, JobProgress: jobProgress},
     // steps 5 to 8 of the IPTV path, which says which is to be done now
     props: {dispatcharrUrl: String, relayUrl: String, usual: String, current: Number, done: Object, confirmed: Boolean},
     emits: ['changed', 'flags', 'confirm'],
@@ -45,7 +59,7 @@ const iptvSetupElement = {
     },
     computed: {
         flags() {
-            return {ready: this.ready, added: this.onBox.length};
+            return {ready: this.ready, added: this.onBox.length, adding: !!this.job?.running};
         },
         onBox() {
             return (this.channels || []).filter((channel) => channel.state === 'added');
@@ -206,13 +220,7 @@ const iptvSetupElement = {
           </div>
         </template>
       </FlowStep>
-      <div v-if="job && job.total" class="my-2" id="job" role="status">
-        <div class="progress mb-1"><div class="progress-bar" :style="{width: (100 * job.done / job.total) + '%'}"></div></div>
-        <div class="small">{{ job.running ? 'Adding ' + job.current + ': ' : 'Finished: ' }}{{ job.done }} of {{ job.total }} done
-          <button v-if="job.running" type="button" class="btn btn-link btn-sm" id="stopJob" @click="stop" :disabled="job.stopping">
-            {{ job.stopping ? 'Stopping after this one' : 'Stop' }}</button></div>
-        <ul v-if="failed.length" class="small text-danger mb-0"><li v-for="result in failed" :key="result.uuid">{{ result.name }}: {{ result.message }}</li></ul>
-      </div>
+      <JobProgress v-if="current < 8" :job="job" :failed="failed" @stop="stop" />
       <FlowStep :number="7" title="Check it on the TV" :done="done[7]" :current="current">
         <p class="small mb-2">Play <strong>{{ onBox.length === 1 ? onBox[0].name : 'the channel you added' }}</strong> on the TV, and look
           at its programme guide.</p>
@@ -225,7 +233,10 @@ const iptvSetupElement = {
           added, which can take several minutes, and the box reads it later still. <em>Guide on the TV</em> above must say Done.</div>
       </FlowStep>
       <FlowStep :number="8" title="Add the rest" :done="done[8]" :current="current">
-        <template v-if="channels">
+        <JobProgress v-if="current === 8" :job="job" :failed="failed" @stop="stop" />
+        <!-- once they are being added, unticking would do nothing: the list waits until it has finished -->
+        <template v-if="job?.running"></template>
+        <template v-else-if="channels">
           <div class="overflow-auto border rounded mb-2 p-2" style="max-height: 16rem;" id="channelList">
             <div v-for="channel in channels" :key="channel.uuid" class="form-check">
               <input class="form-check-input" type="checkbox" :id="'ch-' + channel.uuid" v-model="chosen[channel.uuid]"
@@ -240,6 +251,7 @@ const iptvSetupElement = {
         </template>
         <p v-else class="small mb-0">Show the channels in step 6 to choose from them.</p>
       </FlowStep>
+      <JobProgress v-if="current > 8" :job="job" :failed="failed" @stop="stop" />
     </div>
     `
 };
