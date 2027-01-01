@@ -491,13 +491,18 @@ def _omitted(mode: str) -> bool:
     return bool(settings.get('playlist')) and not settings.get('guide')
 
 
+def _video_only(why: str, detail: str) -> dict:
+    """Done, but said on the step's card too: its channels show no programmes"""
+    return {**result(OK, f'Video only: {why}', detail=detail), 'note': True}
+
+
 def listings(mode: str = 'build') -> dict:
     """For IPTV channels: whether the guide has their listings. mode: 'build' (Dispatcharr) or 'existing'"""
     chosen = choices()
     if chosen['iptv_no_listings']:
-        return result(OK, 'Video only: you are carrying on without programme listings', detail=NOT_LISTED[0])
+        return _video_only('you are carrying on without programme listings', NOT_LISTED[0])
     if _omitted(mode):
-        return result(OK, 'Video only: you gave no programme listings', detail=NOT_LISTED[1])
+        return _video_only('you gave no programme listings', NOT_LISTED[1])
     found = state.pictures.guide() if state.pictures else None
     if found is None:
         return result(PROBLEM, 'EPG-Art-Enhancer is not answering, so listings cannot be checked', detail=NO_ANSWER)

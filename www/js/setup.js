@@ -78,7 +78,11 @@ const setupElement = {
                 return step.checks;
             }
             const next = step.checks.find((check) => check.progress) || step.checks.find((check) => check.state !== 'ok');
-            return this.open.iptv ? [] : [next || step.checks.find((check) => 'count' in check) || step.checks[0]];
+            if (this.open.iptv) {
+                return [];
+            }
+            const main = next || step.checks.find((check) => 'count' in check) || step.checks[0];
+            return [main, ...step.checks.filter((check) => check.note && check !== main)];
         },
         /** Channels on their way onto the box: said beside the step, which is otherwise only green */
         adding(step) {

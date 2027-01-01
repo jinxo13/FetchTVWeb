@@ -655,3 +655,11 @@ test('notes what is on the box with the admin login given, for when the page is 
     assert.deepEqual(page.calls.find((call) => call.path === 'setup/iptv/verify').body, {user: 'admin', password: 'made-up'});
     page.unmount();
 });
+
+test('says on the closed card that the IPTV channels are video only', async () => {
+    const iptv = step('iptv', 'ok', [check('ok', '6 IPTV channels are on your box', {count: 6}),
+        check('ok', 'Video only: you gave no programme listings', {note: true})]);
+    const page = await open({...STATUS, steps: [iptv]});
+    assert.match(page.root.querySelector('#step-iptv').textContent, /6 IPTV channels.*Video only/s);
+    page.unmount();
+});

@@ -478,6 +478,7 @@ class NoListingsTests(Case):
         found = setup_checks.listings()
         self.assertEqual((found['state'], found['detail'] in setup_checks.NOT_LISTED), ('ok', True))
         self.assertIn('Video only', found['message'])
+        self.assertTrue(found['note'])  # shown on the closed card too
 
     def test_a_source_of_the_users_own_given_without_listings(self):
         self.pictures.guide.return_value['iptv'] = ''
