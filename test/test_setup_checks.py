@@ -68,7 +68,7 @@ class BoxTests(Case):
         self.save({'type': 'fetch'})
         found = setup_checks.status()
         self.assertEqual(found['path'], 'fetch')
-        self.assertEqual(list(self.steps(found)), ['box', 'pictures', 'channels', 'guide'])
+        self.assertEqual(list(self.steps(found)), ['box', 'pictures', 'channels'])  # no guide on its TV to set up
         self.assertIn('2 channels', self.steps(found)['box']['checks'][0]['message'])
 
     def test_a_fetch_login_in_env_counts_too(self):
@@ -208,8 +208,12 @@ class HaveTests(Case):
         self.assertEqual(list(self.steps(found)), ['box', 'pictures'])
         self.assertEqual(self.steps(found)['box']['checks'][0]['message'], 'Connect your Fetch box')
         with probe:
-            setup_checks.choose({'epg': 'setup'})  # a Fetch owner may want a guide for another player
-            self.assertEqual(self.steps()['guide']['title'], 'Guide for another player')
+            setup_checks.choose({'epg': 'setup', 'iptv': 'build'})  # only Phoenix can have these: locked for Fetch
+            status = setup_checks.status()
+            self.assertEqual((status['have']['epg'], status['have']['iptv']), ('standard', 'none'))
+            self.assertNotIn('guide', self.steps(status))
+            setup_checks.choose({'box': 'phoenix'})  # and back again, as they were
+            self.assertEqual(setup_checks.status()['have']['iptv'], 'build')
         for bad in ({'box': 'other'}, {'iptv': 5}):
             with self.assertRaises(ValueError):
                 setup_checks.choose(bad)
@@ -353,6 +357,16 @@ class AddingTests(Case):
                 self.assertEqual(setup_checks.adding()['detail'], 'idle')
         with patch.object(relay_setup, 'call', side_effect=relay_setup.Refused('no')):
             self.assertEqual(setup_checks.adding()['detail'], 'idle')
+
+
+class GuideStepTests(Case):
+    def test_says_when_the_guide_is_built_and_only_left_to_show(self):
+        self.save(PHOENIX)
+        self.pictures.guide_built.return_value = False
+        self.assertNotIn('built', setup_checks.guide(PHOENIX['address']))
+        self.pictures.guide_built.return_value = True
+        found = setup_checks.guide(PHOENIX['address'])
+        self.assertEqual((found['built'], found['state'] == 'ok'), (True, False))
 
 
 class DefaultsTests(Case):

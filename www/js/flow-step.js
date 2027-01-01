@@ -1,6 +1,7 @@
 // One step of a numbered path: only the one to do now is open. A finished one can be opened again; a later one waits.
 export const flowStep = {
-    props: {number: Number, title: String, done: Boolean, current: Number},
+    props: {number: Number, title: String, done: Boolean, current: Number,
+        prefix: {type: String, default: 'iptv'}, last: {type: Number, default: 8}},  // which path this is, and how long
     data() {
         return {opened: false};
     },
@@ -9,7 +10,7 @@ export const flowStep = {
             if (this.number === this.current) {
                 return 'current';
             }
-            const passed = this.current > 8 || this.done && this.number < this.current;
+            const passed = this.current > this.last || this.done && this.number < this.current;
             return passed ? 'done' : 'later';
         },
         shown() {
@@ -19,7 +20,7 @@ export const flowStep = {
     },
     template: `
     <div class="flow-step border-top py-2 px-2" :class="{'bg-success-subtle': state === 'done'}"
-         :id="'iptv-step-' + number" :data-state="state">
+         :id="prefix + '-step-' + number" :data-state="state">
       <button type="button" class="btn btn-link btn-sm p-0 text-start text-decoration-none link-body-emphasis d-flex gap-2"
               :disabled="state === 'later'" :aria-expanded="shown" @click="opened = !opened">
         <i :class="['bi', state === 'done' ? 'bi-check-circle-fill text-success' : state === 'current' ? 'bi-arrow-right-circle-fill text-primary' : 'bi-circle text-secondary']" aria-hidden="true"></i>

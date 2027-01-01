@@ -17,10 +17,10 @@ const LOOK = {
 const FORMS = new Set(['box', 'pictures', 'guide', 'iptv']);  // the steps with something to fill in here
 const OPENED = new Set(['box', 'guide']);  // those opened by themselves when there is something to do
 
-// what the user has and wants: {name, label, options: [value, words]}, and whether only a Phoenix box can use it
+// what the user has and wants: {name, label, options: [value, words]}, and whether only a Phoenix box can change it
 const HAVE = [
     {name: 'box', label: 'Box', options: [['phoenix', 'Phoenix'], ['fetch', 'Fetch']]},
-    {name: 'epg', label: 'TV guide', options: [['standard', 'Standard'], ['setup', 'Enhanced'], ['own', 'Custom']]},
+    {name: 'epg', label: 'TV guide', phoenix: true, options: [['standard', 'Standard'], ['setup', 'Enhanced'], ['own', 'Custom']]},
     {name: 'pictures', label: 'Pictures', options: [['normal', 'Standard'], ['enhanced', 'Enhanced']]},
     {name: 'iptv', label: 'IPTV', phoenix: true,
         options: [['none', 'None'], ['build', 'Dispatcharr'], ['existing', 'Custom']]},
@@ -45,9 +45,10 @@ const setupElement = {
     },
     computed: {
         choicesShown() {
-            // each answer decides what is asked next: the box first, and only Phoenix has a guide and IPTV
+            // the box is asked first. What only Phoenix can change is still shown to a Fetch owner, but locked
             const box = this.status.have.box;
-            return HAVE.filter((item) => item.name === 'box' || box && (!item.phoenix || box === 'phoenix'));
+            return HAVE.filter((item) => item.name === 'box' || box)
+                .map((item) => ({...item, locked: !!item.phoenix && box === 'fetch'}));
         },
         working() {
             return !!this.status?.steps.some((step) => step.checks.some((check) => check.progress));
@@ -80,6 +81,14 @@ const setupElement = {
             const button = event.currentTarget;
             const copied = await copyFrom(button.previousElementSibling);
             button.textContent = copied ? 'Copied' : 'Selected: press Ctrl+C';
+        },
+        /** How far the two guide steps are; null where there is only the one form to show */
+        guideStage(step) {
+            const {box, epg, iptv} = this.status.have;
+            if (box !== 'phoenix' || epg === 'standard' && iptv === 'none') {
+                return null;
+            }
+            return {built: step.checks.some((check) => check.built), shown: step.state === 'ok'};
         },
         hasForm(step) {
             // IPTV that is already there has nothing to give here: its listings go with the guide
@@ -174,11 +183,14 @@ const setupElement = {
                 <h2 class="h5">Choose your preferred configuration</h2>
                 <div v-for="item in choicesShown" :key="item.name" class="d-flex flex-wrap align-items-center gap-2 mb-2">
                   <span class="text-body-secondary" style="width: 5.5rem;" :id="'have-' + item.name">{{ item.label }}</span>
-                  <div class="btn-group btn-group-sm" role="group" :aria-labelledby="'have-' + item.name">
+                  <div class="btn-group btn-group-sm" role="group" :aria-labelledby="'have-' + item.name"
+                       :aria-describedby="item.locked ? 'needs-' + item.name : null">
                     <button v-for="[value, words] in item.options" :key="value" type="button" :id="item.name + '-' + value"
                             :class="['btn', status.have[item.name] === value ? 'btn-primary' : 'btn-outline-primary']"
-                            :aria-pressed="status.have[item.name] === value" @click="choose({[item.name]: value})">{{ words }}</button>
+                            :aria-pressed="status.have[item.name] === value" :disabled="item.locked"
+                            @click="choose({[item.name]: value})">{{ words }}</button>
                   </div>
+                  <small v-if="item.locked" class="text-body-secondary" :id="'needs-' + item.name">Needs a Phoenix box</small>
                 </div>
               </div>
             </section>
@@ -242,14 +254,12 @@ const setupElement = {
                 <PicturesKey v-else-if="step.id === 'pictures'" />
                 <GuideForm v-else-if="step.id === 'guide'" :key="status.have.epg" :own-guide="status.have.epg === 'own'" hide-pictures
                             :dispatcharr-url="status.have.iptv === 'build' ? '' : status.dispatcharr_url"
-                            :hide-iptv="status.have.iptv === 'build'" :other-player="status.have.box === 'fetch'" />
+                            :hide-iptv="status.have.iptv === 'build'" :stage="guideStage(step)" />
                 <IptvFlow v-else-if="step.id === 'iptv'" :status="status" :usual-dispatcharr="address('dispatcharr')"
                           :usual-relay="address('relay')" @changed="load" />
               </div>
             </div>
           </section>
-          <p v-if="status.path === 'fetch'" class="small text-body-secondary" id="needsPhoenix">A guide on the TV and IPTV channels
-            need a Phoenix box. With a Fetch box, a guide can still be built for another player.</p>
         </div>
       </div>
     </div>

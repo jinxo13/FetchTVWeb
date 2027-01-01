@@ -176,8 +176,8 @@ def _box_read(readers: dict, address: str) -> str | None:
     return f'Your box last read it {minutes} minutes ago' if minutes >= 2 else 'Your box last read it just now'
 
 
-def guide(box_address: str | None = '', own: bool = False) -> dict:
-    """box_address None: the guide is for another player, so no box has to read it"""
+def guide(box_address: str = '', own: bool = False) -> dict:
+    """box_address: the Phoenix box that is to read it"""
     found = state.pictures.guide() if state.pictures else None
     if found is None:
         return result(TODO if state.pictures is None else PROBLEM,
@@ -190,7 +190,7 @@ def guide(box_address: str | None = '', own: bool = False) -> dict:
     return _built(found, box_address)
 
 
-def _built(found: dict, box_address: str | None) -> dict:
+def _built(found: dict, box_address: str) -> dict:
     """The state of the guide that has been chosen"""
     built = state.pictures.guide_built()
     if built is None:
@@ -198,8 +198,12 @@ def _built(found: dict, box_address: str | None) -> dict:
     if found.get('changing') or not built:
         return result(TODO, 'The guide is being built. This can take several minutes', detail='building',
                       progress={'done': 0, 'total': 0})
-    if box_address is None:
-        return result(OK, 'The guide is built')
+    # built: the first of the two steps is done, and what is left is to show it on the TV
+    return {**_on_the_tv(found, box_address), 'built': True}
+
+
+def _on_the_tv(found: dict, box_address: str) -> dict:
+    """Whether the box has the guide that is built"""
     if not box_address:
         return result(TODO, 'The guide is built. Connect your box, so that it can be seen reading it', detail='no box')
     readers = found.get('readers')
@@ -213,7 +217,7 @@ def _built(found: dict, box_address: str | None) -> dict:
                    'shows it')
         return {**result(TODO, message, detail='readers unknown'), 'confirm': 'guide_seen'}
     message = ('The guide is built, but your box has not been seen to read it. If your TV shows it, press My TV shows '
-               'it. If not, copy the command in this step, under Enhanced TV guide, and run it in a terminal on your '
+               'it. If not, copy the command in step 2, Show it on your TV, and run it in a terminal on your '
                'computer')
     return {**result(TODO, message, detail='not read'), 'confirm': 'guide_seen'}
 
@@ -337,7 +341,7 @@ def listings(built_here: bool = False) -> dict:
         return result(TODO, "Add your IPTV listings on EPG-Art-Enhancer's Guide page", detail='old enhancer')
     if not found['iptv']:
         where = ('Press Set up: step 4 adds them' if built_here
-                 else 'Add the address of their listings under Guide on the TV')
+                 else 'Add the address of their listings under Guide on the TV, step 1')
         return result(TODO, f'The listings of your IPTV channels are not added yet. {where}', detail='no listings')
     return result(OK, f"The listings of your IPTV channels come from {found['iptv']}", detail='listings set')
 
@@ -366,9 +370,12 @@ def _pictures_now() -> str:
 def _have(chosen: dict, actual: str) -> dict:
     """What the user has and wants: what they said, or else what is most likely"""
     addresses = any(chosen[name] for name in ADDRESSES)
-    return {'box': chosen['box'] or actual, 'epg': chosen['epg'] or 'standard',
-            'pictures': chosen['pictures'] or _pictures_now(),
+    box_type = chosen['box'] or actual
+    have = {'box': box_type, 'epg': chosen['epg'] or 'standard', 'pictures': chosen['pictures'] or _pictures_now(),
             'iptv': chosen['iptv'] or ('build' if addresses else 'none')}
+    if box_type == saved_connection.FETCH:  # only Phoenix can have another guide or IPTV: the choices are kept for it
+        have.update(epg='standard', iptv='none')
+    return have
 
 
 def _wanted(saved: dict, chosen: dict, have: dict, actual: str, connected: bool) -> list:
@@ -386,8 +393,6 @@ def _wanted(saved: dict, chosen: dict, have: dict, actual: str, connected: bool)
         wanted.append(('channels', 'Channel check', [(channel_scan,)]))
     if path == saved_connection.PHOENIX:
         wanted += _phoenix_steps(saved, chosen, have)
-    elif path == saved_connection.FETCH and have['epg'] != 'standard':  # a guide for another player
-        wanted.append(('guide', 'Guide for another player', [(guide, None, have['epg'] == 'own')]))
     return wanted
 
 

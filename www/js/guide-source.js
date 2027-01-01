@@ -1,5 +1,6 @@
 // The Settings page's pictures and enhanced TV guide, both from EPG-Art-Enhancer: what is missing for pictures, and which
 // XMLTV guide it builds on. Only a Phoenix box or another player uses that guide, so others need not choose one.
+import {flowStep} from './flow-step.js';
 import picturesKey from './pictures-key.js';
 import {send} from './settings.js';
 import {copyFrom} from './utils.js';
@@ -13,11 +14,12 @@ export default function guideSource() {
 const OTHER = 'other';
 
 const guideSourceElement = {
-    components: {PicturesKey: picturesKey().picturesKeyElement},
+    components: {FlowStep: flowStep, PicturesKey: picturesKey().picturesKeyElement},
     // pictures are a step of their own on the Setup page
     props: {hidePictures: Boolean, ownGuide: Boolean, dispatcharrUrl: String,
         hideIptv: Boolean,  // the IPTV path adds their listings itself
-        otherPlayer: Boolean},  // a Fetch box: the guide is not for its TV
+        // for a Phoenix box on the Setup page, the two steps and how far they are: {built, shown}
+        stage: Object},
     data() {
         return {source: null, picked: '', url: '', iptvUrl: '', busy: false, error: '', message: '', OTHER, STEPS, copyLabel: 'Copy'};
     },
@@ -31,7 +33,7 @@ const guideSourceElement = {
         },
         /** The Setup page shows this only for a Phoenix box, which may not be connected yet */
         forPhoenix() {
-            return !this.otherPlayer && (!!this.source?.for_phoenix || this.hidePictures);
+            return !!this.source?.for_phoenix || this.hidePictures;
         },
         missing() {
             return !this.source.guide;
@@ -41,6 +43,15 @@ const guideSourceElement = {
         },
     },
     methods: {
+        /** What makes a part of the form a numbered step; without a stage it is a plain part */
+        step(number, title) {
+            if (!this.stage) {
+                return {};
+            }
+            const {built, shown} = this.stage;
+            const current = !built && 1 || !shown && 2 || 3;
+            return {prefix: 'guide', last: 2, number, title, done: number === 1 ? built : shown, current};
+        },
         use(source) {
             this.source = source;
             // an address of the user's own is never sent back, so only its server is known
@@ -111,6 +122,7 @@ const guideSourceElement = {
       <details :open="open || hidePictures">
       <summary class="h5">Enhanced TV guide <small class="text-body-secondary fw-normal">{{ source.for_phoenix ? '' : '(optional)' }}</small></summary>
       <form class="card card-body shadow-sm" @submit.prevent="save">
+        <component :is="stage ? 'FlowStep' : 'div'" v-bind="step(1, 'Choose the guide for your area')">
         <div v-if="missing" :class="['alert', 'py-2', forPhoenix ? 'alert-warning' : 'alert-light']" id="noGuide">
           {{ forPhoenix ? 'No guide is chosen yet. Choose one for your area to get a guide with pictures on the TV.' :
           'You do not need this for a Fetch box. It makes a guide with pictures for Phoenix or another player.' }}<span v-if="source.suggested" id="guideSuggested">
@@ -142,20 +154,7 @@ const guideSourceElement = {
                     :disabled="busy" @click="change({action: 'setting'})">Back to {{ source.setting }} (.env)</button>
           </div>
         </template>
-        <div v-if="source.for_phoenix && !missing" class="form-text mt-3" id="usePhoenix">
-          <p class="mb-1" v-if="source.address" id="guideAddress">Address of this guide: <a :href="source.address + '/guide.xml'" target="_blank"
-            rel="noopener">{{ source.address }}/guide.xml</a></p>
-          <div v-if="source.phoenix_command" class="mb-3" id="phoenixCommand">
-            <label class="form-label mb-1" for="command">To show this guide on the TV, run this in a terminal on your computer. It asks for the
-              password of Phoenix's <code>root</code> user, chosen when you set up Phoenix, and says <em>Guide saved</em>.</label>
-            <textarea class="form-control form-control-sm font-monospace" id="command" ref="command" rows="6" readonly
-                      :value="source.phoenix_command" @focus="$event.target.select()"></textarea>
-            <button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="copyCommand" @click="copy">
-              <i :class="['bi', 'me-1', copyLabel === 'Copied' ? 'bi-check2' : 'bi-clipboard']" aria-hidden="true"></i>{{ copyLabel }}</button>
-            <a class="ms-2" :href="STEPS + '#4-put-the-guide-on-the-tv'" target="_blank" rel="noopener">What it does</a>
-          </div>
-          <p v-else class="mb-1">Next, <a :href="STEPS + '#4-put-the-guide-on-the-tv'" target="_blank" rel="noopener">have your
-            Phoenix box use this guide</a>.</p>
+        <div v-if="source.for_phoenix && !missing" class="form-text mt-3" id="iptvListings">
           <template v-if="hideIptv"></template>
           <div v-else-if="'iptv' in source" id="iptv">
             <label class="form-label" for="iptvUrl">Listings of IPTV channels{{ source.iptv ? ', now from ' + source.iptv : '' }}</label>
@@ -170,7 +169,27 @@ const guideSourceElement = {
           </div>
           <p v-else class="mb-0" id="iptv">IPTV channels? <a v-if="source.address" :href="source.address + '/guide'" target="_blank" rel="noopener">Add
             their listings</a><template v-else>Add their listings</template>, and
-            <a :href="STEPS + '#5-add-iptv-channels'" target="_blank" rel="noopener">follow the steps</a>.</p></div>
+            <a :href="STEPS + '#5-add-iptv-channels'" target="_blank" rel="noopener">follow the steps</a>.</p>
+        </div>
+        </component>
+        <component :is="stage ? 'FlowStep' : 'div'" v-bind="step(2, 'Show it on your TV')">
+        <div v-if="source.for_phoenix && !missing" class="form-text mt-3" id="usePhoenix">
+          <p class="mb-1" v-if="source.address" id="guideAddress">Address of this guide: <a :href="source.address + '/guide.xml'" target="_blank"
+            rel="noopener">{{ source.address }}/guide.xml</a></p>
+          <div v-if="source.phoenix_command" class="mb-3" id="phoenixCommand">
+            <label class="form-label mb-1" for="command">To show this guide on the TV, run this in a terminal on your computer. It asks for the
+              password of Phoenix's <code>root</code> user, chosen when you set up Phoenix, and says <em>Guide saved</em>.</label>
+            <textarea class="form-control form-control-sm font-monospace" id="command" ref="command" rows="6" readonly
+                      :value="source.phoenix_command" @focus="$event.target.select()"></textarea>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="copyCommand" @click="copy">
+              <i :class="['bi', 'me-1', copyLabel === 'Copied' ? 'bi-check2' : 'bi-clipboard']" aria-hidden="true"></i>{{ copyLabel }}</button>
+            <a class="ms-2" :href="STEPS + '#4-put-the-guide-on-the-tv'" target="_blank" rel="noopener">What it does</a>
+          </div>
+          <p v-else class="mb-1">Next, <a :href="STEPS + '#4-put-the-guide-on-the-tv'" target="_blank" rel="noopener">have your
+            Phoenix box use this guide</a>.</p>
+        </div>
+        <p v-else-if="stage" class="form-text mb-0" id="boxFirst">Connect your box first, under Your box.</p>
+        </component>
       </form>
       </details>
     </section>

@@ -38,17 +38,21 @@ test('shows each step, and opens only what is needed', async () => {
     assert.match(page.root.querySelector('#step-pictures').textContent, /To do · optional.*\.\/setup\.sh/s);
     assert.equal(page.root.querySelector('#address'), null);  // the box works, so its form is closed
     assert.equal(page.root.querySelector('#dispatcharrUrl'), null);  // and IPTV only when asked for
-    assert.equal(page.root.querySelector('#needsPhoenix'), null);
+    assert.equal(page.root.querySelector('#needs-iptv'), null);
     page.root.querySelector('#step-box .toggle').click();
     await settle();
     assert.equal(page.root.querySelector('#address').value, '192.0.2.20');
     page.unmount();
 });
 
-test('says IPTV needs Phoenix for a Fetch box', async () => {
+test('locks the guide and IPTV for a Fetch box, and says why', async () => {
     const page = await open({...STATUS, path: 'fetch', have: {...HAVE, box: 'fetch'}, steps: [step('box', 'ok')]});
-    assert.equal(page.root.querySelector('#iptv-build'), null);  // only a Phoenix box has these
-    assert.ok(page.root.querySelector('#needsPhoenix'));
+    for (const id of ['#epg-standard', '#epg-setup', '#epg-own', '#iptv-none', '#iptv-build', '#iptv-existing']) {
+        assert.ok(page.root.querySelector(id).disabled, id);
+    }
+    assert.ok(!page.root.querySelector('#pictures-enhanced').disabled);  // those work in the app
+    const group = page.root.querySelector('#iptv-build').parentElement;
+    assert.match(page.root.querySelector('#' + group.getAttribute('aria-describedby')).textContent, /Needs a Phoenix box/);
     page.unmount();
 });
 
@@ -484,5 +488,18 @@ test('keeps Pictures listed when they are the standard ones, with nothing to set
     assert.match(card.textContent, /your TV guide provides/);
     assert.equal(card.querySelector('.toggle'), null);
     assert.equal(card.querySelector('.skip'), null);
+    page.unmount();
+});
+
+test('shows the guide for a Phoenix box as two steps', async () => {
+    const guide = {id: 'guide', title: 'Guide on the TV', optional: true, state: 'todo',
+        checks: [{state: 'todo', message: 'Not read yet', detail: 'not read', confirm: 'guide_seen', built: true}]};
+    const page = await open({...STATUS, have: {...STATUS.have, box: 'phoenix', epg: 'setup'}, steps: [step('box', 'ok'), guide]},
+        {'GET settings/guide': {available: true, can_change: true, guide: 'Area', guides: ['Area'], for_phoenix: true,
+            chosen: false, address: 'http://192.0.2.10:5006', phoenix_command: 'ssh root@192.0.2.20 x'}});
+    const state = (number) => page.root.querySelector('#guide-step-' + number).dataset.state;
+    assert.deepEqual([state(1), state(2)], ['done', 'current']);
+    assert.match(page.root.querySelector('#guide-step-1').textContent, /Choose the guide for your area/);
+    assert.ok(page.root.querySelector('#guide-step-2 #command'));
     page.unmount();
 });

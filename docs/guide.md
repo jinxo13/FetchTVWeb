@@ -89,6 +89,8 @@ The first of each is chosen to start with, and needs the least setting up:
 | Pictures | **Standard**, only what your box gives · **Enhanced**, posters, ratings and cast from TMDB |
 | IPTV | **None** · **Dispatcharr**, build it here with Dispatcharr · **Custom**, you have your own |
 
+With a Fetch box, **TV guide** and **IPTV** are fixed at Standard and None: they need Phoenix.
+
 With IPTV channels, the Standard guide still asks for their listings, as your box has none for them. Later, open the same page with the gear at the top of FetchTVWeb.
 
 ![The Setup page: your preferred configuration, then a step for each part](../screenshots/guide_setup_page.png)
@@ -153,7 +155,8 @@ For a wrong one, open the programme and use **Wrong match?**
 
 *Phoenix only, and optional.* This gives the guide on the TV pictures too.
 
-On the Setup page, choose the **Enhanced** TV guide and open **Guide on the TV**. If it asks you to run `./setup.sh`, do that and say `y` to the guide.
+On the Setup page, choose the **Enhanced** TV guide and open **Guide on the TV**. It is two steps: **Choose the guide for your area**,
+then **Show it on your TV**. A finished step can be opened again. If it asks you to run `./setup.sh`, do that and say `y` to the guide.
 
 ![The enhanced TV guide on the Setup page, numbered as the steps below](../screenshots/guide_tv_guide.png)
 
