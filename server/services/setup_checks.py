@@ -384,7 +384,7 @@ def _phoenix_steps(saved: dict, chosen: dict, have: dict) -> list:
         checks = [(dispatcharr, chosen['dispatcharr_url']), (relay, chosen['relay_url']),
                   (imported, saved_connection.of_type(saved, saved_connection.PHOENIX), chosen['relay_url'],
                    chosen['iptv_confirmed']),
-                  (listings, True)]
+                  (listings, True), (adding,)]
         steps.append(('iptv', 'IPTV channels', checks))
     elif have['iptv'] == 'existing':
         steps.append(('iptv', 'IPTV channels', [(listings,)]))
@@ -392,6 +392,21 @@ def _phoenix_steps(saved: dict, chosen: dict, have: dict) -> list:
         steps.append(('iptv', 'IPTV channels still on your box',
                       [(leftover, saved_connection.of_type(saved, saved_connection.PHOENIX), chosen['relay_url'])]))
     return steps
+
+
+def adding() -> dict:
+    """Channels being added now, so that one who comes back sees how far it has got"""
+    from services import relay_setup  # it reads this module's choices
+    try:
+        job = relay_setup.call('/setup/jobs/current')
+        running, done, total = bool(job['running']), int(job['done']), int(job['total'])
+    except (relay_setup.Refused, KeyError, TypeError, ValueError):
+        return result(OK, '', detail='idle')
+    if not running or total < 2:  # the one to try has its own step
+        return result(OK, '', detail='idle')
+    return result(OK, f'Setup is complete. Your channels are being added, which takes a while: {done} of {total} done. '
+                  'You can leave this page and come back at any time', detail='adding',
+                  progress={'done': done, 'total': total})
 
 
 def leftover(settings: dict, relay_url: str) -> dict:
@@ -425,6 +440,8 @@ def status() -> dict:
                    for step_id, title, checks in wanted]
         steps = [_step(step_id, title, [future.result() for future in futures], chosen['skipped'])
                  for step_id, title, futures in running]
+    for step in steps:  # nothing being added is nothing to say
+        step['checks'] = [check for check in step['checks'] if check['detail'] != 'idle']
     if have['iptv'] == 'none':  # only there while there are channels to remove
         steps = [step for step in steps if step['id'] != 'iptv' or any('count' in check for check in step['checks'])]
     report = [f'FetchTVWeb {VERSION}', f"Box type: {path or 'not chosen'}",

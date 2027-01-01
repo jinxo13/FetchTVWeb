@@ -66,7 +66,7 @@ const setupElement = {
             if (step.id !== 'iptv' || this.status.have.iptv !== 'build') {
                 return step.checks;
             }
-            const next = step.checks.find((check) => check.state !== 'ok');
+            const next = step.checks.find((check) => check.progress) || step.checks.find((check) => check.state !== 'ok');
             return this.open.iptv ? [] : [next || step.checks.find((check) => 'count' in check) || step.checks[0]];
         },
         hasForm(step) {

@@ -12,7 +12,7 @@ import app
 import state
 from backends import phoenix, problems, tvheadend
 from scanning import channels
-from services import enhancer_artwork, setup_checks
+from services import relay_setup, enhancer_artwork, setup_checks
 from storage import saved_connection
 
 PHOENIX = {'type': 'phoenix', 'address': '192.0.2.20', 'port': 9981, 'username': 'admin', 'password': 'box-secret'}
@@ -321,6 +321,20 @@ class LeftoverTests(Case):
             self.assertIn('Remove them below', found['iptv']['checks'][0]['message'])
             made.return_value.get.return_value = {'entries': []}
             self.assertNotIn('iptv', [step['id'] for step in setup_checks.status()['steps']])
+
+
+class AddingTests(Case):
+    def test_says_how_far_the_adding_has_got(self):
+        job = {'running': True, 'done': 9, 'total': 107}
+        with patch.object(relay_setup, 'call', return_value=job):
+            check = setup_checks.adding()
+        self.assertEqual(check['progress'], {'done': 9, 'total': 107})
+        self.assertIn('come back', check['message'])
+        for answer in ({**job, 'running': False}, {**job, 'total': 1}, {}):
+            with patch.object(relay_setup, 'call', return_value=answer):
+                self.assertEqual(setup_checks.adding()['detail'], 'idle')
+        with patch.object(relay_setup, 'call', side_effect=relay_setup.Refused('no')):
+            self.assertEqual(setup_checks.adding()['detail'], 'idle')
 
 
 class DefaultsTests(Case):
