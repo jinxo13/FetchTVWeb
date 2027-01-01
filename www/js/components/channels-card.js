@@ -414,8 +414,12 @@ const channelsElement = defineComponent({
         <div class="card shadow-sm">
           <div class="card-header bg-transparent d-flex align-items-center gap-2">
             <i class="bi bi-list-ol" aria-hidden="true"></i>
-            <h2 class="h6 mb-0 flex-grow-1">{{ state.showAllChannels ? 'All channels' : 'Best channels' }}</h2>
+            <h2 class="h6 mb-0 flex-grow-1">{{ state.showAllChannels ? 'All channels' : 'One of each channel' }}</h2>
             <span class="badge rounded-pill text-bg-secondary">{{ shown.length }}</span>
+          </div>
+          <div v-if="!state.showAllChannels && shown.length" class="card-body py-2 border-bottom small text-body-secondary" id="howChosen">
+            Where the box lists a channel more than once, one is shown, picked
+            {{ best.scan ? 'using the results of your channel scan.' : "from the box's list. Run a channel scan to pick ones that work." }}
           </div>
           <div v-if="shown.length === 0" class="card-body text-body-secondary">
             No channels yet. They appear once the box has sent its channel list.

@@ -145,6 +145,10 @@ const guideElement = defineComponent({
             return [...genres].sort((a, b) => a.localeCompare(b))
         },
         /** The box's logos (as on the Channels page), by guide channel id; the guide's own logos are used for the rest */
+        /** The number each channel has on the box, by guide id: broadcasters give several channels one name */
+        boxNumbers() {
+            return Object.fromEntries(Object.entries(booking.boxChannelsByEpgId()).map(([epgId, channel]) => [epgId, channel.number]))
+        },
         boxLogos() {
             const result = {}
             for (const [epgId, channel] of Object.entries(booking.boxChannelsByEpgId())) {
@@ -176,6 +180,11 @@ const guideElement = defineComponent({
         }
     },
     methods: {
+        channelTitle(channel) {
+            const name = channel.description || channel.name
+            const number = this.boxNumbers[channel.id]
+            return number ? number + ' · ' + name : name
+        },
         getTime: utils.getTime,
         setShowAll: store.setShowAllChannels,
         setFavouritesOnly: store.setFavouritesOnly,
@@ -430,9 +439,9 @@ const guideElement = defineComponent({
         <div v-for="channel in filteredChannels" :key="channel.channel.id" class="guide-row">
           <div class="channel">
             <img loading="lazy" v-if="boxLogos[channel.channel.id]" class="channel-logo channel-logo-md" :src="boxLogos[channel.channel.id]"
-                 :alt="channel.channel.description || channel.channel.name" :title="channel.channel.description || channel.channel.name"/>
+                 :alt="channel.channel.description || channel.channel.name" :title="channelTitle(channel.channel)"/>
             <img loading="lazy" v-else class="channel-logo channel-logo-md channel-logo-plain" :src="channel.channel.image_url" :alt="channel.channel.description || channel.channel.name"
-                 :title="channel.channel.description || channel.channel.name"/>
+                 :title="channelTitle(channel.channel)"/>
             <span class="d-flex flex-column ms-1">
               <button type="button" class="btn btn-sm btn-link p-0 favourite" :aria-pressed="favourites.has(String(channel.channel.id))"
                       :title="favourites.has(String(channel.channel.id)) ? 'Remove from favourites' : 'Add to favourites'"

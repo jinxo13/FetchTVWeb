@@ -1804,3 +1804,11 @@ test('lists what is part way through, leaving out a show that has finished', asy
     state.played = [];
     state.recordings = [];
 });
+
+test('the guide says which number a channel is, as several share a name', async () => {
+    const grid = (await import('../www/js/components/tvguide-grid.js')).default();
+    const element = Object.values(grid)[0];
+    const title = element.methods.channelTitle;
+    assert.equal(title.call({boxNumbers: {5: 70}}, {id: 5, name: 'Seven'}), '70 · Seven');
+    assert.equal(title.call({boxNumbers: {}}, {id: 5, name: 'Seven', description: 'Seven HD'}), 'Seven HD');
+});
