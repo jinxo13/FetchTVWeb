@@ -150,65 +150,80 @@ const setupElement = {
       <p class="text-body-secondary">Each part is checked as it is now. Only your box is needed: the rest is optional.</p>
       <div v-if="error" class="alert alert-danger py-2" role="alert">{{ error }}</div>
       <div v-if="!status && !error" role="status"><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Checking…</div>
-      <template v-if="status">
-        <section class="card shadow-sm mb-3" id="have">
-          <div class="card-body">
-            <h2 class="h5">What do you have, and want?</h2>
-            <div v-for="item in choicesShown" :key="item.name" class="d-flex flex-wrap align-items-center gap-2 mb-2">
-              <span class="text-body-secondary" style="width: 5.5rem;" :id="'have-' + item.name">{{ item.label }}</span>
-              <div class="btn-group btn-group-sm" role="group" :aria-labelledby="'have-' + item.name">
-                <button v-for="[value, words] in item.options" :key="value" type="button" :id="item.name + '-' + value"
-                        :class="['btn', status.have[item.name] === value ? 'btn-primary' : 'btn-outline-primary']"
-                        :aria-pressed="status.have[item.name] === value" @click="choose({[item.name]: value})">{{ words }}</button>
+      <div v-if="status" class="row g-4">
+        <aside class="col-lg-4">
+          <!-- stays in view beside a long step, on a screen wide enough for two columns -->
+          <div class="sticky-lg-top overflow-auto" style="top: 1rem; max-height: calc(100vh - 2rem);">
+            <section class="card shadow-sm mb-3" id="have">
+              <div class="card-body">
+                <h2 class="h5">What do you have, and want?</h2>
+                <div v-for="item in choicesShown" :key="item.name" class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                  <span class="text-body-secondary" style="width: 5.5rem;" :id="'have-' + item.name">{{ item.label }}</span>
+                  <div class="btn-group btn-group-sm" role="group" :aria-labelledby="'have-' + item.name">
+                    <button v-for="[value, words] in item.options" :key="value" type="button" :id="item.name + '-' + value"
+                            :class="['btn', status.have[item.name] === value ? 'btn-primary' : 'btn-outline-primary']"
+                            :aria-pressed="status.have[item.name] === value" @click="choose({[item.name]: value})">{{ words }}</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+            <nav class="list-group shadow-sm mb-3" id="overview" aria-label="Steps">
+              <a v-for="(step, number) in status.steps" :key="step.id" :href="'#step-' + step.id" @click="hasForm(step) && (open[step.id] = true)"
+                 class="list-group-item list-group-item-action d-flex align-items-center gap-2">
+                <i :class="['bi', LOOK[step.state].icon]" aria-hidden="true"></i>
+                <span>{{ number + 1 }}. {{ step.title }}</span>
+                <small class="text-body-secondary ms-auto">{{ LOOK[step.state].word }}</small>
+              </a>
+            </nav>
+            <div class="d-flex gap-2">
+              <button type="button" class="btn btn-outline-secondary" id="again" @click="load" :disabled="busy">
+                <span v-if="busy" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Check again</button>
+              <button type="button" class="btn btn-outline-secondary" id="copyReport" @click="copyReport">{{ copyLabel }}</button>
+            </div>
+            <div class="form-text">The report lists versions and results only: no addresses, names or keys.</div>
+            <textarea class="form-control form-control-sm font-monospace mt-2" ref="report" rows="9" readonly
+                      aria-label="Report" :value="status.report"></textarea>
+          </div>
+        </aside>
+        <div class="col-lg-8">
+          <section v-for="(step, number) in status.steps" :key="step.id" :id="'step-' + step.id" class="card shadow-sm mb-3">
+            <div class="card-body">
+              <h2 class="h5 d-flex align-items-center gap-2">
+                <i :class="['bi', LOOK[step.state].icon]" aria-hidden="true"></i>
+                <span>{{ number + 1 }}. {{ step.title }}</span>
+                <small class="text-body-secondary fw-normal fs-6 ms-auto">{{ LOOK[step.state].word }}{{ step.optional && step.state === 'todo' ? ' · optional' : '' }}</small>
+              </h2>
+              <div v-for="(check, index) in shownChecks(step)" :key="index" class="mb-2">
+                <p class="mb-1" :class="{'text-danger': check.state === 'problem'}">{{ check.message }}</p>
+                <div v-if="check.progress" class="progress" role="progressbar" :aria-label="step.title" aria-valuemin="0"
+                     aria-valuemax="100" :aria-valuenow="check.progress.total ? percent(check.progress) : null">
+                  <div class="progress-bar" :class="{'progress-bar-striped progress-bar-animated': !check.progress.total}"
+                       :style="{width: percent(check.progress) + '%'}">{{ check.progress.total ? percent(check.progress) + '%' : '' }}</div>
+                </div>
+                <p v-if="check.fix" class="small mb-0">Run this on the computer with FetchTVWeb: <code>{{ check.fix }}</code></p>
+              </div>
+              <p v-if="step.id === 'channels'" class="mb-0"><a href="index.html">Open FetchTVWeb's Channels page</a></p>
+              <div class="d-flex gap-2" v-if="hasForm(step) || step.optional">
+                <button v-if="hasForm(step)" type="button" class="btn btn-sm btn-outline-primary toggle"
+                        :aria-expanded="!!open[step.id]" @click="open[step.id] = !open[step.id]">{{ open[step.id] ? 'Close' : step.state === 'ok' ? 'Change' : 'Set up' }}</button>
+                <button v-if="step.optional && step.state !== 'ok'" type="button" class="btn btn-sm btn-link skip"
+                        @click="skip(step)">{{ step.state === 'skipped' ? 'Do not skip' : 'Skip' }}</button>
+              </div>
+              <div v-if="open[step.id] && hasForm(step)" class="mt-3">
+                <BoxForm v-if="step.id === 'box'" :key="status.have.box" :box-type="status.have.box" />
+                <PicturesKey v-else-if="step.id === 'pictures'" />
+                <GuideForm v-else-if="step.id === 'guide'" :key="status.have.epg" :own-guide="status.have.epg === 'own'" hide-pictures
+                            :dispatcharr-url="status.have.iptv === 'build' ? '' : status.dispatcharr_url"
+                            :hide-iptv="status.have.iptv === 'build'" />
+                <IptvFlow v-else-if="step.id === 'iptv'" :status="status" :usual-dispatcharr="address('dispatcharr')"
+                          :usual-relay="address('relay')" @changed="load" />
               </div>
             </div>
-          </div>
-        </section>
-        <section v-for="(step, number) in status.steps" :key="step.id" :id="'step-' + step.id" class="card shadow-sm mb-3">
-          <div class="card-body">
-            <h2 class="h5 d-flex align-items-center gap-2">
-              <i :class="['bi', LOOK[step.state].icon]" aria-hidden="true"></i>
-              <span>{{ number + 1 }}. {{ step.title }}</span>
-              <small class="text-body-secondary fw-normal fs-6 ms-auto">{{ LOOK[step.state].word }}{{ step.optional && step.state === 'todo' ? ' · optional' : '' }}</small>
-            </h2>
-            <div v-for="(check, index) in shownChecks(step)" :key="index" class="mb-2">
-              <p class="mb-1" :class="{'text-danger': check.state === 'problem'}">{{ check.message }}</p>
-              <div v-if="check.progress" class="progress" role="progressbar" :aria-label="step.title" aria-valuemin="0"
-                   aria-valuemax="100" :aria-valuenow="check.progress.total ? percent(check.progress) : null">
-                <div class="progress-bar" :class="{'progress-bar-striped progress-bar-animated': !check.progress.total}"
-                     :style="{width: percent(check.progress) + '%'}">{{ check.progress.total ? percent(check.progress) + '%' : '' }}</div>
-              </div>
-              <p v-if="check.fix" class="small mb-0">Run this on the computer with FetchTVWeb: <code>{{ check.fix }}</code></p>
-            </div>
-            <p v-if="step.id === 'channels'" class="mb-0"><a href="index.html">Open FetchTVWeb's Channels page</a></p>
-            <div class="d-flex gap-2" v-if="hasForm(step) || step.optional">
-              <button v-if="hasForm(step)" type="button" class="btn btn-sm btn-outline-primary toggle"
-                      :aria-expanded="!!open[step.id]" @click="open[step.id] = !open[step.id]">{{ open[step.id] ? 'Close' : step.state === 'ok' ? 'Change' : 'Set up' }}</button>
-              <button v-if="step.optional && step.state !== 'ok'" type="button" class="btn btn-sm btn-link skip"
-                      @click="skip(step)">{{ step.state === 'skipped' ? 'Do not skip' : 'Skip' }}</button>
-            </div>
-            <div v-if="open[step.id] && hasForm(step)" class="mt-3">
-              <BoxForm v-if="step.id === 'box'" :key="status.have.box" :box-type="status.have.box" />
-              <PicturesKey v-else-if="step.id === 'pictures'" />
-              <GuideForm v-else-if="step.id === 'guide'" :key="status.have.epg" :own-guide="status.have.epg === 'own'" hide-pictures
-                          :dispatcharr-url="status.have.iptv === 'build' ? '' : status.dispatcharr_url"
-                          :hide-iptv="status.have.iptv === 'build'" />
-              <IptvFlow v-else-if="step.id === 'iptv'" :status="status" :usual-dispatcharr="address('dispatcharr')"
-                        :usual-relay="address('relay')" @changed="load" />
-            </div>
-          </div>
-        </section>
-        <p v-if="status.path === 'fetch'" class="small text-body-secondary" id="needsPhoenix">A guide on the TV and IPTV channels
-          need a Phoenix box. A Fetch box does not use them.</p>
-        <div class="d-flex gap-2">
-          <button type="button" class="btn btn-outline-secondary" id="again" @click="load" :disabled="busy">
-            <span v-if="busy" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Check again</button>
-          <button type="button" class="btn btn-outline-secondary" id="copyReport" @click="copyReport">{{ copyLabel }}</button>
+          </section>
+          <p v-if="status.path === 'fetch'" class="small text-body-secondary" id="needsPhoenix">A guide on the TV and IPTV channels
+            need a Phoenix box. A Fetch box does not use them.</p>
         </div>
-        <div class="form-text">The report lists versions and results only: no addresses, names or keys.</div>
-        <textarea class="form-control form-control-sm font-monospace mt-2" ref="report" rows="9" readonly
-                  aria-label="Report" :value="status.report"></textarea>
-      </template>
+      </div>
     </div>
     `
 };

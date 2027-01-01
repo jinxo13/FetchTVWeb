@@ -33,7 +33,7 @@ const iptvFlowElement = {
         },
         done() {
             const there = this.onBox > 0;
-            const channels = this.dispatcharr.channels > 0 || this.withoutLogin || there;
+            const channels = this.dispatcharr.channels > 0 && !this.dispatcharr.pending || this.withoutLogin || there;
             return {
                 1: !!this.dispatcharr.connected || this.withoutLogin || there,
                 2: channels || !!this.dispatcharr.found,

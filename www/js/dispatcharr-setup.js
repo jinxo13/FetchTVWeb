@@ -36,7 +36,10 @@ const dispatcharrSetupElement = {
     },
     computed: {
         flags() {
-            return {connected: !!this.info?.connected, channels: this.info?.channels || 0, found: !!this.info?.job?.found};
+            const job = this.info?.job;
+            // channels are there before Dispatcharr has read their programmes, so a job under way is not finished
+            return {connected: !!this.info?.connected, channels: this.info?.channels || 0, found: !!job?.found,
+                pending: !!job && (!!job.running || !!job.found && job.made === null)};
         },
         job() {
             return this.info?.job;

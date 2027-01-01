@@ -207,41 +207,37 @@ Listings alone do not give you a channel to watch.
 
 ### Channels into Dispatcharr
 
-On the Setup page, choose **Build IPTV** and open **IPTV channels**.
+On the Setup page, choose **Build IPTV** and open **IPTV channels**. It is eight steps, one open at a time. A finished
+step can be opened again.
 
-![The IPTV step: Dispatcharr, then adding the channels to the box](../screenshots/guide_iptv.png)
+![The IPTV steps, at checking the first channel on the TV](../screenshots/guide_iptv.png)
 
-1. **Connect:** give Dispatcharr's address and an admin login. A new Dispatcharr has none yet, so this one is made.
-   FetchTVWeb keeps its API key, not the password.
-2. **Add channels from:** pick the free Australian channels and your nearest city, or your own playlist or Xtream login with
-   its listings. Or leave it, if your Dispatcharr has its channels already.
-3. Tick that you may use them, press **Read the channels**, then **Make the channels**.
+1. **Connect Dispatcharr:** give its address and an admin login. A new Dispatcharr has none yet, so this one is made.
+   FetchTVWeb keeps its API key, not the password. If your Dispatcharr has your channels already, you can carry on
+   without logging in.
+2. **Choose where the channels come from:** the free Australian channels and your nearest city, or your own playlist or
+   Xtream login with its listings. Tick that you may use them, and press **Read the channels**.
+3. **Make the channels.**
+4. **Their listings in the TV guide** are added for you. Each of these channels has "IPTV" after its name there, such as
+   `News 24 IPTV`.
+5. **Test the relay:** check the two addresses, and press **Save and test**.
+6. **Add one channel** to your box.
+7. **Check it on the TV**, then say whether it plays and shows programmes.
+8. **Add the rest.** Those your box has by aerial, and those with no listings, are not ticked. Each takes about 10
+   seconds, so 100 take about 17 minutes. You can **Stop**, and carry on later: those already there are left alone.
 
 The free list is run by a volunteer, not by the broadcasters, and channels in it can stop working. Check that you may use it.
 Nothing you have in Dispatcharr is changed or removed.
-
-### Their listings
-
-Under **Guide on the TV**, enter the address of their listings and press **Add**:
-
-- for all channels: `http://192.168.1.10:9191/output/epg?tvg_id_source=tvg_id`
-- for a Dispatcharr channel profile named `My TV`: `http://192.168.1.10:9191/output/epg/My%20TV?tvg_id_source=tvg_id`
-
-Each of these channels has "IPTV" after its name in the guide, such as `News 24 IPTV`.
-
-### Their video
-
-Back under **IPTV channels**, in **Add the channels to your box**:
-
-1. Check the two addresses, and press **Save and test**.
-2. Press **Show channels**. Those your box has by aerial, and those with no listings, are not ticked.
-3. Press **Add one to try**. Play it under **Channels**, then add the rest. Each takes about 10 seconds, so 100 take about 17
-   minutes. You can **Stop**, and carry on later: those already there are left alone.
 
 If Tvheadend refuses the login, the page asks for an admin one, such as `admin`. It is used only for this.
 
 Programmes show after Phoenix next reads the guide. If they stay away, pair the channel on the TV, under **Settings › EPG
 settings › Channel mapping**.
+
+### A Dispatcharr channel profile
+
+Step 4 adds the listings of all your channels. For only those of a profile named `My TV`, go to **Guide on the TV**
+after choosing **Use my IPTV**, and add `http://192.168.1.10:9191/output/epg/My%20TV?tvg_id_source=tvg_id`.
 
 To add channels in a terminal instead, see [the relay's guide](https://github.com/jinxo13/dispatcharr-tvheadend-relay#readme).
 
@@ -314,7 +310,7 @@ with no addresses, names or keys, to send with a question.
 | Channels are not added while recording | Wait until the recording is over |
 | A channel was not added | The page says why. Put that right in Dispatcharr, then add it again |
 | A channel plays but has no listings | Check that the listings address is for the same profile. Or pair it on the TV, under **Channel mapping** |
-| Listings, but no channel to watch | That is the other part: do [Their video](#their-video) |
+| Listings, but no channel to watch | That is the other part: do steps 5 to 8 under [Channels into Dispatcharr](#channels-into-dispatcharr) |
 
 For anything else, run `docker compose logs --tail=100 fetchtvweb` in the `FetchTVWeb` folder.
 

@@ -301,6 +301,14 @@ const pressed = async (page, id) => {
     await settle();
 };
 
+test('opens a step from the list beside the steps', async () => {
+    const page = await open(FLOW, {'GET setup/dispatcharr': DP, 'GET setup/iptv': {settings: {source: '', relay: ''}, job: IPTV.job}});
+    page.root.querySelector('#overview a[href="#step-iptv"]').click();
+    await settle();
+    assert.ok(page.root.querySelector('#iptvFlow'));
+    page.unmount();
+});
+
 test('leads through IPTV one step at a time, adding the listings itself', async () => {
     const replies = {'GET setup/dispatcharr': DP, 'GET setup/iptv': {settings: {source: '', relay: ''}, job: IPTV.job}};
     const page = await open(FLOW, replies);
@@ -365,4 +373,17 @@ test('says why the listings were not added, and can go on without them', async (
     await pressed(page, '#skipListings');
     assert.equal(path(page).current, '5');
     page.unmount();
+});
+
+test('adds the listings only once Dispatcharr has finished with the channels', async () => {
+    const reading = {running: true, doing: 'Reading the listings', error: '', found: {streams: 3, listings: 3}, made: null};
+    for (const job of [reading, {...reading, running: false}]) {  // under way, or read and no channels made yet
+        const page = await open({...FLOW, dispatcharr_url: IPTV.settings.source},
+            {'GET setup/dispatcharr': {...DP, connected: true, channels: 3, job},
+                'GET setup/iptv': {settings: {source: '', relay: ''}, job: IPTV.job}});
+        await pressed(page, '#step-iptv .toggle');
+        assert.equal(path(page).current, '3');
+        assert.equal(page.calls.filter((call) => call.body?.action === 'iptv').length, 0);
+        page.unmount();
+    }
 });
