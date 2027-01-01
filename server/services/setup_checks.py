@@ -306,7 +306,8 @@ def listings(built_here: bool = False) -> dict:
     if 'iptv' not in found:
         return result(TODO, "Add your IPTV listings on EPG-Art-Enhancer's Guide page", detail='old enhancer')
     if not found['iptv']:
-        where = 'Under Set up, step 4 adds them' if built_here else 'Add the address of their listings under Guide on the TV'
+        where = ('Under Set up, step 4 adds them' if built_here
+                 else 'Add the address of their listings under Guide on the TV')
         return result(TODO, f'The listings of your IPTV channels are not added yet. {where}', detail='no listings')
     return result(OK, f"The listings of your IPTV channels come from {found['iptv']}", detail='listings set')
 

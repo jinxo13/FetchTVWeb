@@ -156,7 +156,7 @@ const setupElement = {
           <div class="sticky-lg-top overflow-auto" style="top: 1rem; max-height: calc(100vh - 2rem);">
             <section class="card shadow-sm mb-3" id="have">
               <div class="card-body">
-                <h2 class="h5">What do you have, and want?</h2>
+                <h2 class="h5">Choose your preferred configuration</h2>
                 <div v-for="item in choicesShown" :key="item.name" class="d-flex flex-wrap align-items-center gap-2 mb-2">
                   <span class="text-body-secondary" style="width: 5.5rem;" :id="'have-' + item.name">{{ item.label }}</span>
                   <div class="btn-group btn-group-sm" role="group" :aria-labelledby="'have-' + item.name">

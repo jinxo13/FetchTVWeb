@@ -80,9 +80,9 @@ others. If you stopped part way, run `./setup.sh` again: it asks only for what i
 ## 2. Connect your box
 
 Open the address, log in with the password from step 1, and press **Connect my box**. It opens the **Setup** page. First
-answer what you have and want; the steps below it follow from your answers. Later it is under **Settings › Check my setup**.
+choose your preferred configuration; the steps follow from your choices. Later it is under **Settings › Check my setup**.
 
-![The Setup page: what you have and want, then a step for each part](../screenshots/guide_setup_page.png)
+![The Setup page: your preferred configuration, then a step for each part](../screenshots/guide_setup_page.png)
 
 Each step says **Done**, **To do** or what is wrong. **Done** means it works, not only that it is set up: the guide is done once your box has read it, and IPTV once channels are on your box and their listings are added. **Skip** leaves out an optional one. The form for your box is the same as
 in **Settings**, as pictured below.
