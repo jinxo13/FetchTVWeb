@@ -378,8 +378,9 @@ def _wanted(saved: dict, chosen: dict, have: dict, actual: str, connected: bool)
         wanted = [('box', 'Your box', [(result, TODO, f'Connect your {BOX_NAMES[path]} box', None, 'other type')])]
     else:
         wanted = [('box', 'Your box', [(box, saved)])]
-    if have['pictures'] == 'enhanced':
-        wanted.append(('pictures', 'Pictures', [(pictures,)]))
+    # with standard pictures there is nothing to set up, but where they come from is still said
+    checks = (pictures,) if have['pictures'] == 'enhanced' else (result, OK, 'Pictures are the ones your TV guide provides')
+    wanted.append(('pictures', 'Pictures', [checks]))
     if connected and path == actual:
         wanted.append(('channels', 'Channel check', [(channel_scan,)]))
     if path == saved_connection.PHOENIX:

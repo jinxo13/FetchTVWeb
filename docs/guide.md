@@ -87,7 +87,7 @@ The first of each is chosen to start with, and needs the least setting up:
 |---|---|
 | TV guide | **Standard**, the one your box has already · **Enhanced**, a guide for your area with pictures · **Custom**, your own |
 | Pictures | **Standard**, only what your box gives · **Enhanced**, posters, ratings and cast from TMDB |
-| IPTV | **None** · **Setup**, build it here · **Custom**, you have your own |
+| IPTV | **None** · **Dispatcharr**, build it here with Dispatcharr · **Custom**, you have your own |
 
 With IPTV channels, the Standard guide still asks for their listings, as your box has none for them. Later, open the same page with the gear at the top of FetchTVWeb.
 
@@ -215,7 +215,7 @@ Listings alone do not give you a channel to watch.
 
 ### Channels into Dispatcharr
 
-On the Setup page, choose **Setup** for IPTV and open **IPTV channels**. It is eight steps, one open at a time. A finished
+On the Setup page, choose **Dispatcharr** for IPTV and open **IPTV channels**. It is eight steps, one open at a time. A finished
 step can be opened again.
 
 ![The IPTV steps, at checking the first channel on the TV](../screenshots/guide_iptv.png)

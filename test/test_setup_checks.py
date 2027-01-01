@@ -190,15 +190,15 @@ class HaveTests(Case):
         with probe:
             have = setup_checks.status()['have']
             self.assertEqual(have, {'box': 'phoenix', 'epg': 'standard', 'pictures': 'normal', 'iptv': 'none'})
-            self.assertEqual(list(self.steps()), ['box', 'channels'])  # the simplest: nothing more to set up
+            self.assertEqual(list(self.steps()), ['box', 'pictures', 'channels'])  # the simplest: nothing more to set up
             setup_checks.choose({'epg': 'setup', 'pictures': 'enhanced'})
             self.assertEqual(list(self.steps()), ['box', 'pictures', 'channels', 'guide'])
             setup_checks.choose({'pictures': 'normal', 'iptv': 'existing'})
-            self.assertEqual(list(self.steps()), ['box', 'channels', 'guide', 'iptv'])
+            self.assertEqual(list(self.steps()), ['box', 'pictures', 'channels', 'guide', 'iptv'])
             setup_checks.choose({'iptv': 'build'})
             self.assertEqual(len(self.steps()['iptv']['checks']), 4)
             setup_checks.choose({'epg': 'own', 'iptv': 'none'})
-            self.assertEqual(list(self.steps()), ['box', 'channels'])  # nothing to add to their guide
+            self.assertEqual(list(self.steps()), ['box', 'pictures', 'channels'])  # nothing to add to their guide
             setup_checks.choose({'epg': 'standard', 'pictures': 'enhanced'})
             self.assertEqual(list(self.steps()), ['box', 'pictures', 'channels'])  # the box's own guide
             setup_checks.choose({'iptv': 'existing'})

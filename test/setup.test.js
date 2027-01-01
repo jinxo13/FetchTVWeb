@@ -148,7 +148,7 @@ test('says what is chosen, and changes it', async () => {
     const words = (name) => [...page.root.querySelectorAll(`[aria-labelledby="have-${name}"] button`)].map((b) => b.textContent);
     assert.deepEqual(words('epg'), ['Standard', 'Enhanced', 'Custom']);
     assert.deepEqual(words('pictures'), ['Standard', 'Enhanced']);
-    assert.deepEqual(words('iptv'), ['None', 'Setup', 'Custom']);
+    assert.deepEqual(words('iptv'), ['None', 'Dispatcharr', 'Custom']);
     page.root.querySelector('#iptv-existing').click();
     await settle();
     assert.deepEqual(page.calls.filter((call) => call.body).at(-1).body, {iptv: 'existing'});
@@ -474,5 +474,15 @@ test('says which step is still adding channels, and offers the box its guide bac
     page.root.querySelector('#guideRestored').click();
     await settle();
     assert.deepEqual(page.calls.filter((call) => call.body).at(-1).body, {guide_restored: true});
+    page.unmount();
+});
+
+test('keeps Pictures listed when they are the standard ones, with nothing to set up', async () => {
+    const pictures = {...step('pictures', 'ok', [check('ok', 'Pictures are the ones your TV guide provides')]), optional: true};
+    const page = await open({...STATUS, have: {...STATUS.have, pictures: 'normal'}, steps: [step('box', 'ok'), pictures]});
+    const card = page.root.querySelector('#step-pictures');
+    assert.match(card.textContent, /your TV guide provides/);
+    assert.equal(card.querySelector('.toggle'), null);
+    assert.equal(card.querySelector('.skip'), null);
     page.unmount();
 });

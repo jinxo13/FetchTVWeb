@@ -23,7 +23,7 @@ const HAVE = [
     {name: 'epg', label: 'TV guide', options: [['standard', 'Standard'], ['setup', 'Enhanced'], ['own', 'Custom']]},
     {name: 'pictures', label: 'Pictures', options: [['normal', 'Standard'], ['enhanced', 'Enhanced']]},
     {name: 'iptv', label: 'IPTV', phoenix: true,
-        options: [['none', 'None'], ['build', 'Setup'], ['existing', 'Custom']]},
+        options: [['none', 'None'], ['build', 'Dispatcharr'], ['existing', 'Custom']]},
 ];
 
 export default function setup() {
@@ -83,7 +83,8 @@ const setupElement = {
         },
         hasForm(step) {
             // IPTV that is already there has nothing to give here: its listings go with the guide
-            return FORMS.has(step.id) && (step.id !== 'iptv' || this.status.have.iptv === 'build');
+            return FORMS.has(step.id) && (step.id !== 'iptv' || this.status.have.iptv === 'build')
+                && (step.id !== 'pictures' || this.status.have.pictures !== 'normal');  // no key to give for the standard ones
         },
         show(status) {
             this.status = status;
