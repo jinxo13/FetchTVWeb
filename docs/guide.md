@@ -156,7 +156,7 @@ For a wrong one, open the programme and use **Wrong match?**
 
 *Phoenix only, and optional.* This gives the guide on the TV pictures too.
 
-On the Setup page, choose the **Enhanced** TV guide and open **Guide on the TV**. It is two steps: **Choose the guide for your area**,
+On the Setup page, choose the **Enhanced** TV guide and open **TV Guide**. It is two steps: **Choose the guide for your area**,
 then **Show it on your TV**. A finished step can be opened again. If it asks you to run `./setup.sh`, do that and say `y` to the guide.
 
 ![The enhanced TV guide on the Setup page, numbered as the steps below](../screenshots/guide_tv_guide.png)
@@ -250,10 +250,29 @@ If Tvheadend refuses the login, the page asks for an admin one, such as `admin`.
 Programmes show after Phoenix next reads the guide. If they stay away, pair the channel on the TV, under **Settings › EPG
 settings › Channel mapping**.
 
+### Your own IPTV source (Custom)
+
+If you have an IPTV source already, choose **Custom** for IPTV. Dispatcharr is not needed, and the steps are shorter:
+
+1. **Your IPTV source:** the address of your playlist (M3U), or your Xtream server with its user and password; the
+   address of its listings (XMLTV), which an Xtream server gives itself; how many streams your provider allows at once;
+   and the relay's address. Press **Read the channels**.
+2. **Their listings in the TV guide** are added for you.
+3. **Add one channel** to your box. In a long playlist, search by name or group.
+4. **Check it on the TV.**
+5. **Add the rest:** tick the ones you want. Of more than 150, none are ticked to start with.
+
+The relay keeps your playlist's address, with any login in it, on your own computer, and reads the playlist again every
+few hours. Films and series in it are left out. A channel with no listings is only added if you tick **Include channels
+with no listings**. Only one source is used at a time: to change to Dispatcharr, or back, go through its first steps again.
+
+If you added IPTV channels to your box some other way, choose **None** for IPTV and add the address of their listings
+under **TV Guide**, step 1.
+
 ### A Dispatcharr channel profile
 
-Step 4 adds the listings of all your channels. For only those of a profile named `My TV`, go to **Guide on the TV**
-after choosing **Custom** for IPTV, and add `http://192.168.1.10:9191/output/epg/My%20TV?tvg_id_source=tvg_id`.
+Step 4 adds the listings of all your channels. For only those of a profile named `My TV`, go to **TV Guide**
+after choosing **None** for IPTV, and add `http://192.168.1.10:9191/output/epg/My%20TV?tvg_id_source=tvg_id`.
 
 To add channels in a terminal instead, see [the relay's guide](https://github.com/jinxo13/dispatcharr-tvheadend-relay#readme).
 
@@ -313,7 +332,7 @@ with no addresses, names or keys, to send with a question.
 | A box of the other type was found | Press the button to use it |
 | `did not accept the login` | Fetch: check the activation code and PIN. Phoenix: use the Tvheadend login, not the one for `root` |
 | No pictures | See the Setup page: it says so if the TMDB key is missing. Behind a reverse proxy, check that FetchTVWeb is on [both networks](setup.md#behind-a-reverse-proxy) |
-| The guide's address does not open | Wait a few minutes. Then use the address under **Guide on the TV** on the Setup page: its port is not 5006 if that was in use |
+| The guide's address does not open | Wait a few minutes. Then use the address under **TV Guide** on the Setup page: its port is not 5006 if that was in use |
 | The command for the TV says `Permission denied` | It is the password for Phoenix's `root` user |
 | The command for the TV says something else | Copy it again from the Setup page, all of it. If it still fails, your Phoenix may be too new for it |
 

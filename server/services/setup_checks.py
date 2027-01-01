@@ -332,7 +332,7 @@ def defaults() -> dict:
             'relay_port': port('RELAY_PORT', 5007)}
 
 
-def listings(built_here: bool = False) -> dict:
+def listings() -> dict:
     """For IPTV channels: whether the guide has their listings"""
     found = state.pictures.guide() if state.pictures else None
     if found is None:
@@ -340,9 +340,8 @@ def listings(built_here: bool = False) -> dict:
     if 'iptv' not in found:
         return result(TODO, "Add your IPTV listings on EPG-Art-Enhancer's Guide page", detail='old enhancer')
     if not found['iptv']:
-        where = ('Press Set up: step 4 adds them' if built_here
-                 else 'Add the address of their listings under Guide on the TV, step 1')
-        return result(TODO, f'The listings of your IPTV channels are not added yet. {where}', detail='no listings')
+        return result(TODO, 'The listings of your IPTV channels are not added yet. Press Set up to add them',
+                      detail='no listings')
     return result(OK, f"The listings of your IPTV channels come from {found['iptv']}", detail='listings set')
 
 
@@ -407,15 +406,19 @@ def _phoenix_steps(saved: dict, chosen: dict, have: dict) -> list:
         if address:  # it may still be reading the guide set up before
             steps.append(('guide', "Your box's own guide", [(restore, address)]))
     elif (have['epg'], have['pictures'], have['iptv']) != ('own', 'normal', 'none'):
-        steps.append(('guide', 'Guide on the TV', [(guide, address, have['epg'] == 'own')]))
+        steps.append(('guide', 'TV Guide', [(guide, address, have['epg'] == 'own')]))
     if have['iptv'] == 'build':
         checks = [(dispatcharr, chosen['dispatcharr_url']), (relay, chosen['relay_url']),
                   (imported, saved_connection.of_type(saved, saved_connection.PHOENIX), chosen['relay_url'],
                    chosen['iptv_confirmed']),
-                  (listings, True), (adding,)]
+                  (listings,), (adding,)]
         steps.append(('iptv', 'IPTV channels', checks))
-    elif have['iptv'] == 'existing':
-        steps.append(('iptv', 'IPTV channels', [(listings,)]))
+    elif have['iptv'] == 'existing':  # a source of the user's own, which the relay reads
+        checks = [(relay, chosen['relay_url']),
+                  (imported, saved_connection.of_type(saved, saved_connection.PHOENIX), chosen['relay_url'],
+                   chosen['iptv_confirmed']),
+                  (listings,), (adding,)]
+        steps.append(('iptv', 'IPTV channels', checks))
     elif chosen['relay_url']:  # IPTV was set up before: its channels may still be on the box
         steps.append(('iptv', 'IPTV channels still on your box',
                       [(leftover, saved_connection.of_type(saved, saved_connection.PHOENIX), chosen['relay_url'])]))

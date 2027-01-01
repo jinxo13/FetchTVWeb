@@ -1,5 +1,6 @@
 """The Setup page: what state each part is in, and what the user chose there."""
 import contextlib
+from urllib.parse import urlencode
 
 import flask
 from flask import Blueprint
@@ -72,6 +73,41 @@ def iptv_settings():
         return relay_setup.call('/setup/settings', {'source': source, 'relay': relay}, relay)
 
     return _relay(save)
+
+
+def _own_source(given: dict) -> dict:
+    """The playlist and listings of the user's own source. An Xtream login is turned into its two addresses."""
+    found = {name: str(given.get(name) or '').strip() for name in ('playlist', 'guide', 'user', 'password')}
+    if found['user']:
+        server = found['playlist'].rstrip('/')
+        login = urlencode({'username': found['user'], 'password': found['password']})
+        found['playlist'] = f'{server}/get.php?{login}&type=m3u_plus&output=ts'
+        found['guide'] = found['guide'] or f'{server}/xmltv.php?{login}'
+    return {'playlist': found['playlist'], 'guide': found['guide']}
+
+
+@bp.post('/setup/iptv/playlist')
+def iptv_playlist():
+    def work():
+        given = _given()
+        try:
+            relay = setup_checks.origin(str(given.get('relay_url') or ''))
+        except ValueError:
+            relay = ''
+        if not relay:
+            raise relay_setup.Refused("Give the relay's address, such as http://relay.example.lan:5007", 400)
+        source = _own_source(given)
+        setup_checks.choose({'relay_url': relay})
+        found = relay_setup.call('/setup/playlist', {**source, 'relay': relay, 'streams': given.get('streams')}, relay)
+        setup_checks.choose({'iptv_confirmed': False})
+        if state.pictures is not None:  # the listings go into the guide, those of an earlier source do not stay
+            choice = {'action': 'iptv', 'url': source['guide']} if source['guide'] else {'action': 'iptv-none'}
+            answer = state.pictures.choose_guide(choice)
+            if answer.get('error'):
+                found['listings_error'] = str(answer['error'])
+        return found
+
+    return _relay(work)
 
 
 def _options(given: dict) -> dict:

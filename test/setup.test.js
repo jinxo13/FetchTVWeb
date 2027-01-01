@@ -159,7 +159,7 @@ test('says what is chosen, and changes it', async () => {
     await settle();
     assert.deepEqual(page.calls.filter((call) => call.body).at(-1).body, {iptv: 'existing'});
     assert.equal(page.root.querySelector('#iptv-existing').getAttribute('aria-pressed'), 'true');
-    assert.equal(page.root.querySelector('#step-iptv .toggle'), null);  // nothing to fill in for it
+    assert.ok(page.root.querySelector('#step-iptv .toggle'));  // its source is to be given
     page.unmount();
 });
 
@@ -494,7 +494,7 @@ test('keeps Pictures listed when they are the standard ones, with nothing to set
 });
 
 test('shows the guide for a Phoenix box as two steps', async () => {
-    const guide = {id: 'guide', title: 'Guide on the TV', optional: true, state: 'todo',
+    const guide = {id: 'guide', title: 'TV Guide', optional: true, state: 'todo',
         checks: [{state: 'todo', message: 'Not read yet', detail: 'not read', confirm: 'guide_seen', built: true}]};
     const page = await open({...STATUS, have: {...STATUS.have, box: 'phoenix', epg: 'setup'}, steps: [step('box', 'ok'), guide]},
         {'GET settings/guide': {available: true, can_change: true, guide: 'Area', guides: ['Area'], for_phoenix: true,
@@ -512,5 +512,44 @@ test('does not offer the standard guide with IPTV, and says why', async () => {
     assert.ok(!page.root.querySelector('#epg-own').disabled);
     assert.ok(!page.root.querySelector('#iptv-none').disabled);
     assert.match(page.root.querySelector('#needs-epg').textContent, /IPTV needs Enhanced or Custom/);
+    page.unmount();
+});
+
+const OWN = {settings: {source: '', relay: '', playlist: '', guide: '', streams: 8}, job: IPTV.job};
+
+test('takes an IPTV source of the user\'s own, then the same steps', async () => {
+    const status = {...FLOW, have: {...HAVE, iptv: 'existing'}};
+    const replies = {'GET setup/iptv': OWN, 'POST setup/iptv/playlist': {channels: 400, listed: 390, listings_error: 'No luck'}};
+    const page = await open(status, replies);
+    page.root.querySelector('#step-iptv .toggle').click();
+    await settle();
+    const text = () => page.root.querySelector('#iptvFlow').textContent;
+    assert.match(text(), /1\. Your IPTV source/);
+    assert.match(text(), /3\. Add one channel/);
+    assert.equal(page.root.querySelector('#dispatcharrUrl'), null);  // no Dispatcharr, and nothing to add sources to
+    assert.equal(page.root.querySelector('#relayForm'), null);
+    for (const [id, value] of [['#playlist', 'http://tv.example.lan'], ['#xtreamUser', 'u'], ['#xtreamPassword', 'p']]) {
+        const field = page.root.querySelector(id);
+        field.value = value;
+        field.dispatchEvent(new Event('input'));
+    }
+    const many = Array.from({length: 400}, (_, i) => ({...channel('c' + i, 'ready'), name: 'Channel ' + i, group: i < 3 ? 'News' : ''}));
+    replies['GET setup/iptv'] = {...OWN, settings: {source: '', relay: IPTV.settings.relay, playlist: 'tv.example.lan', guide: 'tv.example.lan', streams: 2}};
+    replies['POST setup/iptv/channels'] = {channels: many};
+    replies['GET setup/status'] = {...status, relay_url: IPTV.settings.relay, iptv: {on_box: 0, listings: true, confirmed: false}};
+    page.root.querySelector('#playlistForm').dispatchEvent(new Event('submit'));
+    await settle();
+    await settle();
+    const sent = page.calls.find((call) => call.path === 'setup/iptv/playlist').body;
+    assert.deepEqual([sent.playlist, sent.user, sent.streams], ['http://tv.example.lan', 'u', 2]);
+    assert.equal(page.root.querySelector('#xtreamPassword').value, '');  // not left on the page
+    assert.match(text(), /Found 400 channels, 390 with listings/);
+    assert.match(text(), /listings were not added: No luck/);
+    assert.match(page.root.querySelector('#savedSource').textContent, /tv\.example\.lan/);
+    const search = page.root.querySelector('#findOne');
+    search.value = 'news';
+    search.dispatchEvent(new Event('input'));
+    await settle();
+    assert.equal(page.root.querySelectorAll('#tryChannel option').length, 4);  // "choose one", and the three
     page.unmount();
 });

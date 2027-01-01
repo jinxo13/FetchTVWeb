@@ -74,7 +74,7 @@ const setupElement = {
         },
         /** The IPTV path says each thing in its own step: closed, only what is next is said */
         shownChecks(step) {
-            if (step.id !== 'iptv' || this.status.have.iptv !== 'build') {
+            if (step.id !== 'iptv' || this.status.have.iptv === 'none') {
                 return step.checks;
             }
             const next = step.checks.find((check) => check.progress) || step.checks.find((check) => check.state !== 'ok');
@@ -102,7 +102,7 @@ const setupElement = {
         },
         hasForm(step) {
             // IPTV that is already there has nothing to give here: its listings go with the guide
-            return FORMS.has(step.id) && (step.id !== 'iptv' || this.status.have.iptv === 'build')
+            return FORMS.has(step.id) && (step.id !== 'iptv' || this.status.have.iptv !== 'none')
                 && (step.id !== 'pictures' || this.status.have.pictures !== 'normal');  // no key to give for the standard ones
         },
         show(status) {
@@ -264,8 +264,8 @@ const setupElement = {
                 <PicturesKey v-else-if="step.id === 'pictures'" />
                 <GuideForm v-else-if="step.id === 'guide'" :key="status.have.epg" :own-guide="status.have.epg === 'own'" hide-pictures
                             :dispatcharr-url="status.have.iptv === 'build' ? '' : status.dispatcharr_url"
-                            :hide-iptv="status.have.iptv === 'build'" :stage="guideStage(step)" />
-                <IptvFlow v-else-if="step.id === 'iptv'" :status="status" :usual-dispatcharr="address('dispatcharr')"
+                            :hide-iptv="status.have.iptv !== 'none'" :stage="guideStage(step)" />
+                <IptvFlow v-else-if="step.id === 'iptv'" :key="status.have.iptv" :custom="status.have.iptv === 'existing'" :status="status" :usual-dispatcharr="address('dispatcharr')"
                           :usual-relay="address('relay')" @changed="load" />
               </div>
             </div>

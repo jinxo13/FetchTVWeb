@@ -1,6 +1,7 @@
 // One step of a numbered path: only the one to do now is open. A finished one can be opened again; a later one waits.
 export const flowStep = {
     props: {number: Number, title: String, done: Boolean, current: Number,
+        label: Number,  // the number shown, where a path leaves some out
         prefix: {type: String, default: 'iptv'}, last: {type: Number, default: 8}},  // which path this is, and how long
     data() {
         return {opened: false};
@@ -24,7 +25,7 @@ export const flowStep = {
       <button type="button" class="btn btn-link btn-sm p-0 text-start text-decoration-none link-body-emphasis d-flex gap-2"
               :disabled="state === 'later'" :aria-expanded="shown" @click="opened = !opened">
         <i :class="['bi', state === 'done' ? 'bi-check-circle-fill text-success' : state === 'current' ? 'bi-arrow-right-circle-fill text-primary' : 'bi-circle text-secondary']" aria-hidden="true"></i>
-        <span :class="{'fw-semibold': state === 'current', 'text-body-secondary': state === 'later'}">{{ number }}. {{ title }}</span>
+        <span :class="{'fw-semibold': state === 'current', 'text-body-secondary': state === 'later'}">{{ label || number }}. {{ title }}</span>
       </button>
       <div v-show="shown" class="ms-4 mt-2"><slot /></div>
     </div>

@@ -87,6 +87,26 @@ class RouteTests(Case):
             self.http.post('/setup/iptv/jobs', json={'uuids': ['a']})
         choose.assert_called_once_with({'iptv_confirmed': False})
 
+    def test_gives_the_relay_a_source_of_the_users_own_and_adds_its_listings(self):
+        pictures = MagicMock()
+        pictures.choose_guide.return_value = {'iptv': 'tv.example.lan'}
+        with patch.object(relay_setup, 'call', return_value={'channels': 3}) as call, \
+                patch.object(setup_checks, 'choose') as choose, patch.object(state, 'pictures', pictures):
+            given = {'relay_url': RELAY, 'playlist': 'http://tv.example.lan/', 'user': 'a b', 'password': 'p&q', 'streams': 2}
+            self.assertEqual(self.http.post('/setup/iptv/playlist', json=given).get_json(), {'channels': 3})
+            sent = call.call_args.args[1]
+            self.assertEqual(sent['playlist'], 'http://tv.example.lan/get.php?username=a+b&password=p%26q&type=m3u_plus&output=ts')
+            self.assertEqual((sent['guide'], sent['streams']),
+                             ('http://tv.example.lan/xmltv.php?username=a+b&password=p%26q', 2))
+            choose.assert_called_with({'iptv_confirmed': False})
+            pictures.choose_guide.assert_called_with({'action': 'iptv', 'url': sent['guide']})
+            pictures.choose_guide.return_value = {'error': 'Not a guide'}
+            answer = self.http.post('/setup/iptv/playlist', json={'relay_url': RELAY, 'playlist': 'http://tv.example.lan/a.m3u'})
+            self.assertEqual(answer.get_json()['listings_error'], 'Not a guide')
+            pictures.choose_guide.assert_called_with({'action': 'iptv-none'})
+        for given in ({'relay_url': 'nonsense'}, {}):
+            self.assertEqual(self.http.post('/setup/iptv/playlist', json=given).status_code, 400)
+
     def test_removes_the_channels_only_when_agreed(self):
         pictures = MagicMock()
         with patch.object(relay_setup, 'call', return_value={'channels': 2, 'kept': 0}) as call, \
