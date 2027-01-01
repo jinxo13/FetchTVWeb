@@ -15,7 +15,8 @@ const OTHER = 'other';
 const guideSourceElement = {
     components: {PicturesKey: picturesKey().picturesKeyElement},
     // the Setup page shows pictures as a step of its own; a tab of its own must not be left empty
-    props: {hidePictures: Boolean, explainMissing: Boolean, ownGuide: Boolean, dispatcharrUrl: String},
+    props: {hidePictures: Boolean, explainMissing: Boolean, ownGuide: Boolean, dispatcharrUrl: String,
+        hideIptv: Boolean},  // the IPTV path adds their listings itself
     data() {
         return {source: null, picked: '', url: '', iptvUrl: '', busy: false, error: '', message: '', OTHER, STEPS, copyLabel: 'Copy'};
     },
@@ -156,7 +157,8 @@ const guideSourceElement = {
           </div>
           <p v-else class="mb-1">Next, <a :href="STEPS + '#4-put-the-guide-on-the-tv'" target="_blank" rel="noopener">have your
             Phoenix box use this guide</a>.</p>
-          <div v-if="'iptv' in source" id="iptv">
+          <template v-if="hideIptv"></template>
+          <div v-else-if="'iptv' in source" id="iptv">
             <label class="form-label" for="iptvUrl">Listings of IPTV channels{{ source.iptv ? ', now from ' + source.iptv : '' }}</label>
             <div class="input-group input-group-sm mb-1">
               <input class="form-control" id="iptvUrl" type="url" v-model="iptvUrl" autocomplete="off" @keydown.enter.prevent="addIptv"

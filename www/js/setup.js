@@ -1,8 +1,7 @@
 // The Setup page: each part as it is now, what is wrong with it, and the forms to put it right.
 import {copyFrom} from './utils.js';
-import dispatcharrSetup from './dispatcharr-setup.js';
 import guideSource from './guide-source.js';
-import iptvSetup from './iptv-setup.js';
+import iptvFlow from './iptv-flow.js';
 import picturesKey from './pictures-key.js';
 import settings, {send} from './settings.js';
 
@@ -37,8 +36,7 @@ function percent(progress) {
 const setupElement = {
     components: {BoxForm: settings().settingsElement, GuideForm: guideSource().guideSourceElement,
         PicturesKey: picturesKey().picturesKeyElement,
-        IptvSetup: iptvSetup().iptvSetupElement,
-        DispatcharrSetup: dispatcharrSetup().dispatcharrSetupElement},
+        IptvFlow: iptvFlow().iptvFlowElement},
     data() {
         return {status: null, open: {}, error: '', busy: false,
             copyLabel: 'Copy report', LOOK, STEPS};
@@ -60,6 +58,14 @@ const setupElement = {
             const found = this.status.defaults || {};
             const usual = part === 'relay' ? 5007 : 9191;
             return `http://${found.host || globalThis.location.hostname}:${found[part + '_port'] || usual}`;
+        },
+        /** The IPTV path says each thing in its own step: closed, only what is next is said */
+        shownChecks(step) {
+            if (step.id !== 'iptv' || this.status.have.iptv !== 'build') {
+                return step.checks;
+            }
+            const next = step.checks.find((check) => check.state !== 'ok');
+            return this.open.iptv ? [] : [next || step.checks.find((check) => 'count' in check) || step.checks[0]];
         },
         hasForm(step) {
             // IPTV that is already there has nothing to give here: its listings go with the guide
@@ -165,7 +171,7 @@ const setupElement = {
               <span>{{ number + 1 }}. {{ step.title }}</span>
               <small class="text-body-secondary fw-normal fs-6 ms-auto">{{ LOOK[step.state].word }}{{ step.optional && step.state === 'todo' ? ' · optional' : '' }}</small>
             </h2>
-            <div v-for="(check, index) in step.checks" :key="index" class="mb-2">
+            <div v-for="(check, index) in shownChecks(step)" :key="index" class="mb-2">
               <p class="mb-1" :class="{'text-danger': check.state === 'problem'}">{{ check.message }}</p>
               <div v-if="check.progress" class="progress" role="progressbar" :aria-label="step.title" aria-valuemin="0"
                    aria-valuemax="100" :aria-valuenow="check.progress.total ? percent(check.progress) : null">
@@ -185,14 +191,10 @@ const setupElement = {
               <BoxForm v-if="step.id === 'box'" :key="status.have.box" :box-type="status.have.box" />
               <PicturesKey v-else-if="step.id === 'pictures'" />
               <GuideForm v-else-if="step.id === 'guide'" :key="status.have.epg" :own-guide="status.have.epg === 'own'" hide-pictures
-                          :dispatcharr-url="status.dispatcharr_url" />
-              <template v-else-if="step.id === 'iptv'">
-                <DispatcharrSetup :address="status.dispatcharr_url" :usual="address('dispatcharr')" @changed="load" />
-                <hr>
-                <h3 class="h6">Add the channels to your box</h3>
-                <IptvSetup :dispatcharr-url="status.dispatcharr_url" :relay-url="status.relay_url"
-                           :usual="address('relay')" @changed="load" />
-              </template>
+                          :dispatcharr-url="status.have.iptv === 'build' ? '' : status.dispatcharr_url"
+                          :hide-iptv="status.have.iptv === 'build'" />
+              <IptvFlow v-else-if="step.id === 'iptv'" :status="status" :usual-dispatcharr="address('dispatcharr')"
+                        :usual-relay="address('relay')" @changed="load" />
             </div>
           </div>
         </section>

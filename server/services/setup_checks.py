@@ -57,7 +57,8 @@ def choices() -> dict:
     skipped = kept.get('skipped')
     return {'skipped': [step for step in OPTIONAL if isinstance(skipped, list) and step in skipped],
             **{name: kept.get(name) if kept.get(name) in allowed else '' for name, allowed in HAVE.items()},
-            **{name: str(kept.get(name) or '') for name in ADDRESSES}}
+            **{name: str(kept.get(name) or '') for name in ADDRESSES},
+            'iptv_confirmed': kept.get('iptv_confirmed') is True}
 
 
 def origin(value: str) -> str:
@@ -79,6 +80,8 @@ def _chosen(given: dict) -> dict:
     found = {name: given[name] for name in HAVE if name in given}
     if any(value not in ('', *HAVE[name]) for name, value in found.items()):
         raise ValueError('That is not one of the choices')
+    if 'iptv_confirmed' in given:
+        found['iptv_confirmed'] = given['iptv_confirmed'] is True
     if 'skipped' in given:
         if not isinstance(given['skipped'], list):
             raise ValueError('skipped must be a list')
@@ -246,7 +249,7 @@ def relay(address: str) -> dict:
     return result(OK, 'The relay answers')
 
 
-def imported(settings: dict, relay_url: str) -> dict:
+def imported(settings: dict, relay_url: str, confirmed: bool = False) -> dict:
     """Whether channels that come through the relay are on the box: answering parts are no use without them"""
     if not settings.get('address') or not relay_url:
         return result(TODO, 'No IPTV channels are on your box yet', detail='not added')
@@ -265,8 +268,13 @@ def imported(settings: dict, relay_url: str) -> dict:
     if not count:
         return result(TODO, 'No IPTV channels are on your box yet. Under Set up, add one to try, then the rest',
                       detail='0 channels')
-    words = '1 IPTV channel is' if count == 1 else f'{count} IPTV channels are'
-    return result(OK, f'{words} on your box', detail=f'{count} channels')
+    if count == 1 and not confirmed:  # the one to try: has it been seen to work?
+        found = result(TODO, '1 IPTV channel is on your box. Play it on the TV, then say under Set up whether it works',
+                       detail='1 channels')
+    else:
+        words = '1 IPTV channel is' if count == 1 else f'{count} IPTV channels are'
+        found = result(OK, f'{words} on your box', detail=f'{count} channels')
+    return {**found, 'count': count}
 
 
 def _through_relay(url: str, relay_url: str) -> bool:
@@ -290,15 +298,16 @@ def defaults() -> dict:
             'relay_port': port('RELAY_PORT', 5007)}
 
 
-def listings() -> dict:
-    """For IPTV channels already on the box: whether the guide has their listings"""
+def listings(built_here: bool = False) -> dict:
+    """For IPTV channels: whether the guide has their listings"""
     found = state.pictures.guide() if state.pictures else None
     if found is None:
         return result(PROBLEM, 'EPG-Art-Enhancer is not answering, so listings cannot be checked', detail=NO_ANSWER)
     if 'iptv' not in found:
         return result(TODO, "Add your IPTV listings on EPG-Art-Enhancer's Guide page", detail='old enhancer')
     if not found['iptv']:
-        return result(TODO, 'Add the address of their listings under Guide on the TV', detail='no listings')
+        where = 'Under Set up, step 4 adds them' if built_here else 'Add the address of their listings under Guide on the TV'
+        return result(TODO, f'The listings of your IPTV channels are not added yet. {where}', detail='no listings')
     return result(OK, f"The listings of your IPTV channels come from {found['iptv']}", detail='listings set')
 
 
@@ -349,12 +358,21 @@ def _phoenix_steps(saved: dict, chosen: dict, have: dict) -> list:
         steps.append(('guide', 'Guide on the TV', [(guide, address, have['epg'] == 'own')]))
     if have['iptv'] == 'build':
         checks = [(dispatcharr, chosen['dispatcharr_url']), (relay, chosen['relay_url']),
-                  (imported, saved_connection.of_type(saved, saved_connection.PHOENIX), chosen['relay_url']),
-                  (listings,)]
+                  (imported, saved_connection.of_type(saved, saved_connection.PHOENIX), chosen['relay_url'],
+                   chosen['iptv_confirmed']),
+                  (listings, True)]
         steps.append(('iptv', 'IPTV channels', checks))
     elif have['iptv'] == 'existing':
         steps.append(('iptv', 'IPTV channels', [(listings,)]))
     return steps
+
+
+def _iptv_progress(steps: list, chosen: dict) -> dict:
+    """How far the IPTV steps have got, for the page to show the next one"""
+    checks = next((step['checks'] for step in steps if step['id'] == 'iptv'), [])
+    return {'on_box': next((check['count'] for check in checks if 'count' in check), 0),
+            'listings': any(check['detail'] == 'listings set' for check in checks),
+            'confirmed': chosen['iptv_confirmed']}
 
 
 def status() -> dict:
@@ -376,4 +394,5 @@ def status() -> dict:
     for step in steps:
         report += [f"{step['id']}: {check['state']} {check['detail']}".rstrip() for check in step['checks']]
     return {'path': path, 'have': have, 'steps': steps, 'skipped': chosen['skipped'], 'defaults': defaults(),
-            **{name: chosen[name] for name in ADDRESSES}, 'report': '\n'.join(report)}
+            **{name: chosen[name] for name in ADDRESSES}, 'report': '\n'.join(report),
+            'iptv': _iptv_progress(steps, chosen)}

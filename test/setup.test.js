@@ -239,7 +239,7 @@ test('asks for an admin login when the saved one is refused', async () => {
     page.root.querySelector('#saveIptv').click();
     await settle();
     assert.match(page.root.querySelector('#step-iptv').textContent, /does not answer/);
-    assert.equal(page.root.querySelector('#listChannels'), null);
+    assert.ok(page.root.querySelector('#listChannels').disabled);
     page.unmount();
 });
 
@@ -286,5 +286,83 @@ test('sets Dispatcharr up: a login, a source, then channels', async () => {
     page.root.querySelector('#dpRead').click();
     await settle();
     assert.match(page.root.querySelector('#step-iptv .alert-danger').textContent, /Busy/);
+    page.unmount();
+});
+
+// which of the eight IPTV steps is to be done now, and which are finished
+const path = (page) => {
+    const steps = [...page.root.querySelectorAll('.flow-step')];
+    return {current: steps.filter((s) => s.dataset.state === 'current').map((s) => s.id.slice(-1)).join(),
+        done: steps.filter((s) => s.dataset.state === 'done').map((s) => s.id.slice(-1)).join('')};
+};
+const FLOW = {...STATUS, dispatcharr_url: '', relay_url: '', iptv: {on_box: 0, listings: false, confirmed: false}};
+const pressed = async (page, id) => {
+    page.root.querySelector(id).click();
+    await settle();
+};
+
+test('leads through IPTV one step at a time, adding the listings itself', async () => {
+    const replies = {'GET setup/dispatcharr': DP, 'GET setup/iptv': {settings: {source: '', relay: ''}, job: IPTV.job}};
+    const page = await open(FLOW, replies);
+    await pressed(page, '#step-iptv .toggle');
+    assert.deepEqual(path(page), {current: '1', done: ''});
+    assert.ok(page.root.querySelector('#iptv-step-6 button').disabled);  // a later step waits
+    await pressed(page, '#noLogin');
+    assert.deepEqual(path(page), {current: '5', done: '123'});
+
+    // the relay is saved: Dispatcharr's address is known, so the listings are added, and the channels read
+    const saved = {...FLOW, dispatcharr_url: IPTV.settings.source, relay_url: IPTV.settings.relay};
+    replies['GET setup/status'] = saved;
+    replies['POST setup/iptv/settings'] = IPTV.settings;
+    replies['POST settings/guide'] = {iptv: '192.0.2.10'};
+    replies['POST setup/iptv/channels'] = {channels: [channel('a', 'ready'), channel('b', 'ready')]};
+    await pressed(page, '#saveIptv');
+    const added = page.calls.find((call) => call.body?.action === 'iptv');
+    assert.equal(added.body.url, IPTV.settings.source + '/output/epg?tvg_id_source=tvg_id');
+    replies['GET setup/status'] = {...saved, iptv: {on_box: 0, listings: true, confirmed: false}};
+    await pressed(page, '#again');
+    assert.deepEqual(path(page), {current: '6', done: '12345'});
+    const select = page.root.querySelector('#tryChannel');
+    select.value = 'b';
+    select.dispatchEvent(new Event('change'));
+    await tick();
+    replies['POST setup/iptv/jobs'] = {running: false, total: 1, done: 1, current: '', results: []};
+    await pressed(page, '#addOne');
+    assert.deepEqual(page.calls.filter((call) => call.body?.uuids).at(-1).body.uuids, ['b']);
+
+    // one channel is on the box: it has to be seen to work before the rest
+    replies['GET setup/status'] = {...saved, iptv: {on_box: 1, listings: true, confirmed: false}};
+    await pressed(page, '#again');
+    assert.deepEqual(path(page), {current: '7', done: '123456'});
+    await pressed(page, '#playsNo');
+    assert.match(page.root.querySelector('#trouble').textContent, /Play the same channel in Dispatcharr/);
+    await pressed(page, '#noProgrammes');
+    assert.match(page.root.querySelector('#trouble').textContent, /guide is rebuilt/);
+    replies['POST setup/choices'] = saved;
+    replies['GET setup/status'] = {...saved, iptv: {on_box: 1, listings: true, confirmed: true}};
+    await pressed(page, '#playsYes');
+    assert.deepEqual(page.calls.find((call) => call.body?.iptv_confirmed).body, {iptv_confirmed: true});
+    assert.deepEqual(path(page), {current: '8', done: '1234567'});
+
+    replies['GET setup/status'] = {...saved, iptv: {on_box: 2, listings: true, confirmed: true}};
+    await pressed(page, '#again');
+    assert.deepEqual(path(page), {current: '', done: '12345678'});
+    assert.ok(page.root.querySelector('#iptvDone'));
+    page.unmount();
+});
+
+test('says why the listings were not added, and can go on without them', async () => {
+    const replies = {'GET setup/dispatcharr': {...DP, connected: true, channels: 3}, 'GET setup/iptv':
+        {settings: {source: '', relay: ''}, job: IPTV.job},
+        'POST settings/guide': {ok: false, status: 422, json: {error: 'That guide could not be read'}}};
+    const page = await open({...FLOW, dispatcharr_url: IPTV.settings.source}, replies);
+    await pressed(page, '#step-iptv .toggle');
+    assert.deepEqual(path(page), {current: '4', done: '123'});
+    assert.match(page.root.querySelector('#listingsError').textContent, /could not be read/);
+    assert.equal(page.calls.filter((call) => call.body?.action === 'iptv').length, 1);  // not over and over
+    await pressed(page, '#addListings');
+    assert.equal(page.calls.filter((call) => call.body?.action === 'iptv').length, 2);
+    await pressed(page, '#skipListings');
+    assert.equal(path(page).current, '5');
     page.unmount();
 });

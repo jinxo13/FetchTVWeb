@@ -1,4 +1,5 @@
 // IPTV on the Setup page: where Dispatcharr and the relay are, then adding its channels to Tvheadend, one to try first.
+import {flowStep} from './flow-step.js';
 import {send} from './settings.js';
 
 const STEPS = 'https://github.com/jinxo13/FetchTVWeb/blob/main/docs/guide.md#5-add-iptv-channels';
@@ -11,29 +12,53 @@ export default function iptvSetup() {
 }
 
 const iptvSetupElement = {
-    props: {dispatcharrUrl: String, relayUrl: String, usual: String},
-    emits: ['changed'],
+    components: {FlowStep: flowStep},
+    // steps 5 to 8 of the IPTV path, which says which is to be done now
+    props: {dispatcharrUrl: String, relayUrl: String, usual: String, current: Number, done: Object, confirmed: Boolean},
+    emits: ['changed', 'flags', 'confirm'],
     data() {
         return {dispatcharr_url: this.dispatcharrUrl || '',
             relay_url: this.relayUrl || this.usual,
             ready: false, channels: null, chosen: {}, ending: 'IPTV', without: false, user: '', password: '',
-            askLogin: false, job: null, busy: '', error: '', SAID, STEPS};
+            askLogin: false, job: null, busy: '', error: '', trial: '', trouble: '', listed: false, SAID, STEPS};
     },
     watch: {
+        flags: {
+            immediate: true,
+            handler(flags) {
+                this.$emit('flags', flags);
+            },
+        },
+        /** The channels are read once, when the step that needs them is reached */
+        current: {
+            immediate: true,
+            handler() {
+                return this.reached();
+            },
+        },
+        ready() {
+            return this.reached();
+        },
         dispatcharrUrl(address) {  // given above, by logging in to Dispatcharr
             this.dispatcharr_url = address || this.dispatcharr_url;
         },
     },
     computed: {
+        flags() {
+            return {ready: this.ready, added: this.onBox.length};
+        },
+        onBox() {
+            return (this.channels || []).filter((channel) => channel.state === 'added');
+        },
         waiting() {
             return (this.channels || []).filter((channel) => channel.state === 'ready');
         },
         picked() {
             return this.waiting.filter((channel) => this.chosen[channel.uuid]);
         },
-        /** One channel is tried before the rest are offered */
-        tried() {
-            return (this.channels || []).some((channel) => channel.state === 'added');
+        /** The one to try: as chosen, or the first that is ticked */
+        next() {
+            return this.waiting.find((channel) => channel.uuid === this.trial) || this.picked[0];
         },
         failed() {
             return (this.job?.results || []).filter((result) => result.state !== 'ok');
@@ -72,9 +97,17 @@ const iptvSetupElement = {
         async save() {
             const found = await this.ask('save', 'setup/iptv/settings',
                 {dispatcharr_url: this.dispatcharr_url, relay_url: this.relay_url});
-            this.ready = !!found;
             this.channels = null;
+            this.listed = false;
+            this.ready = !!found;
             this.$emit('changed');
+        },
+        reached() {
+            if (this.ready && this.current >= 6 && this.current <= 8 && !this.listed && !this.job?.running) {
+                this.listed = true;
+                return this.list();
+            }
+            return null;
         },
         options() {
             return {add_to_name: this.ending.trim() || 'none', without_guide: this.without,
@@ -133,41 +166,67 @@ const iptvSetupElement = {
     },
     template: `
     <div>
-      <form id="relayForm" @submit.prevent="save">
-        <label class="form-label" for="dispatcharrUrl">Dispatcharr address</label>
-        <input class="form-control mb-2" id="dispatcharrUrl" v-model="dispatcharr_url" autocomplete="off"
-               placeholder="http://192.168.1.10:9191">
-        <label class="form-label" for="relayUrl">Relay address</label>
-        <input class="form-control mb-2" id="relayUrl" v-model="relay_url" autocomplete="off" placeholder="http://192.168.1.10:5007">
-        <button type="submit" class="btn btn-primary btn-sm" id="saveIptv" :disabled="!!busy">Save and test</button>
-        <a class="ms-2" :href="STEPS" target="_blank" rel="noopener">How to add IPTV channels</a>
-      </form>
-      <div v-if="error" class="alert alert-danger py-2 mt-2 mb-0" role="alert">{{ error }}</div>
-      <div v-if="askLogin" class="row g-2 mt-1" id="adminLogin">
+      <FlowStep :number="5" title="Test the relay" :done="done[5]" :current="current">
+        <form id="relayForm" @submit.prevent="save">
+          <label class="form-label small mb-0" for="dispatcharrUrl">Dispatcharr address</label>
+          <input class="form-control form-control-sm mb-1" id="dispatcharrUrl" v-model="dispatcharr_url" autocomplete="off"
+                 placeholder="http://192.168.1.10:9191">
+          <label class="form-label small mb-0" for="relayUrl">Relay address</label>
+          <input class="form-control form-control-sm mb-2" id="relayUrl" v-model="relay_url" autocomplete="off" placeholder="http://192.168.1.10:5007">
+          <button type="submit" class="btn btn-primary btn-sm" id="saveIptv" :disabled="!!busy">Save and test</button>
+          <a class="ms-2" :href="STEPS" target="_blank" rel="noopener">How to add IPTV channels</a>
+        </form>
+        <div v-if="ready" class="small text-success mt-1">The relay answers, and can read Dispatcharr.</div>
+      </FlowStep>
+      <div v-if="error" class="alert alert-danger py-2 mt-2" role="alert">{{ error }}</div>
+      <div v-if="askLogin" class="row g-2 mb-2" id="adminLogin">
         <div class="col"><input class="form-control form-control-sm" v-model="user" placeholder="Tvheadend admin user" autocomplete="off"></div>
         <div class="col"><input class="form-control form-control-sm" v-model="password" type="password" placeholder="Password" autocomplete="off"></div>
         <div class="form-text">Used for this only, and not saved.</div>
       </div>
-      <template v-if="ready">
-        <hr>
-        <div class="row g-2 align-items-end">
+      <FlowStep :number="6" title="Add one channel" :done="done[6]" :current="current">
+        <div class="row g-2 align-items-end mb-2">
           <div class="col-auto"><label class="form-label small mb-0" for="ending">Add to channel names</label>
             <input class="form-control form-control-sm" id="ending" v-model="ending"></div>
           <div class="col-auto form-check"><input class="form-check-input" type="checkbox" id="without" v-model="without">
             <label class="form-check-label small" for="without">Include channels with no listings</label></div>
           <div class="col-auto"><button type="button" class="btn btn-outline-primary btn-sm" id="listChannels" @click="list"
-              :disabled="!!busy || job?.running">Show channels</button></div>
+              :disabled="!!busy || !ready || job?.running">Show channels</button></div>
         </div>
-        <div v-if="busy === 'list'" class="small mt-2" role="status"><span class="spinner-border spinner-border-sm me-1"></span>Reading the channels and their listings</div>
-        <div v-if="job && job.total" class="mt-3" id="job" role="status">
-          <div class="progress mb-1"><div class="progress-bar" :style="{width: (100 * job.done / job.total) + '%'}"></div></div>
-          <div class="small">{{ job.running ? 'Adding ' + job.current + ': ' : 'Finished: ' }}{{ job.done }} of {{ job.total }} done
-            <button v-if="job.running" type="button" class="btn btn-link btn-sm" id="stopJob" @click="stop" :disabled="job.stopping">
-              {{ job.stopping ? 'Stopping after this one' : 'Stop' }}</button></div>
-          <ul v-if="failed.length" class="small text-danger mb-0"><li v-for="result in failed" :key="result.uuid">{{ result.name }}: {{ result.message }}</li></ul>
-        </div>
+        <div v-if="busy === 'list'" class="small mb-2" role="status"><span class="spinner-border spinner-border-sm me-1"></span>Reading the channels and their listings</div>
         <template v-if="channels">
-          <div class="overflow-auto border rounded my-2 p-2" style="max-height: 16rem;" id="channelList">
+          <label class="form-label small mb-0" for="tryChannel">Channel to try</label>
+          <div class="input-group input-group-sm">
+            <select class="form-select" id="tryChannel" v-model="trial">
+              <option value="">{{ picked[0] ? picked[0].number + ' ' + picked[0].name : 'None to add' }}</option>
+              <option v-for="channel in waiting" :key="channel.uuid" :value="channel.uuid">{{ channel.number }} {{ channel.name }}</option>
+            </select>
+            <button type="button" class="btn btn-primary" id="addOne" :disabled="!!busy || job?.running || !next"
+                    @click="add([next])">Add one to try</button>
+          </div>
+        </template>
+      </FlowStep>
+      <div v-if="job && job.total" class="my-2" id="job" role="status">
+        <div class="progress mb-1"><div class="progress-bar" :style="{width: (100 * job.done / job.total) + '%'}"></div></div>
+        <div class="small">{{ job.running ? 'Adding ' + job.current + ': ' : 'Finished: ' }}{{ job.done }} of {{ job.total }} done
+          <button v-if="job.running" type="button" class="btn btn-link btn-sm" id="stopJob" @click="stop" :disabled="job.stopping">
+            {{ job.stopping ? 'Stopping after this one' : 'Stop' }}</button></div>
+        <ul v-if="failed.length" class="small text-danger mb-0"><li v-for="result in failed" :key="result.uuid">{{ result.name }}: {{ result.message }}</li></ul>
+      </div>
+      <FlowStep :number="7" title="Check it on the TV" :done="done[7]" :current="current">
+        <p class="small mb-2">Play <strong>{{ onBox.length === 1 ? onBox[0].name : 'the channel you added' }}</strong> on the TV, and look
+          at its programme guide.</p>
+        <button type="button" class="btn btn-success btn-sm me-2" id="playsYes" @click="$emit('confirm')">It plays and shows programmes</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm me-2" id="playsNo" @click="trouble = 'play'">It does not play</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" id="noProgrammes" @click="trouble = 'guide'">No programmes</button>
+        <div v-if="trouble === 'play'" class="alert alert-warning py-2 mt-2 mb-0" id="trouble">Play the same channel in Dispatcharr. If it
+          does not play there either, its source is at fault: add another channel in step 6. If it does, check that step 5 still answers.</div>
+        <div v-else-if="trouble === 'guide'" class="alert alert-warning py-2 mt-2 mb-0" id="trouble">The guide is rebuilt after listings are
+          added, which can take several minutes, and the box reads it later still. <em>Guide on the TV</em> above must say Done.</div>
+      </FlowStep>
+      <FlowStep :number="8" title="Add the rest" :done="done[8]" :current="current">
+        <template v-if="channels">
+          <div class="overflow-auto border rounded mb-2 p-2" style="max-height: 16rem;" id="channelList">
             <div v-for="channel in channels" :key="channel.uuid" class="form-check">
               <input class="form-check-input" type="checkbox" :id="'ch-' + channel.uuid" v-model="chosen[channel.uuid]"
                      :disabled="channel.state !== 'ready'">
@@ -176,13 +235,11 @@ const iptvSetupElement = {
                 <span v-else-if="channel.on_box" class="text-body-secondary small">(your box has this one by aerial)</span></label>
             </div>
           </div>
-          <button v-if="!tried" type="button" class="btn btn-primary btn-sm" id="addOne" :disabled="!!busy || job?.running || !picked.length"
-                  @click="add(picked.slice(0, 1))">Add one to try</button>
-          <button v-else type="button" class="btn btn-primary btn-sm" id="addRest" :disabled="!!busy || job?.running || !picked.length"
+          <button v-if="onBox.length" type="button" class="btn btn-primary btn-sm" id="addRest" :disabled="!!busy || job?.running || !picked.length"
                   @click="add(picked)">Add {{ picked.length }} channels</button>
-          <div v-if="!tried" class="form-text">Play it on the TV, then add the rest.</div>
         </template>
-      </template>
+        <p v-else class="small mb-0">Show the channels in step 6 to choose from them.</p>
+      </FlowStep>
     </div>
     `
 };

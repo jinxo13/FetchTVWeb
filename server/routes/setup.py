@@ -1,4 +1,6 @@
 """The Setup page: what state each part is in, and what the user chose there."""
+import contextlib
+
 import flask
 from flask import Blueprint
 
@@ -89,7 +91,10 @@ def iptv_channels():
 def iptv_add():
     def work():
         given = _given()
-        body = {**_options(given), **relay_setup.box(given), 'uuids': given.get('uuids')}
+        uuids = given.get('uuids')
+        body = {**_options(given), **relay_setup.box(given), 'uuids': uuids}
+        if isinstance(uuids, list) and len(uuids) == 1:
+            setup_checks.choose({'iptv_confirmed': False})  # another one to try: not seen to work yet
         return relay_setup.call('/setup/jobs', body)
 
     return _relay(work)
@@ -122,7 +127,11 @@ def dispatcharr_state():
         has_login = None
         if address and not connected:
             has_login = _dispatcharr().has_login()
-        return {'connected': connected, 'has_login': has_login, 'sources': dispatcharr.sources(),
+        channels = None
+        if connected:
+            with contextlib.suppress(dispatcharr.Problem):  # it may be starting up
+                channels = len(_dispatcharr().rows('/api/channels/channels/'))
+        return {'connected': connected, 'has_login': has_login, 'sources': dispatcharr.sources(), 'channels': channels,
                 'job': dispatcharr.job.status()}
 
     return _dispatcharr_response(work)

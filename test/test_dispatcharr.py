@@ -247,6 +247,7 @@ class RouteTests(Case):
         self.assertEqual(self.post('channels')[0], 200)
         dispatcharr.job.thread.join(5)
         self.assertEqual(self.get()['job']['made'], 3)
+        self.assertEqual(self.get()['channels'], 3)  # what the page's step 3 goes by
 
     def test_says_whether_dispatcharr_has_a_login(self):
         self.choices['dispatcharr_url'] = ADDRESS

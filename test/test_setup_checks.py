@@ -265,6 +265,9 @@ class ImportedTests(Case):
             made.return_value.get.return_value = {'entries': []}
             self.assertEqual(self.steps()['iptv']['state'], 'todo')
             made.return_value.get.return_value = {'entries': [{'iptv_url': f'{self.RELAY}/{self.ID}', 'num_chn': 1}]}
+            self.assertEqual(self.steps()['iptv']['state'], 'todo')  # the one to try, not yet seen to work
+            self.assertEqual(setup_checks.status()['iptv'], {'on_box': 1, 'listings': True, 'confirmed': False})
+            setup_checks.choose({'iptv_confirmed': True})
             self.assertEqual(self.steps()['iptv']['state'], 'ok')
             self.pictures.guide.return_value['iptv'] = ''  # channels, but no listings for them
             self.assertEqual(self.steps()['iptv']['state'], 'todo')
@@ -274,7 +277,7 @@ class ImportedTests(Case):
         others = [{**mux, 'num_chn': 0}, {'num_chn': 1}, {**mux, 'iptv_url': f'http://192.0.2.10:9191/proxy/ts/stream/{self.ID}'},
                   {**mux, 'iptv_url': f'http://192.0.2.10:8000/{self.ID}'}, {**mux, 'iptv_url': 'http://x:port/y'}]
         self.assertEqual(self.asked(others)['state'], 'todo')
-        self.assertEqual(self.asked([mux, *others])['message'], '1 IPTV channel is on your box')
+        self.assertIn('Play it on the TV', self.asked([mux, *others])['message'])
         self.assertEqual(self.asked([mux, mux])['message'], '2 IPTV channels are on your box')
         self.assertEqual(setup_checks.imported({}, self.RELAY)['state'], 'todo')
         self.assertIn('admin login', self.asked(error=tvheadend.NotAllowed('no'))['message'])
@@ -305,7 +308,7 @@ class ChoiceTests(Case):
         setup_checks.choose({'relay_url': '192.0.2.10:5007'})
         self.assertEqual(setup_checks.choices(), {'skipped': ['iptv'], 'box': '', 'epg': '', 'pictures': '', 'iptv': '',
                                                   'dispatcharr_url': '',
-                                                  'relay_url': 'http://192.0.2.10:5007'})
+                                                  'relay_url': 'http://192.0.2.10:5007', 'iptv_confirmed': False})
         for bad in ({'skipped': 'iptv'}, {'relay_url': 'ftp://x'}):
             with self.assertRaises(ValueError):
                 setup_checks.choose(bad)

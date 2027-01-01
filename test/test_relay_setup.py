@@ -79,14 +79,21 @@ class RouteTests(Case):
         with self.http.session_transaction() as session:
             session['user'] = True
 
+    def test_another_channel_to_try_has_yet_to_be_seen_to_work(self):
+        with patch.object(relay_setup, 'call', return_value={}), patch.object(setup_checks, 'choose') as choose:
+            self.http.post('/setup/iptv/jobs', json={'uuids': ['a', 'b']})
+            choose.assert_not_called()
+            self.http.post('/setup/iptv/jobs', json={'uuids': ['a']})
+        choose.assert_called_once_with({'iptv_confirmed': False})
+
     def test_passes_the_requests_on(self):
         with patch.object(relay_setup, 'call', return_value={'done': 1}) as call:
             self.assertEqual(self.http.get('/setup/iptv').get_json(), {'settings': {'done': 1}, 'job': {'done': 1}})
             self.http.post('/setup/iptv/channels', json={'add_to_name': 'none', 'other': 1})
             self.assertEqual(call.call_args.args[1]['add_to_name'], 'none')
             self.assertNotIn('other', call.call_args.args[1])
-            self.http.post('/setup/iptv/jobs', json={'uuids': ['a']})
-            self.assertEqual(call.call_args.args[1]['uuids'], ['a'])
+            self.http.post('/setup/iptv/jobs', json={'uuids': ['a', 'b']})
+            self.assertEqual(call.call_args.args[1]['uuids'], ['a', 'b'])
             self.http.post('/setup/iptv/stop', json={})
             self.assertEqual(call.call_args.args, ('/setup/jobs/stop', {}))
         for path in ('/setup/iptv/channels', '/setup/iptv/jobs', '/setup/iptv/settings'):
