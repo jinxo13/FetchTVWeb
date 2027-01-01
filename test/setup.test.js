@@ -72,7 +72,7 @@ test('saves the IPTV addresses, and says why not', async () => {
     const field = page.root.querySelector('#relayUrl');
     field.value = 'nonsense';
     field.dispatchEvent(new Event('input'));
-    page.root.querySelector('#step-iptv form').dispatchEvent(new Event('submit'));
+    page.root.querySelector('#relayForm').dispatchEvent(new Event('submit'));
     await settle();
     assert.deepEqual(page.calls.filter((call) => call.body).at(-1).body,
         {dispatcharr_url: 'http://192.0.2.10:9191', relay_url: 'nonsense'});
@@ -208,5 +208,51 @@ test('asks for an admin login when the saved one is refused', async () => {
     await settle();
     assert.match(page.root.querySelector('#step-iptv').textContent, /does not answer/);
     assert.equal(page.root.querySelector('#listChannels'), null);
+    page.unmount();
+});
+
+const DP = {connected: false, has_login: false, job: {running: false, doing: '', error: '', found: null, made: null},
+    sources: [{id: 'mjh', name: 'Free channels', by: 'a volunteer', areas: ['Sydney'], checked: '2027-01-01'}]};
+
+test('sets Dispatcharr up: a login, a source, then channels', async () => {
+    const replies = {'GET setup/dispatcharr': DP, 'POST setup/dispatcharr/login': {connected: true}};
+    const page = await open(STATUS, replies);
+    page.root.querySelector('#step-iptv .toggle').click();
+    await settle();
+    const type = async (id, value, event = 'input') => {
+        const field = page.root.querySelector(id);
+        field.value = value;
+        field.dispatchEvent(new Event(event));
+        await tick();
+    };
+    replies['GET setup/dispatcharr'] = {...DP, connected: true};
+    await type('#dpPassword', 'made-up-passphrase');
+    page.root.querySelector('#dispatcharrLogin').dispatchEvent(new Event('submit'));
+    await settle();
+    assert.ok(page.root.querySelector('#dpConnected'));
+    await type('#dpSource', 'mjh', 'change');
+    await type('#dpArea', 'Sydney', 'change');
+    assert.ok(page.root.querySelector('#dpRead').disabled);  // not before it is agreed
+    page.root.querySelector('#dpAgree').click();
+    await tick();
+    const found = {...DP.job, found: {account: 2, streams: 3, listings: 2}};
+    replies['POST setup/dispatcharr/source'] = {...DP.job, running: true, doing: 'Reading the channels'};
+    replies['GET setup/dispatcharr'] = {...DP, connected: true, job: found};
+    page.root.querySelector('#dpRead').click();
+    await settle();
+    assert.deepEqual(page.calls.filter((call) => call.body).at(-1).body, {source: 'mjh', area: 'Sydney', agree: true});
+    await new Promise((resolve) => setTimeout(resolve, 2100));
+    await settle();
+    assert.match(page.root.querySelector('#dpFound').textContent, /Found 3 channels and listings for 2/);
+    replies['POST setup/dispatcharr/channels'] = {...found, made: 3};
+    page.root.querySelector('#dpMake').click();
+    await settle();
+    assert.match(page.root.querySelector('#dpFound').textContent, /3 channels made/);
+    await type('#dpSource', 'own', 'change');
+    await type('#dpPlaylist', 'http://list.example.lan/list.m3u');
+    replies['POST setup/dispatcharr/source'] = {ok: false, status: 409, json: {error: 'Busy'}};
+    page.root.querySelector('#dpRead').click();
+    await settle();
+    assert.match(page.root.querySelector('#step-iptv .alert-danger').textContent, /Busy/);
     page.unmount();
 });

@@ -3,7 +3,7 @@ import flask
 from flask import Blueprint
 
 import replies
-from services import relay_setup, setup_checks
+from services import dispatcharr, relay_setup, setup_checks
 
 bp = Blueprint('setup', __name__)
 
@@ -98,3 +98,76 @@ def iptv_add():
 @bp.post('/setup/iptv/stop')
 def iptv_stop():
     return _relay(lambda: relay_setup.call('/setup/jobs/stop', {}))
+
+
+def _dispatcharr() -> dispatcharr.Client:
+    address = setup_checks.choices()['dispatcharr_url']
+    if not address:
+        raise dispatcharr.Problem("Give Dispatcharr's address first")
+    return dispatcharr.Client(address, dispatcharr.saved_key(address))
+
+
+def _dispatcharr_response(work):
+    try:
+        return _response(work())
+    except dispatcharr.Problem as err:
+        return _response({'error': str(err)}, 409)
+
+
+@bp.get('/setup/dispatcharr')
+def dispatcharr_state():
+    def work():
+        address = setup_checks.choices()['dispatcharr_url']
+        connected = bool(address and dispatcharr.saved_key(address))
+        has_login = None
+        if address and not connected:
+            has_login = _dispatcharr().has_login()
+        return {'connected': connected, 'has_login': has_login, 'sources': dispatcharr.sources(),
+                'job': dispatcharr.job.status()}
+
+    return _dispatcharr_response(work)
+
+
+@bp.post('/setup/dispatcharr/login')
+def dispatcharr_login():
+    given = replies.posted() or {}
+    user, password = (given.get(name) if isinstance(given.get(name), str) else '' for name in ('user', 'password'))
+
+    def work():
+        try:
+            address = setup_checks.origin(str(given.get('address') or ''))
+        except ValueError:
+            address = ''
+        if not address or not user.strip() or not password:
+            raise dispatcharr.Problem('Give the address, a username and a password')
+        client = dispatcharr.Client(address)
+        if not client.has_login() and len(password) < 8:
+            raise dispatcharr.Problem('Choose a password of 8 characters or more')
+        client.log_in(user.strip(), password)
+        setup_checks.choose({'dispatcharr_url': address})
+        return {'connected': True}
+
+    return _dispatcharr_response(work)
+
+
+@bp.post('/setup/dispatcharr/source')
+def dispatcharr_source():
+    given = replies.posted() or {}
+
+    def work():
+        source, client = dispatcharr.source_of(given), _dispatcharr()
+        return dispatcharr.job.start('Reading the channels and their listings',
+                                     lambda: {'found': client.add_source(source), 'made': None})
+
+    return _dispatcharr_response(work)
+
+
+@bp.post('/setup/dispatcharr/channels')
+def dispatcharr_channels():
+    def work():
+        found, client = dispatcharr.job.status()['found'], _dispatcharr()
+        if not found:
+            raise dispatcharr.Problem('Add a source first')
+        return dispatcharr.job.start('Making the channels', lambda: {'made': client.make_channels(found['account'])})
+
+    return _dispatcharr_response(work)

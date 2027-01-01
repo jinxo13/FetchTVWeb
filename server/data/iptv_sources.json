@@ -1,0 +1,11 @@
+[
+ {
+  "id": "mjh",
+  "name": "Australian free-to-air channels (i.mjh.nz)",
+  "by": "Matt Huisman, a volunteer",
+  "areas": ["Adelaide", "Brisbane", "Canberra", "Darwin", "Hobart", "Melbourne", "Perth", "Sydney"],
+  "playlist": "https://i.mjh.nz/au/{area}/raw-tv.m3u8",
+  "guide": "https://i.mjh.nz/au/{area}/epg.xml",
+  "checked": "2027-01-01"
+ }
+]

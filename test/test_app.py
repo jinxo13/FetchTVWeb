@@ -473,6 +473,10 @@ POST /settings/pair/start 401 no 403 yes
 POST /settings/pictures 401 no 403 yes
 POST /settings/test 401 no 403 yes
 POST /setup/choices 401 no 403 yes
+GET /setup/dispatcharr 401 no yes yes
+POST /setup/dispatcharr/channels 401 no 403 yes
+POST /setup/dispatcharr/login 401 no 403 yes
+POST /setup/dispatcharr/source 401 no 403 yes
 GET /setup/iptv 401 no yes yes
 POST /setup/iptv/channels 401 no 403 yes
 POST /setup/iptv/jobs 401 no 403 yes

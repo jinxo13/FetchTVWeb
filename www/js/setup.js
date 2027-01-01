@@ -1,5 +1,6 @@
 // The Setup page: each part as it is now, what is wrong with it, and the forms to put it right.
 import {copyFrom} from './utils.js';
+import dispatcharrSetup from './dispatcharr-setup.js';
 import guideSource from './guide-source.js';
 import iptvSetup from './iptv-setup.js';
 import picturesKey from './pictures-key.js';
@@ -36,7 +37,8 @@ function percent(progress) {
 const setupElement = {
     components: {BoxForm: settings().settingsElement, GuideForm: guideSource().guideSourceElement,
         PicturesKey: picturesKey().picturesKeyElement,
-        IptvSetup: iptvSetup().iptvSetupElement},
+        IptvSetup: iptvSetup().iptvSetupElement,
+        DispatcharrSetup: dispatcharrSetup().dispatcharrSetupElement},
     data() {
         return {status: null, open: {}, error: '', busy: false,
             copyLabel: 'Copy report', LOOK, STEPS};
@@ -177,8 +179,13 @@ const setupElement = {
               <BoxForm v-if="step.id === 'box'" :key="status.have.box" :box-type="status.have.box" />
               <PicturesKey v-else-if="step.id === 'pictures'" />
               <GuideForm v-else-if="step.id === 'guide'" :key="status.have.epg" :own-guide="status.have.epg === 'own'" hide-pictures />
-              <IptvSetup v-else-if="step.id === 'iptv'" :dispatcharr-url="status.dispatcharr_url" :relay-url="status.relay_url"
-                         @changed="load" />
+              <template v-else-if="step.id === 'iptv'">
+                <DispatcharrSetup :address="status.dispatcharr_url" @changed="load" />
+                <hr>
+                <h3 class="h6">Add the channels to your box</h3>
+                <IptvSetup :key="status.dispatcharr_url" :dispatcharr-url="status.dispatcharr_url" :relay-url="status.relay_url"
+                           @changed="load" />
+              </template>
             </div>
           </div>
         </section>

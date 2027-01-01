@@ -79,7 +79,8 @@ const iptvSetupElement = {
             const found = await this.ask('list', 'setup/iptv/channels', this.options());
             if (found) {
                 this.channels = found.channels;
-                this.chosen = Object.fromEntries(this.waiting.map((channel) => [channel.uuid, true]));
+                // those the aerial gives already are not ticked
+                this.chosen = Object.fromEntries(this.waiting.map((channel) => [channel.uuid, !channel.on_box]));
             }
         },
         async add(channels) {
@@ -125,7 +126,7 @@ const iptvSetupElement = {
     },
     template: `
     <div>
-      <form @submit.prevent="save">
+      <form id="relayForm" @submit.prevent="save">
         <label class="form-label" for="dispatcharrUrl">Dispatcharr address</label>
         <input class="form-control mb-2" id="dispatcharrUrl" v-model="dispatcharr_url" autocomplete="off"
                placeholder="http://192.168.1.10:9191">
@@ -164,7 +165,8 @@ const iptvSetupElement = {
               <input class="form-check-input" type="checkbox" :id="'ch-' + channel.uuid" v-model="chosen[channel.uuid]"
                      :disabled="channel.state !== 'ready'">
               <label class="form-check-label" :for="'ch-' + channel.uuid">{{ channel.number }} {{ channel.name }}
-                <span v-if="SAID[channel.state]" class="text-body-secondary small">({{ SAID[channel.state] }})</span></label>
+                <span v-if="SAID[channel.state]" class="text-body-secondary small">({{ SAID[channel.state] }})</span>
+                <span v-else-if="channel.on_box" class="text-body-secondary small">(your box has this one by aerial)</span></label>
             </div>
           </div>
           <button v-if="!tried" type="button" class="btn btn-primary btn-sm" id="addOne" :disabled="!!busy || job?.running || !picked.length"
