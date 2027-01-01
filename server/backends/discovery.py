@@ -152,6 +152,11 @@ def find(addresses: list, port: int = HTSP_PORT, timeout: float = TIMEOUT, ask=N
         return [server for server in found if server]
 
 
+def find_type(addresses: list, kind: str) -> list:
+    """The boxes of that type, 'fetch' or 'phoenix', among `addresses`"""
+    return find(addresses, FETCH_PORT, ask=probe_fetch) if kind == 'fetch' else find(addresses)
+
+
 def report(text: str) -> str:
     """The boxes on a network in words, for setup.sh"""
     try:
@@ -159,8 +164,8 @@ def report(text: str) -> str:
     except SearchError as error:
         return str(error)
     lines = [f"Found a Fetch box at {box['address']}: {box['name']}"
-             for box in find(addresses, FETCH_PORT, ask=probe_fetch)]
-    lines += [f"Found a Phoenix box (Tvheadend) at {box['address']}" for box in find(addresses)]
+             for box in find_type(addresses, 'fetch')]
+    lines += [f"Found a Phoenix box (Tvheadend) at {box['address']}" for box in find_type(addresses, 'phoenix')]
     return '\n'.join(lines) or ('No box was found. Check that it is on. In Settings you can look again, '
                                'or type its address.')
 

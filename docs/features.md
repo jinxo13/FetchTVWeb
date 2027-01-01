@@ -170,7 +170,7 @@ measured. The best picture is chosen to start with; click another logo to record
 
 ### Pictures from a Phoenix box's guide
 
-[Set Phoenix to use the enhanced guide](phoenix.md) to have them on the box too.
+[Set Phoenix to use the enhanced guide](guide.md#4-put-the-guide-on-the-tv) to have them on the box too.
 
 A Phoenix box keeps the pictures of its guide with its listings and recordings, and FetchTVWeb shows those first:
 posters and wide stills, each in a frame of its own shape. It needs no setting. Where a programme has none, or it
@@ -183,7 +183,7 @@ Optionally, the recordings (on each show's heading when grouped by show), and th
 show a poster of the show or movie, and what is on the TV (on Home), the guide's search results and a programme's
 own view (opened to record it) a larger one. The pictures come from
 [EPG-Art-Enhancer](https://github.com/jinxo13/epg-art-enhancer), which looks titles up on TMDB: it starts with Docker Compose
-and needs only a TMDB key (see [Setting up](setup.md#better-pictures-and-show-details)). To use one you run elsewhere:
+and needs only a TMDB key (see [Turn on pictures](guide.md#3-turn-on-pictures)). To use one you run elsewhere:
 
 ```dotenv
 EPG_ART_ENHANCER_URL=http://192.168.1.10:5006

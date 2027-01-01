@@ -28,6 +28,7 @@ const settingsElement = {
             network: '',
             searched: '',
             found: null,
+            others: [],
             test: null,
             busy: '',
             error: '',
@@ -40,6 +41,7 @@ const settingsElement = {
     watch: {
         'form.type'() {
             this.found = null;  // those found were boxes of the other type
+            this.others = [];
             this.test = null;
             this.error = '';
             this.message = '';
@@ -121,6 +123,7 @@ const settingsElement = {
         find() {
             return this.run('find', async () => {
                 this.found = null;
+                this.others = [];
                 const {ok, answer} = await send('settings/find',
                     {network: this.network.trim(), type: this.form.type});
                 if (!ok) {
@@ -129,10 +132,18 @@ const settingsElement = {
                 }
                 this.found = answer.found;
                 this.searched = answer.network;
+                this.others = answer.others || [];
                 if (answer.found.length === 1) {
                     this.choose(answer.found[0]);  // nothing to choose between
                 }
             });
+        },
+        /** Changes to the other type of box, and to the one found of it */
+        async useOther(server) {
+            this.form.type = this.form.type === 'fetch' ? 'phoenix' : 'fetch';
+            await Vue.nextTick();  // the change of type clears what was found
+            this.found = [server];
+            this.choose(server);
         },
         choose(server) {
             this.form[this.addressKey] = server.address;
@@ -221,6 +232,12 @@ const settingsElement = {
             <button type="button" class="list-group-item list-group-item-action found" v-for="server in found"
                     :key="server.address" :class="{active: server.address === chosen}" @click="choose(server)">
               <strong>{{ server.address }}</strong> · {{ form.type === 'fetch' ? server.name : server.name + ' server ' + server.version }}</button>
+          </div>
+          <div v-else-if="others.length" class="alert alert-info py-2 mb-0" id="otherType">
+            <p class="mb-2">{{ form.type === 'fetch' ? 'No Fetch box was found, but a Phoenix box was. A box that has moved to Phoenix is set up as Phoenix.' :
+              'No Phoenix box was found, but a Fetch box was.' }}</p>
+            <button type="button" class="btn btn-sm btn-primary me-2 use-other" v-for="server in others" :key="server.address"
+                    @click="useOther(server)">Use {{ server.address }} as {{ form.type === 'fetch' ? 'Phoenix' : 'Fetch' }}</button>
           </div>
           <div v-else-if="searched" class="small text-body-secondary">No box found on {{ searched }}. Check that it is on,
             or type its address, or another network to search.</div>

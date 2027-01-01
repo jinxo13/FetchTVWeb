@@ -63,6 +63,7 @@ class SetupScriptTests(unittest.TestCase):
         self.assertEqual(found, {'WEB_PASSWORD': 'a long passphrase', 'TMDB_API_KEY': 'goodkey', 'HOME_NETWORK': '192.168.1.0/24'})
         for text in ('does not accept that key', 'Found a Fetch box', 'discovery 192.168.1.0/24', 'http://192.168.1.10:5002/'):
             self.assertIn(text, said)
+        self.assertNotIn('guide.xml', said)
         self.assertNotIn('a long passphrase', said)
         self.assertEqual((self.folder / '.env').stat().st_mode & 0o777, 0o600)
         self.assertTrue((self.folder / 'started').exists())
@@ -80,6 +81,7 @@ class SetupScriptTests(unittest.TestCase):
         self.assertEqual((found['BIND_ADDRESS'], found['HOME_NETWORK'], found['FETCHTVWEB_PORT'], found['TMDB_API_KEY']),
                          ('192.168.5.9', '192.168.5.0/24', '5003', ''))
         self.assertIn('http://192.168.5.9:5003/', said)
+        self.assertIn('http://192.168.5.9:5006/guide.xml', said)
 
     def test_the_guide_added_later_at_an_address_given_before(self):
         self.assertEqual(self.run_it('', '', '192.168.5.9', 'n')[0], 0)
@@ -87,6 +89,7 @@ class SetupScriptTests(unittest.TestCase):
         self.assertEqual(status, 0, said)
         found = self.settings()
         self.assertEqual((found['BIND_ADDRESS'], found['EPG_PORT'], found.get('FETCHTVWEB_PORT')), ('192.168.5.9', '5007', None))
+        self.assertIn('http://192.168.5.9:5007/guide.xml', said)
 
     def test_passwords_that_cannot_be_used_are_asked_for_again(self):
         status, said = self.run_it('short', 'with a $dollar sign', ' starts with a space', 'good enough now', '', '', '')

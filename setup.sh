@@ -5,6 +5,8 @@ set -e
 umask 077  # what it writes holds passwords
 cd "$(dirname "$0")"
 
+steps=https://github.com/jinxo13/FetchTVWeb/blob/main/docs/guide.md
+
 say() { printf '%s\n' "$*"; }
 stop() { printf '\n%s\n' "$*" >&2; exit 1; }
 
@@ -239,5 +241,11 @@ if [ -n "$port" ]; then
 else
     say "FetchTVWeb is ready, at the address your reverse proxy gives it."
 fi
+guide=$(setting PUBLIC_URL)
+if [ -z "$guide" ] && [ -n "$bound" ]; then
+    port=$(setting EPG_PORT)
+    guide="http://$bound:${port:-5006}"
+fi
+[ -z "$guide" ] || say "The TV guide for your player: ${guide%/}/guide.xml (once an area is chosen in Settings)"
 [ -z "$made" ] || say "Your password is: $made   (kept in .env as WEB_PASSWORD)"
-say "Log in, then press Connect my box."
+say "Log in, then press Connect my box. Each step: $steps"

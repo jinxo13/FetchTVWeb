@@ -111,3 +111,18 @@ test('looks again when a box is saved', async () => {
     assert.equal(page.calls.length, 2);
     page.unmount();
 });
+
+test('shows where the guide is, and where to add IPTV listings, for a Phoenix box', async () => {
+    const guide = {...NONE, for_phoenix: true, guide: 'Australia: Perth'};
+    let page = await open({...guide, address: 'http://192.0.2.10:5008'});
+    assert.equal(page.find('#guideAddress a').getAttribute('href'), 'http://192.0.2.10:5008/guide.xml');
+    assert.equal(page.find('#iptv a').getAttribute('href'), 'http://192.0.2.10:5008/guide');
+    page.unmount();
+    page = await open({...guide, address: ''});
+    assert.equal(page.find('#guideAddress'), null);
+    assert.equal(page.root.querySelectorAll('#iptv a').length, 1);
+    page.unmount();
+    page = await open({...guide, for_phoenix: false, address: 'http://192.0.2.10:5008'});
+    assert.equal(page.find('#iptv'), null);
+    page.unmount();
+});

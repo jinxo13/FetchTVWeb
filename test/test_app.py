@@ -239,7 +239,7 @@ class ArtworkTests(AppTestCase):
         pictures.has_artwork.return_value = False
         self.assertEqual(self.get("/settings/guide").json, {
             "available": True, "guide": "", "guides": ["Area"], "picked": False, "suggested": "", "pictures": False,
-            "for_phoenix": False})
+            "for_phoenix": False, "address": ""})
         pictures.guide.return_value = None
         self.assertEqual(self.get("/settings/guide").json, {"available": False})
         post = self.http.post
@@ -247,7 +247,8 @@ class ArtworkTests(AppTestCase):
         chosen = {"action": "select", "guide": "Area"}
         answer = post("/settings/guide", json=chosen).json
         self.assertEqual(answer["guide"], "Area")
-        self.assertEqual(answer.keys() - {"guides"}, {"available", "guide", "picked", "suggested", "pictures", "for_phoenix"})
+        self.assertEqual(answer.keys() - {"guides"}, {"available", "guide", "picked", "suggested", "pictures", "for_phoenix",
+                                                     "address"})
         pictures.choose_guide.assert_called_with({"action": "select", "guide": "Area", "url": ""})
         pictures.choose_guide.return_value = {"error": "No"}
         refused = post("/settings/guide", json=chosen)
@@ -259,6 +260,22 @@ class ArtworkTests(AppTestCase):
         self.enterContext(patch.object(state, "pictures", None))
         self.assertEqual(self.get("/settings/guide").json, {"available": False})
         self.assertEqual(post("/settings/guide", json=chosen).status_code, 409)
+
+    def test_the_address_of_the_enhanced_guide(self):
+        pictures = self.use_pictures(None)
+        pictures.guide.return_value = {"guide": "Area", "guides": ["Area"]}
+        pictures.has_artwork.return_value = True
+        compose = {"EPG_ART_ENHANCER_URL": "http://epg-art-enhancer:8080"}
+        bound = {**compose, "BIND_ADDRESS": "192.0.2.10"}
+        for env, address in (
+                (compose, ""), (bound, "http://192.0.2.10:5006"), ({**bound, "EPG_PORT": "5008"}, "http://192.0.2.10:5008"),
+                ({**bound, "PUBLIC_URL": "https://guide.example.lan/"}, "https://guide.example.lan"),
+                ({**bound, "PUBLIC_URL": "javascript:alert(1)"}, ""),
+                ({"EPG_ART_ENHANCER_URL": "http://192.0.2.30:5006/", "BIND_ADDRESS": "192.0.2.10"}, "http://192.0.2.30:5006")):
+            with patch.dict(os.environ, env):
+                for name in {"EPG_ART_ENHANCER_URL", "BIND_ADDRESS", "EPG_PORT", "PUBLIC_URL"} - env.keys():
+                    os.environ.pop(name, None)
+                self.assertEqual(self.get("/settings/guide").json["address"], address, env)
 
     def test_an_actor_is_linked_to(self):
         pictures = self.use_pictures(None)
@@ -2188,6 +2205,10 @@ class SettingsTests(unittest.TestCase):
                              (discovery.FETCH_PORT, discovery.probe_fetch))
             with state.find_lock:
                 self.assertEqual(find({}).status_code, 409)
+        with patch.object(discovery, "find", side_effect=[[], [server], [], []]):
+            self.assertEqual(find({"type": "fetch"}).json,
+                             {"found": [], "others": [server], "network": "192.168.1.0/24"})  # it was moved to Phoenix
+            self.assertEqual(find({}).json, {"found": [], "network": "192.168.1.0/24"})
         (state.DATA_DIR / "last-box.json").unlink()
         self.assertEqual(find({}, "8.8.8.8").json, {"found": [], "network": ""})
 

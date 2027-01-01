@@ -2,6 +2,8 @@
 // XMLTV guide it builds on. Only a Phoenix box or another player uses that guide, so others need not choose one.
 import {send} from './settings.js';
 
+const STEPS = 'https://github.com/jinxo13/FetchTVWeb/blob/main/docs/guide.md';
+
 export default function guideSource() {
     return {guideSourceElement};
 }
@@ -10,7 +12,7 @@ const OTHER = 'other';
 
 const guideSourceElement = {
     data() {
-        return {source: null, picked: '', url: '', busy: false, error: '', message: '', OTHER};
+        return {source: null, picked: '', url: '', busy: false, error: '', message: '', OTHER, STEPS};
     },
     computed: {
         shown() {
@@ -118,9 +120,14 @@ const guideSourceElement = {
                     :disabled="busy" @click="change({action: 'setting'})">Back to {{ source.setting }} (.env)</button>
           </div>
         </template>
-        <div v-if="source.for_phoenix && !missing" class="form-text mt-3" id="usePhoenix">Next,
-          <a href="https://github.com/jinxo13/FetchTVWeb/blob/main/docs/phoenix.md" target="_blank" rel="noopener">have your
-          Phoenix box use this guide</a>.</div>
+        <div v-if="source.for_phoenix && !missing" class="form-text mt-3" id="usePhoenix">
+          <p class="mb-1" v-if="source.address" id="guideAddress">Address of this guide: <a :href="source.address + '/guide.xml'" target="_blank"
+            rel="noopener">{{ source.address }}/guide.xml</a></p>
+          <p class="mb-1">Next, <a :href="STEPS + '#4-put-the-guide-on-the-tv'" target="_blank" rel="noopener">have your Phoenix box
+            use this guide</a>.</p>
+          <p class="mb-0" id="iptv">IPTV channels? <a v-if="source.address" :href="source.address + '/guide'" target="_blank" rel="noopener">Add
+            their listings</a><template v-else>Add their listings</template>, and
+            <a :href="STEPS + '#5-add-iptv-channels'" target="_blank" rel="noopener">follow the steps</a>.</p></div>
       </form>
       </details>
     </section>

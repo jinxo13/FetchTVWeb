@@ -183,3 +183,20 @@ test('says where each login comes from, and leads to the app once saved', async 
     assert.equal(page.root.querySelector('#openApp').getAttribute('href'), 'index.html');
     page.unmount();
 });
+
+test('offers a box of the other type when there is none of the type chosen', async () => {
+    const others = [{address: '192.0.2.20', port: 9981, name: 'Tvheadend', version: '4.3'}];
+    const page = await open({'GET settings': {type: 'fetch', address: '', port: 9981, fetch_address: '', fetch_port: 49152},
+        'POST settings/find': {found: [], others, network: '192.0.2.0/24'}});
+    await page.vm.find();
+    await tick();
+    assert.match(page.root.querySelector('#otherType').textContent, /moved to Phoenix/);
+    assert.doesNotMatch(page.root.textContent, /No box found/);
+    page.root.querySelector('.use-other').click();
+    await settle();
+    assert.equal(page.vm.form.type, 'phoenix');
+    assert.equal(page.root.querySelector('#address').value, '192.0.2.20');
+    assert.ok(page.root.querySelector('#username'));
+    assert.equal(page.root.querySelector('#otherType'), null);
+    page.unmount();
+});

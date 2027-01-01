@@ -1,4 +1,5 @@
 """The Settings page: finding, testing, saving and pairing a box, and the enhancer's TV guide."""
+import os
 import re
 
 import flask
@@ -13,6 +14,7 @@ from storage import saved_connection
 
 bp = Blueprint('settings', __name__)
 
+COMPOSE_ENHANCER = 'http://epg-art-enhancer:8080'  # as docker-compose.yaml has it: only containers reach it there
 SAVE_FIRST = 'Save the Phoenix box\'s settings first'
 
 
@@ -72,11 +74,27 @@ def get_guide_source():
     return _guide_response(found)
 
 
+def _enhancer_address() -> str:
+    """Where players and browsers reach the enhancer: PUBLIC_URL or BIND_ADDRESS when it is the one that Compose starts,
+    else EPG_ART_ENHANCER_URL. '' when it is not known."""
+    def given(name: str) -> str:
+        return os.getenv(name, '').strip().rstrip('/')
+    bound = given('BIND_ADDRESS')
+    if given('PUBLIC_URL'):
+        address = given('PUBLIC_URL')
+    elif given('EPG_ART_ENHANCER_URL') != COMPOSE_ENHANCER:
+        address = given('EPG_ART_ENHANCER_URL')
+    else:
+        address = f"http://{bound}:{given('EPG_PORT') or 5006}" if bound else ''
+    return address if re.match(r'https?://', address) else ''
+
+
 def _guide_response(found: dict):
     """What the page shows of the enhancer: its guide, where that came from, and whether it has pictures"""
     guides, guide = found.get('guides') or [], found.get('guide')
     saved = saved_connection.load(connections.connection_file())
-    return _settings_response({**found, 'available': True, 'pictures': state.pictures.has_artwork(),
+    return _settings_response({**found, 'available': True, 'address': _enhancer_address(),
+                               'pictures': state.pictures.has_artwork(),
                                'for_phoenix': saved.get('type') == saved_connection.PHOENIX,
                                'picked': bool(guide) and guide == guide_picker.picked(),
                                'suggested': '' if guide else guide_picker.suggest(guides)[0]})
@@ -101,7 +119,8 @@ def set_guide_source():
 @bp.post("/settings/find")
 def find_box():
     """Looks for boxes of the type given (Tvheadend servers unless it is fetch): the Fetch box's last address, then
-    the network given, or else the home network"""
+    the network given, or else the home network. When there is none, those of the other type are given as `others`: a
+    Fetch box may have been moved to Phoenix."""
     given = replies.posted()
     if given is None:
         return _settings_response({'error': 'Send the request as JSON'}, 400)
@@ -118,13 +137,17 @@ def find_box():
     if not state.find_lock.acquire(blocking=False):
         return _settings_response({'error': 'A search is already running'}, 409)
     try:
-        if given.get('type') == saved_connection.FETCH:
-            found = discovery.find(addresses, discovery.FETCH_PORT, ask=discovery.probe_fetch)
-        else:
-            found = discovery.find(addresses)
+        kind, other = saved_connection.FETCH, saved_connection.PHOENIX
+        if given.get('type') != kind:
+            kind, other = other, kind
+        found = discovery.find_type(addresses, kind)
+        others = [] if found else discovery.find_type(addresses, other)
     finally:
         state.find_lock.release()
-    return _settings_response({'found': found, 'network': str(network) if network else ''})
+    answer = {'found': found, 'network': str(network) if network else ''}
+    if others:
+        answer['others'] = others
+    return _settings_response(answer)
 
 
 @bp.post("/settings")

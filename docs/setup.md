@@ -1,5 +1,7 @@
 # Setting up
 
+New here? Follow [Step by step](guide.md). This page is for other ways to run it, reverse proxies and details.
+
 ## Running the web client
 
 [`./setup.sh`](../setup.sh) does all of this for Docker Compose, on Linux, a Mac or Windows with WSL. It checks Docker, asks
@@ -114,7 +116,7 @@ automatically, and git ignores it. Replace `caddy` with the name of your proxy's
 services:
   fetchtvweb:
     ports: !reset []        # reachable only through the proxy
-    networks: [proxy]
+    networks: [default, proxy]  # default: to reach EPG-Art-Enhancer, for pictures
 networks:
   proxy:
     name: caddy
@@ -173,12 +175,9 @@ To have it also make an enhanced TV guide, for Phoenix or another player, add th
 BIND_ADDRESS=192.168.1.10
 ```
 
-Run `./restart.sh`. FetchTVWeb then picks the guide for your area, if there is none yet and the box makes the area clear:
-a Phoenix box's channels often name it, and a Fetch box has a region once one is chosen or channels are scanned. Check it
-in **Settings**, under **Enhanced TV guide**. If it isn't right, or none was picked, choose your area in Australia or
-enter the address of any other XMLTV guide.
-
-To add IPTV channels, for example from Dispatcharr, enter their guide's address at `http://192.168.1.10:5006/guide`.
+Run `./restart.sh`, then follow [Put the guide on the TV](guide.md#4-put-the-guide-on-the-tv), and for IPTV channels
+[Add IPTV channels](guide.md#5-add-iptv-channels). The port is 5006, unless `EPG_PORT` in `.env` says otherwise: `setup.sh`
+sets that when 5006 is in use. **Settings** shows the address.
 
 If players reach EPG-Art-Enhancer some other way than `BIND_ADDRESS`, such as through a reverse proxy, set `PUBLIC_URL`
 to that address: the guide's picture links start with it.
