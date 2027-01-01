@@ -35,7 +35,8 @@ const HAVE = [
             own: 'A guide of your own, from an address you give.'}},
     {name: 'iptv', label: 'IPTV', phoenix: true,
         options: [['none', 'None'], ['build', 'Dispatcharr'], ['existing', 'Custom']],
-        about: {none: 'Only the channels your box receives itself: no internet channels.',
+        about: {none: "FetchTVWeb won't manage internet channels. Any already on your box stay there; those it added "
+                + 'can be taken off with Remove IPTV channels.',
             build: 'Internet channels gathered in Dispatcharr, from a playlist or a free source.',
             existing: 'Internet channels from your own playlist or Xtream login, without Dispatcharr.'}},
 ];

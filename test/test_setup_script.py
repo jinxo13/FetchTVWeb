@@ -84,6 +84,28 @@ class SetupScriptTests(unittest.TestCase):
         self.assertIn('Port 5002 is in use', self.installed(BUSY='5002'))
         self.assertEqual(self.settings()['FETCHTVWEB_PORT'], '5003')
 
+    def test_no_two_parts_are_given_the_same_port(self):
+        for busy, ports in (('5006', ('5007', '5008')), ('5007', (None, '5008'))):
+            with self.subTest(busy=busy):
+                (self.folder / '.env').unlink(missing_ok=True)
+                self.installed(BUSY=busy)
+                found = self.settings()
+                self.assertEqual((found.get('EPG_PORT'), found.get('RELAY_PORT')), ports)
+
+    def test_after_a_failed_start_the_ports_are_looked_at_again(self):
+        self.program('restart.sh', 'echo "Bind for 192.168.1.10:5007 failed: port is already allocated"; exit 1')
+        status, said = self.run_it()
+        self.assertEqual(status, 1)
+        for text in ('A port it needs is in use', '5007 failed', 'Run ./setup.sh again'):
+            self.assertIn(text, said)
+        self.assertNotIn('may not be this computer', said)
+        password = self.settings()['WEB_PASSWORD']
+        self.program('restart.sh', 'echo started > started')
+        said = self.installed(BUSY='5007')
+        self.assertEqual((self.settings()['RELAY_PORT'], self.settings()['WEB_PASSWORD']), ('5008', password))
+        self.assertIn('Never saw it?', said)
+        self.assertNotIn(password, said)
+
     def test_the_address_is_asked_for_only_when_it_cannot_be_told(self):
         self.program('bin/ip', 'exit 0')
         status, said = self.run_it('nonsense', '192.168.5.9')

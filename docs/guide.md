@@ -45,6 +45,9 @@ EPG-Art-Enhancer comes with FetchTVWeb: there is nothing more to install for it.
 
 ## 1. Install
 
+Nearly everything is done in the app. Two optional things need a terminal: installing Dispatcharr here (`./setup.sh
+dispatcharr`), and putting the enhanced guide on a Phoenix box, which uses SSH ([step 4](#4-put-the-guide-on-the-tv)).
+
 You need a computer that stays on, on the same network as the box, with [Docker](https://docs.docker.com/get-docker/)
 and Git. Linux, a Mac, or Windows with WSL will do.
 
@@ -90,7 +93,14 @@ IPTV channels are not in your box's own guide, so with IPTV the TV guide is **En
 
 ![The Setup page: the menu of areas, and the summary of what is set up](../screenshots/guide_setup_page.png)
 
-**Summary**, the first page, shows what is chosen in each area and how it stands: **Done**, **To do** or what is wrong. **Done** means it works, not only that it is set up: the guide is done once your box has read it, or you press **My TV shows it**, and IPTV once channels are on your box and their listings are added. **Set up** or **Change** there opens the area, and **Skip** on its page leaves out an optional one. The form for your box is under **Your box**, as pictured below.
+**Summary**, the first page, shows what is chosen in each area and how it stands: **Done**, **To do** or what is wrong. **Done** means it works, not only that it is set up: the guide is done once your box has read it, or you press **My TV shows it**, and IPTV once channels are on your box and their listings are added. Three cases differ:
+
+- **Video only:** a source with no listings is done once its channels are on your box and one plays.
+- **Some channels with no guide:** it is done, and says how many have none. Nothing is needed unless you want them listed.
+- **A login that is not an admin's:** it says what was seen when last checked with an admin login. Press the check again
+  after changing channels.
+
+So a finished IPTV looks like: *120 IPTV channels are on your box*, and programmes show for them in the TV guide. **Set up** or **Change** there opens the area, and **Skip** on its page leaves out an optional one. The form for your box is under **Your box**, as pictured below.
 
 ![The first page, with the button Connect my box](../screenshots/guide_welcome.png)
 
@@ -98,7 +108,7 @@ IPTV channels are not in your box's own guide, so with IPTV the TV guide is **En
 
 ![The Your box form for a Fetch box, numbered as the steps below](../screenshots/guide_connect_fetch.png)
 
-1. Choose **Fetch** for your box, at the top of **Your box**.
+1. Open **Your box** and choose **Fetch**.
 2. Press **Find my box**. If it is not found, leave the address blank.
 3. Enter the activation code. It is on the box, under **Settings › Device Info › Options**.
 4. Enter the box's PIN.
@@ -108,7 +118,7 @@ IPTV channels are not in your box's own guide, so with IPTV the TV guide is **En
 
 ![The Your box form for a Phoenix box, numbered as the steps below](../screenshots/guide_connect_phoenix.png)
 
-1. Choose **Phoenix** for your box, at the top of **Your box**.
+1. Open **Your box** and choose **Phoenix**.
 2. Press **Find my box**.
 3. Enter the Tvheadend username made when Phoenix was installed, usually `admin`.
 4. Enter its password.
@@ -139,7 +149,7 @@ This adds posters, ratings and cast to FetchTVWeb in your browser, for either ty
 
 1. Make a free account at [TMDB](https://www.themoviedb.org/signup), then get a key from its
    [API settings](https://www.themoviedb.org/settings/api). Either the **API Key** or the **API Read Access Token** will do.
-2. On the Setup page, choose **Enhanced** artwork, open **Artwork**, paste it and press **Save key**. It is tried before it is saved.
+2. On the Setup page, open **Artwork**, choose **Enhanced**, paste it and press **Save key**. It is tried before it is saved.
 
 To check, search for a well-known film or series. Artwork fills in gradually the first time, and news and sport have none.
 For a wrong one, open the programme and use **Wrong match?**
@@ -150,7 +160,7 @@ For a wrong one, open the programme and use **Wrong match?**
 
 *Phoenix only, and optional.* This gives the guide on the TV pictures too.
 
-On the Setup page, choose the **Enhanced** TV guide and open **TV guide**. It is two steps: **Choose the guide for your area**,
+On the Setup page, open **TV guide** and choose **Enhanced**. It is two steps: **Choose the guide for your area**,
 then **Show it on your TV**. A finished step can be opened again. If it asks you to run `./setup.sh change`, do that and give the address.
 
 ![The enhanced TV guide on the Setup page, numbered as the steps below](../screenshots/guide_tv_guide.png)
@@ -247,7 +257,7 @@ settings › Channel mapping**.
 
 ### Your own IPTV source (Custom)
 
-If you have an IPTV source already, choose **Custom** for IPTV. Dispatcharr is not needed, and the steps are shorter:
+If you have an IPTV source already, open **IPTV channels** and choose **Custom**. Dispatcharr is not needed, and the steps are shorter:
 
 1. **Your IPTV source:** the address of your playlist (M3U), or your Xtream server with its user and password; the
    address of its listings (XMLTV), which an Xtream server gives itself; how many streams your provider allows at once;
@@ -292,7 +302,7 @@ Keep FetchTVWeb as it is. Its address, password and TMDB key stay the same.
 
 1. Check that Phoenix works on the TV.
 2. Open FetchTVWeb at the same address, and press the gear for the Setup page.
-3. Choose **Phoenix**, open **Your box** and press **Find my box**.
+3. Open **Your box**, choose **Phoenix** and press **Find my box**.
 4. Enter the Tvheadend username, usually `admin`, and its password. Press **Test connection**, then **Save**.
 5. Check that a channel plays, then book your recordings and series and choose your favourites again.
 
@@ -302,7 +312,7 @@ That is all you need. If you also want them:
 - **Artwork on the TV:** do [step 4](#4-put-the-guide-on-the-tv).
 - **IPTV channels:** do [step 5](#5-add-iptv-channels) after that.
 
-**To go back,** remove the Phoenix USB stick and restart the box. Then choose **Fetch** on the Setup page and press **Save** under **Your box**: your
+**To go back,** remove the Phoenix USB stick and restart the box. Then on the Setup page open **Your box**, choose **Fetch** and press **Save**: your
 Fetch login is still there.
 
 ## If something goes wrong

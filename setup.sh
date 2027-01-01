@@ -75,10 +75,12 @@ ask_address() {
     address=$answer
 }
 
-# free_port PORT ADDRESS: that port, or the next one that nothing answers on
+# free_port PORT ADDRESS TAKEN: that port, or the next one that nothing answers on and that is not among TAKEN,
+# those given to parts of this setup that have not started yet
 free_port() {
     port=$1 on=$2
     while :; do
+        case " $3 " in *" $port "*) port=$((port + 1)); continue ;; esac
         code=0
         curl -s -o /dev/null --noproxy '*' --max-time 2 "http://$on:$port/" || code=$?
         case $code in 7 | 28) break ;; esac  # nothing there, or no answer at all: an address that is not in use
@@ -203,28 +205,30 @@ fi
 trap - EXIT
 
 # ---- start it ----
-to_check=''  # the ports that it does not have yet, so they have to be free
-if [ -z "$(docker compose ps -q 2>/dev/null)" ]; then
-    to_check='FETCHTVWEB_PORT:5002 EPG_PORT:5006'
-elif [ -n "$new_guide" ]; then
-    to_check='EPG_PORT:5006'
-fi
-# not for one that runs already: it is what answers on its port
-case $new_iptv in *relay*) to_check="$to_check RELAY_PORT:5007" ;; esac
-case $new_iptv in *dispatcharr*) to_check="$to_check DISPATCHARR_PORT:9191" ;; esac
-if [ -n "$to_check" ]; then
-    for each in $to_check; do
-        name=${each%:*} wanted=$(setting "${each%:*}")
-        wanted=${wanted:-${each#*:}}
-        on=127.0.0.1
-        [ "$name" = FETCHTVWEB_PORT ] || on=$(setting BIND_ADDRESS)
-        port=$(free_port "$wanted" "${on:-127.0.0.1}")
-        if [ "$port" != "$wanted" ]; then
-            say "Port $wanted is in use, so $port is used instead."
-            keep "$name" "$port"
-        fi
-    done
-fi
+# every part that is not running has to have a port that is free, also one that was set up by a run that failed
+parts='fetchtvweb:FETCHTVWEB_PORT:5002 epg-art-enhancer:EPG_PORT:5006'
+case ,$(setting COMPOSE_PROFILES), in *,relay,*) parts="$parts relay:RELAY_PORT:5007" ;; esac
+case ,$(setting COMPOSE_PROFILES), in *,dispatcharr,*) parts="$parts dispatcharr:DISPATCHARR_PORT:9191" ;; esac
+taken=''
+for each in $parts; do
+    service=${each%%:*} name=${each#*:}
+    name=${name%:*}
+    wanted=$(setting "$name")
+    wanted=${wanted:-${each##*:}}
+    # one that runs is what answers on its port; not so at an address that is new to it
+    if [ -n "$(docker compose ps -q "$service" 2>/dev/null)" ] && { [ -z "$new_guide" ] || [ "$service" = fetchtvweb ]; }; then
+        taken="$taken $wanted"
+        continue
+    fi
+    on=127.0.0.1
+    [ "$service" = fetchtvweb ] || on=$(setting BIND_ADDRESS)
+    port=$(free_port "$wanted" "${on:-127.0.0.1}" "$taken")
+    taken="$taken $port"
+    if [ "$port" != "$wanted" ]; then
+        say "Port $wanted is in use, so $port is used instead."
+        keep "$name" "$port"
+    fi
+done
 say
 say "Building and starting. The first time takes a few minutes…"
 if ! ./restart.sh > setup.log 2>&1; then
@@ -234,7 +238,12 @@ if ! ./restart.sh > setup.log 2>&1; then
         ./restart.sh >> setup.log 2>&1 || true
         stop "It did not start, so things are as they were. All of what was said is in setup.log"
     fi
-    if [ -n "$new_guide" ]; then
+    # Docker's words for a port that something else took
+    taken=$(grep -E 'port is already allocated|address already in use' setup.log | tail -n 1)
+    if [ -n "$taken" ]; then
+        say "A port it needs is in use: $taken"
+        say "Run ./setup.sh again to have another chosen, or set that part's port in .env."
+    elif [ -n "$new_guide" ]; then
         bad=$(setting BIND_ADDRESS)
         forget BIND_ADDRESS
         say "If that is about $bad, it may not be this computer's address. Run ./setup.sh change to give another."
@@ -269,6 +278,10 @@ if [ -n "$port" ]; then
 else
     say "FetchTVWeb is ready, at the address your reverse proxy gives it."
 fi
-[ -z "$made" ] || say "Your password is: $made   (kept in .env as WEB_PASSWORD)"
+if [ -n "$made" ]; then
+    say "Your password is: $made   (kept in .env as WEB_PASSWORD)"
+else
+    say "Use the password you have. Never saw it? It is WEB_PASSWORD in the file .env in this folder; ./setup.sh change sets another."
+fi
 say "Log in and press Connect my box: everything else is set up there."
 say "Each step is also written out: $steps"

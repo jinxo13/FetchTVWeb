@@ -313,6 +313,7 @@ const iptvSetupElement = {
       <JobProgress v-if="current < 8" :job="job" :failed="failed" @stop="stop" />
       <FlowStep :number="7" :label="custom ? 4 : 7" title="Check it on the TV" :done="done[7]" :current="current">
         <p class="small mb-2">Play <strong>{{ onBox.length === 1 ? onBox[0].name : 'the channel you added' }}</strong> on the TV{{ noListings ? '.' : ', and look at its programme guide.' }}</p>
+        <p v-if="!noListings" class="small text-body-secondary mb-2" id="pickupDelay">Your box picks up new listings every 12 hours, so programmes can take that long to show.</p>
         <button type="button" class="btn btn-success btn-sm me-2" id="playsYes" @click="$emit('confirm')">{{ noListings ? 'It plays' : 'It plays and shows programmes' }}</button>
         <button type="button" class="btn btn-outline-secondary btn-sm me-2" id="playsNo" @click="trouble = 'play'">It does not play</button>
         <button v-if="!noListings" type="button" class="btn btn-outline-secondary btn-sm" id="noProgrammes" @click="trouble = 'guide'">No programmes</button>
