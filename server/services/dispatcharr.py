@@ -4,6 +4,7 @@ It only adds. What is in Dispatcharr already is neither changed nor removed, and
 """
 import json
 import logging
+import re
 import threading
 import time
 from pathlib import Path
@@ -30,6 +31,14 @@ class Problem(Exception):
 
 def sources() -> list:
     return json.loads(SOURCES_FILE.read_text(encoding='utf-8'))
+
+
+def _said(message) -> str:
+    """What Dispatcharr says went wrong, fit to show: it repeats addresses, whose login or query can hold a password,
+    and a web page that it was answered with"""
+    text = str(message or 'no reason given').split(' Server message:')[0]
+    text = re.sub(r'//[^/\s@]+@', '//', text)
+    return re.sub(r'(https?://[^\s?]+)\?\S*', r'\1', text)[:300]
 
 
 def key_file() -> Path:
@@ -121,7 +130,7 @@ class Client:
         for look in range(POLLS):
             entry = self.call('GET', path)
             if entry.get('status') == 'error' and look >= stale:
-                raise Problem(f"Dispatcharr could not read it: {entry.get('last_message') or 'no reason given'}"[:300])
+                raise Problem('Dispatcharr could not read it: ' + _said(entry.get('last_message')))
             if entry.get('status') in until:
                 return entry
             sleep(POLL_SEC)

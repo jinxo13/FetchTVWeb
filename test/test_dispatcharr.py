@@ -153,6 +153,12 @@ class ClientTests(Case):
         with self.assertRaisesRegex(dispatcharr.Problem, 'still reading'):
             self.client('k').wait('/api/m3u/accounts/1/', ('success',), sleep=lambda _: None)
 
+    def test_what_dispatcharr_says_is_shown_without_passwords(self):
+        said = ('Failed for url: http://u:secret1@tv.example.lan/player_api.php?username=u&password=secret2 '
+                'Server message: <!DOCTYPE HTML>')
+        self.assertEqual(dispatcharr._said(said), 'Failed for url: http://tv.example.lan/player_api.php')
+        self.assertEqual(dispatcharr._said(None), 'no reason given')
+
     def test_says_what_went_wrong(self):
         with self.assertRaisesRegex(dispatcharr.Problem, 'HTTP 500'):
             self.client('k').call('GET', '/nothing')
