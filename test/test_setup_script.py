@@ -56,13 +56,13 @@ class SetupScriptTests(unittest.TestCase):
         return dict(line.split('=', 1) for line in lines if line and not line.startswith('#'))
 
     def test_a_new_user_with_a_fetch_box(self):
-        status, said = self.run_it('a long passphrase', 'badkey', 'goodkey', '', '')
+        status, said = self.run_it('a long passphrase', '', '')
         self.assertEqual(status, 0, said)
         found = self.settings()
         self.assertEqual(len(found.pop('SECRET_KEY')), 48)
         self.assertEqual(len(found.pop('SETUP_TOKEN')), 48)
-        self.assertEqual(found, {'WEB_PASSWORD': 'a long passphrase', 'TMDB_API_KEY': 'goodkey', 'HOME_NETWORK': '192.168.1.0/24'})
-        for text in ('does not accept that key', 'Found a Fetch box', 'discovery 192.168.1.0/24', 'http://192.168.1.10:5002/'):
+        self.assertEqual(found, {'WEB_PASSWORD': 'a long passphrase', 'TMDB_API_KEY': '', 'HOME_NETWORK': '192.168.1.0/24'})
+        for text in ('open Setup', 'Found a Fetch box', 'discovery 192.168.1.0/24', 'http://192.168.1.10:5002/'):
             self.assertIn(text, said)
         self.assertNotIn('guide.xml', said)
         self.assertNotIn('a long passphrase', said)
@@ -74,26 +74,27 @@ class SetupScriptTests(unittest.TestCase):
         self.assertEqual((status, (self.folder / '.env').read_text()), (0, before), said)
 
     def test_a_made_password_and_the_guide_for_phoenix(self):
-        status, said = self.run_it('', '', '192.168.5.9', 'y', BUSY='5002')
+        status, said = self.run_it('', '192.168.5.9', 'y', 'n', BUSY='5002')
         self.assertEqual(status, 0, said)
         found = self.settings()
         self.assertRegex(found['WEB_PASSWORD'], r'^[a-z2-9]{5}(-[a-z2-9]{5}){2}$')
         self.assertIn('Your password is: ' + found['WEB_PASSWORD'], said)
-        self.assertEqual((found['BIND_ADDRESS'], found['HOME_NETWORK'], found['FETCHTVWEB_PORT'], found['TMDB_API_KEY']),
-                         ('192.168.5.9', '192.168.5.0/24', '5003', ''))
+        self.assertEqual((found['BIND_ADDRESS'], found['HOME_NETWORK'], found['FETCHTVWEB_PORT']),
+                         ('192.168.5.9', '192.168.5.0/24', '5003'))
+        self.assertNotIn('COMPOSE_PROFILES', found)
         self.assertIn('http://192.168.5.9:5003/', said)
         self.assertIn('http://192.168.5.9:5006/guide.xml', said)
 
     def test_the_guide_added_later_at_an_address_given_before(self):
-        self.assertEqual(self.run_it('', '', '192.168.5.9', 'n')[0], 0)
-        status, said = self.run_it('', 'y', '192.168.5.9', RUNNING='yes', BUSY='5006')
+        self.assertEqual(self.run_it('', '192.168.5.9', 'n')[0], 0)
+        status, said = self.run_it('y', '192.168.5.9', 'n', RUNNING='yes', BUSY='5006')
         self.assertEqual(status, 0, said)
         found = self.settings()
         self.assertEqual((found['BIND_ADDRESS'], found['EPG_PORT'], found.get('FETCHTVWEB_PORT')), ('192.168.5.9', '5007', None))
         self.assertIn('http://192.168.5.9:5007/guide.xml', said)
 
     def test_passwords_that_cannot_be_used_are_asked_for_again(self):
-        status, said = self.run_it('short', 'with a $dollar sign', ' starts with a space', 'good enough now', '', '', '')
+        status, said = self.run_it('short', 'with a $dollar sign', ' starts with a space', 'good enough now', '', '')
         self.assertEqual((status, self.settings()['WEB_PASSWORD']), (0, 'good enough now'), said)
 
     def test_stops_before_changing_anything(self):
@@ -105,48 +106,62 @@ class SetupScriptTests(unittest.TestCase):
 
     def test_shows_why_it_did_not_start(self):
         self.program('restart.sh', 'echo the build failed; exit 1')
-        status, said = self.run_it('', '', '', '')
+        status, said = self.run_it('', '', '')
         self.assertEqual(status, 1)
         self.assertIn('the build failed', said)
 
     def test_a_guide_address_that_does_not_start_is_asked_for_again(self):
         self.program('restart.sh', 'echo cannot assign requested address; exit 1')
-        status, said = self.run_it('', '', '192.168.9.9', 'y')
+        status, said = self.run_it('', '192.168.9.9', 'y', 'n')
         self.assertEqual(status, 1)
         self.assertIn('may not be this computer', said)
         self.assertFalse({'BIND_ADDRESS', 'EPG_PORT'} & self.settings().keys())
         self.program('restart.sh', 'true')
-        self.assertEqual(self.run_it('', 'y', '192.168.1.10')[0], 0)
+        self.assertEqual(self.run_it('y', '192.168.1.10', 'n')[0], 0)
         self.assertEqual(self.settings()['BIND_ADDRESS'], '192.168.1.10')
 
     def test_behind_a_reverse_proxy_there_is_no_port_to_open(self):
-        status, said = self.run_it('', '', '', '', PROXIED='yes')
+        status, said = self.run_it('', '', '', PROXIED='yes')
         self.assertEqual(status, 0, said)
         self.assertIn('your reverse proxy', said)
 
 
     def test_answers_can_be_changed(self):
-        self.assertEqual(self.run_it('a long passphrase', 'goodkey', '', 'y')[0], 0)
+        self.assertEqual(self.run_it('a long passphrase', '', 'y', 'n')[0], 0)
         old = self.settings()
         status, said = self.run_it('n', 'n', 'n', args=['change'], RUNNING='yes', BUSY='5006')
         self.assertEqual((status, self.settings()), (0, old), said)
         # the same address again keeps its port, though something answers there: itself
-        status, said = self.run_it('y', 'y', 'y', 'another passphrase', 'goodkey', '', 'y', args=['change'], RUNNING='yes',
+        status, said = self.run_it('y', 'y', 'another passphrase', '', 'y', 'n', args=['change'], RUNNING='yes',
                                    BUSY='5006')
         self.assertEqual((status, self.settings()), (0, {**old, 'WEB_PASSWORD': 'another passphrase'}), said)
-        status, said = self.run_it('n', 'n', 'y', '192.168.5.9', 'n', args=['change'], RUNNING='yes')
+        status, said = self.run_it('n', 'y', '192.168.5.9', 'n', args=['change'], RUNNING='yes')
         self.assertEqual(status, 0, said)
         self.assertEqual((self.settings()['HOME_NETWORK'], self.settings().get('BIND_ADDRESS')), ('192.168.5.0/24', None))
 
     def test_the_earlier_answers_come_back_when_a_change_is_not_finished(self):
-        self.assertEqual(self.run_it('a long passphrase', 'goodkey', '', 'y')[0], 0)
+        self.assertEqual(self.run_it('a long passphrase', '', 'y', 'n')[0], 0)
         before = (self.folder / '.env').read_text()
-        self.assertEqual(self.run_it('y', 'n', 'n', args=['change'])[0], 1)  # no password is given
+        self.assertEqual(self.run_it('y', 'n', args=['change'])[0], 1)  # no password is given
         self.assertEqual((self.folder / '.env').read_text(), before)
         self.program('restart.sh', 'grep -q "^BIND_ADDRESS=192.168.1.10$" .env')
-        status, said = self.run_it('n', 'n', 'y', '192.168.5.9', 'y', args=['change'])
+        status, said = self.run_it('n', 'y', '192.168.5.9', 'y', 'n', args=['change'])
         self.assertEqual((status, (self.folder / '.env').read_text()), (1, before))
         self.assertIn('your earlier answers are back', said)
+
+    def test_iptv_for_a_phoenix_box(self):
+        status, said = self.run_it('', '', 'y', 'y', 'n')
+        self.assertEqual(status, 0, said)
+        self.assertEqual(self.settings()['COMPOSE_PROFILES'], 'relay,dispatcharr')
+        status, said = self.run_it('n', 'n', 'y', 'y', 'y', args=['change'], RUNNING='yes')  # Dispatcharr of their own now
+        self.assertEqual((status, self.settings()['COMPOSE_PROFILES']), (0, 'relay'), said)
+
+    def test_a_relay_and_dispatcharr_already_there_are_left_alone(self):
+        self.program('bin/curl', 'case "$*" in */health*) printf ok ;; *) exit 7 ;; esac')
+        status, said = self.run_it('', '', 'y', 'y', 'y')
+        self.assertEqual(status, 0, said)
+        self.assertIn('that one is used', said)
+        self.assertNotIn('COMPOSE_PROFILES', self.settings())
 
     def test_an_option_it_does_not_know(self):
         status, said = self.run_it(args=['--help'])

@@ -127,8 +127,8 @@ if [ "$*" = change ]; then
     trap 'exit 130' INT TERM
     say
     change "the password" WEB_PASSWORD
-    change "the TMDB key" TMDB_API_KEY
     change "this computer's address, or the TV guide for Phoenix" HOME_NETWORK BIND_ADDRESS
+    change "IPTV channels" COMPOSE_PROFILES
 fi
 
 # ---- the questions ----
@@ -157,33 +157,6 @@ if [ -z "$(setting WEB_PASSWORD)" ]; then
 fi
 [ -n "$(setting SECRET_KEY)" ] || keep SECRET_KEY "$(random_text 48)"
 [ -n "$(setting SETUP_TOKEN)" ] || keep SETUP_TOKEN "$(random_text 48)"  # lets the Setup page set up the other parts
-
-if [ -z "$(setting TMDB_API_KEY)" ]; then
-    say
-    say "For posters, ratings and cast, paste a free TMDB key from https://www.themoviedb.org/settings/api"
-    while :; do
-        ask "TMDB key (Enter to leave it for later):"
-        key=$(printf '%s' "$answer" | tr -d '[:space:]')
-        [ -n "$key" ] || break
-        if printf '%s' "$key" | LC_ALL=C grep -q '[^A-Za-z0-9._-]'; then
-            say "That does not look like a key."
-            continue
-        fi
-        # on stdin, so that the key is not in the list of processes
-        case $key in
-            *.*) asked="header = \"Authorization: Bearer $key\"" address='https://api.themoviedb.org/3/configuration' ;;
-            *) asked='' address="https://api.themoviedb.org/3/configuration?api_key=$key" ;;
-        esac
-        status=$(printf 'url = "%s"\n%s\n' "$address" "$asked" | curl -s -o /dev/null --max-time 15 -w '%{http_code}' -K - || true)
-        if [ "$status" = 401 ]; then
-            say "TMDB does not accept that key. Copy the API Key, or the API Read Access Token."
-            continue
-        fi
-        [ "$status" = 200 ] && say "TMDB accepts it." || say "TMDB could not be asked now, so the key is not checked."
-        keep TMDB_API_KEY "$key"
-        break
-    done
-fi
 
 address=$(own_address)
 is_home_address "$address" || address=''
@@ -216,6 +189,29 @@ if [ -z "$(setting BIND_ADDRESS)" ]; then
     esac
 fi
 
+# ---- IPTV channels, for a Phoenix box ----
+new_iptv=''
+bound=$(setting BIND_ADDRESS)
+if [ -n "$bound" ] && [ -z "$(setting COMPOSE_PROFILES)" ]; then
+    say
+    say "Do you want IPTV (internet) channels on your Phoenix box?"
+    ask "You can say no now, and run this again later. [y/N]"
+    case $answer in
+        [Yy]*)
+            profiles=''
+            relay_port=$(setting RELAY_PORT)
+            if [ "$(curl -s --noproxy '*' --max-time 3 "http://$bound:${relay_port:-5007}/health" || true)" = ok ]; then
+                say "A relay answers already at http://$bound:${relay_port:-5007}, so that one is used."
+            else
+                profiles=relay
+            fi
+            ask "Do you already have Dispatcharr? [y/N]"
+            case $answer in [Yy]*) ;; *) profiles=$profiles${profiles:+,}dispatcharr ;; esac
+            [ -z "$profiles" ] || { keep COMPOSE_PROFILES "$profiles"; new_iptv=$profiles; }
+            ;;
+    esac
+fi
+
 [ -z "$before" ] || trap - EXIT
 
 # ---- start it ----
@@ -225,12 +221,14 @@ if [ -z "$(docker compose ps -q 2>/dev/null)" ]; then
 elif [ -n "$new_guide" ]; then
     to_check='EPG_PORT:5006'
 fi
+case $new_iptv in *relay*) to_check="$to_check RELAY_PORT:5007" ;; esac
+case $new_iptv in *dispatcharr*) to_check="$to_check DISPATCHARR_PORT:9191" ;; esac
 if [ -n "$to_check" ]; then
     for each in $to_check; do
         name=${each%:*} wanted=$(setting "${each%:*}")
         wanted=${wanted:-${each#*:}}
         on=127.0.0.1
-        [ "$name" != EPG_PORT ] || on=$(setting BIND_ADDRESS)
+        [ "$name" = FETCHTVWEB_PORT ] || on=$(setting BIND_ADDRESS)
         port=$(free_port "$wanted" "${on:-127.0.0.1}")
         if [ "$port" != "$wanted" ]; then
             say "Port $wanted is in use, so $port is used instead."
@@ -287,7 +285,8 @@ if [ -z "$guide" ] && [ -n "$bound" ]; then
     port=$(setting EPG_PORT)
     guide="http://$bound:${port:-5006}"
 fi
-[ -z "$guide" ] || say "The TV guide for your player: ${guide%/}/guide.xml (once an area is chosen in Settings)"
+[ -z "$guide" ] || say "The TV guide for your player: ${guide%/}/guide.xml (once an area is chosen on the Setup page)"
 [ -z "$made" ] || say "Your password is: $made   (kept in .env as WEB_PASSWORD)"
-say "Log in, then press Connect my box. Each step: $steps"
+say "Log in, then open Setup (Connect my box, or Settings > Check my setup): it leads you through the rest."
+say "Each step is also written out: $steps"
 say "To change an answer later: ./setup.sh change"

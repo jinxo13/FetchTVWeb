@@ -473,6 +473,11 @@ POST /settings/pair/start 401 no 403 yes
 POST /settings/pictures 401 no 403 yes
 POST /settings/test 401 no 403 yes
 POST /setup/choices 401 no 403 yes
+GET /setup/iptv 401 no yes yes
+POST /setup/iptv/channels 401 no 403 yes
+POST /setup/iptv/jobs 401 no 403 yes
+POST /setup/iptv/settings 401 no 403 yes
+POST /setup/iptv/stop 401 no 403 yes
 GET /setup/status 401 no yes yes
 GET /static/<path:filename> yes yes yes yes
 GET /stream 401 yes 403 503

@@ -1,6 +1,7 @@
 // The Setup page: each part as it is now, what is wrong with it, and the forms to put it right.
 import {copyFrom} from './utils.js';
 import guideSource from './guide-source.js';
+import iptvSetup from './iptv-setup.js';
 import picturesKey from './pictures-key.js';
 import settings, {send} from './settings.js';
 
@@ -34,9 +35,10 @@ function percent(progress) {
 
 const setupElement = {
     components: {BoxForm: settings().settingsElement, GuideForm: guideSource().guideSourceElement,
-        PicturesKey: picturesKey().picturesKeyElement},
+        PicturesKey: picturesKey().picturesKeyElement,
+        IptvSetup: iptvSetup().iptvSetupElement},
     data() {
-        return {status: null, open: {}, urls: {dispatcharr_url: '', relay_url: ''}, error: '', busy: false,
+        return {status: null, open: {}, error: '', busy: false,
             copyLabel: 'Copy report', LOOK, STEPS};
     },
     computed: {
@@ -56,12 +58,8 @@ const setupElement = {
             return FORMS.has(step.id) && (step.id !== 'iptv' || this.status.have.iptv === 'build');
         },
         show(status) {
-            const first = !this.status;
             this.status = status;
             this.error = '';
-            if (first) {
-                this.urls = {dispatcharr_url: status.dispatcharr_url, relay_url: status.relay_url};
-            }
             for (const step of status.steps) {
                 // open what is needed, once: after that it stays as the user left it
                 if (!(step.id in this.open) && FORMS.has(step.id)) {
@@ -179,16 +177,8 @@ const setupElement = {
               <BoxForm v-if="step.id === 'box'" :key="status.have.box" :box-type="status.have.box" />
               <PicturesKey v-else-if="step.id === 'pictures'" />
               <GuideForm v-else-if="step.id === 'guide'" :key="status.have.epg" :own-guide="status.have.epg === 'own'" hide-pictures />
-              <form v-else-if="step.id === 'iptv'" @submit.prevent="choose(urls)">
-                <label class="form-label" for="dispatcharrUrl">Dispatcharr address</label>
-                <input class="form-control mb-2" id="dispatcharrUrl" v-model="urls.dispatcharr_url" autocomplete="off"
-                       placeholder="http://192.168.1.10:9191">
-                <label class="form-label" for="relayUrl">Relay address</label>
-                <input class="form-control mb-2" id="relayUrl" v-model="urls.relay_url" autocomplete="off"
-                       placeholder="http://192.168.1.10:5007">
-                <button type="submit" class="btn btn-sm btn-primary">Check these</button>
-                <a class="ms-2" :href="STEPS + '#5-add-iptv-channels'" target="_blank" rel="noopener">How to add IPTV channels</a>
-              </form>
+              <IptvSetup v-else-if="step.id === 'iptv'" :dispatcharr-url="status.dispatcharr_url" :relay-url="status.relay_url"
+                         @changed="load" />
             </div>
           </div>
         </section>

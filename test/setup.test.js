@@ -65,15 +65,17 @@ test('skips an optional step, and takes it back', async () => {
 });
 
 test('saves the IPTV addresses, and says why not', async () => {
-    const page = await open(STATUS, {'POST setup/choices': {ok: false, status: 400, json: {error: 'Not an address'}}});
+    const page = await open(STATUS, {'GET setup/iptv': {ok: false, status: 409, json: {error: 'Not yet'}},
+        'POST setup/iptv/settings': {ok: false, status: 400, json: {error: 'Not an address'}}});
     page.root.querySelector('#step-iptv .toggle').click();
-    await tick();
+    await settle();
     const field = page.root.querySelector('#relayUrl');
     field.value = 'nonsense';
     field.dispatchEvent(new Event('input'));
     page.root.querySelector('#step-iptv form').dispatchEvent(new Event('submit'));
     await settle();
-    assert.deepEqual(page.calls.at(-1).body, {dispatcharr_url: 'http://192.0.2.10:9191', relay_url: 'nonsense'});
+    assert.deepEqual(page.calls.filter((call) => call.body).at(-1).body,
+        {dispatcharr_url: 'http://192.0.2.10:9191', relay_url: 'nonsense'});
     assert.match(page.root.querySelector('.alert-danger').textContent, /Not an address/);
     page.unmount();
 });
@@ -153,5 +155,58 @@ test('asks only about the box until it is known', async () => {
     const page = await open({...STATUS, path: '', have: {...HAVE, box: ''}, steps: [step('box', 'todo')]});
     assert.ok(page.root.querySelector('#box-phoenix'));
     assert.equal(page.root.querySelector('#pictures-normal'), null);
+    page.unmount();
+});
+
+const IPTV = {settings: {source: 'http://192.0.2.10:9191', relay: 'http://192.0.2.10:5007'},
+    job: {running: false, stopping: false, total: 0, done: 0, current: '', results: []}};
+const channel = (uuid, state) => ({uuid, number: '1001', name: 'Channel ' + uuid, state});
+
+test('adds one IPTV channel to try, then the rest', async () => {
+    let state = ['ready', 'ready', 'no_guide'];
+    let job = IPTV.job;
+    const replies = {'GET setup/iptv': {...IPTV}};
+    const page = await open({...STATUS, relay_url: IPTV.settings.relay}, replies);
+    Object.defineProperty(replies, 'POST setup/iptv/channels',
+        {get: () => ({channels: state.map((s, i) => channel('abc'[i], s))})});
+    page.root.querySelector('#step-iptv .toggle').click();
+    await settle();
+    page.root.querySelector('#listChannels').click();
+    await settle();
+    assert.equal(page.root.querySelector('#addRest'), null);
+    assert.match(page.root.querySelector('#channelList').textContent, /no listings/);
+    job = {running: true, stopping: false, total: 1, done: 0, current: 'Channel a', results: []};
+    replies['POST setup/iptv/jobs'] = job;
+    replies['POST setup/iptv/stop'] = {...job, stopping: true};
+    page.root.querySelector('#addOne').click();
+    await settle();
+    assert.deepEqual(page.calls.filter((call) => call.body).at(-1).body.uuids, ['a']);
+    assert.match(page.root.querySelector('#job').textContent, /Adding Channel a/);
+    page.root.querySelector('#stopJob').click();
+    await settle();
+    assert.match(page.root.querySelector('#job').textContent, /Stopping after this one/);
+    state = ['added', 'ready', 'no_guide'];
+    replies['GET setup/iptv'] = {...IPTV, job: {...job, running: false, done: 1,
+        results: [{uuid: 'z', name: 'Dead', state: 'silent', message: 'does not play'}]}};
+    await new Promise((resolve) => setTimeout(resolve, 2100));
+    await settle();
+    assert.match(page.root.querySelector('#job').textContent, /Finished: 1 of 1.*Dead: does not play/s);
+    assert.match(page.root.querySelector('#addRest').textContent, /Add 1 channels/);
+    page.unmount();
+});
+
+test('asks for an admin login when the saved one is refused', async () => {
+    const page = await open({...STATUS, relay_url: IPTV.settings.relay}, {'GET setup/iptv': IPTV,
+        'POST setup/iptv/channels': {ok: false, status: 422, json: {error: 'Tvheadend refused the login.'}},
+        'POST setup/iptv/settings': {ok: false, status: 502, json: {error: 'The relay does not answer'}}});
+    page.root.querySelector('#step-iptv .toggle').click();
+    await settle();
+    page.root.querySelector('#listChannels').click();
+    await settle();
+    assert.ok(page.root.querySelector('#adminLogin'));
+    page.root.querySelector('#saveIptv').click();
+    await settle();
+    assert.match(page.root.querySelector('#step-iptv').textContent, /does not answer/);
+    assert.equal(page.root.querySelector('#listChannels'), null);
     page.unmount();
 });

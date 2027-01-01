@@ -30,10 +30,11 @@ services:
           cpus: "4.0"
           memory: 768M
 
-  # Pictures, show details and an enhanced TV guide: it needs TMDB_API_KEY in .env, and does nothing without it.
+  # Pictures, show details and an enhanced TV guide: it needs a TMDB key, given on the Setup page or in .env.
   # See "Better pictures and show details" in docs/setup.md
   epg-art-enhancer:
-    build: https://github.com/jinxo13/epg-art-enhancer.git#v1.0.0
+    # ENHANCER_SOURCE: another copy to build from, such as a folder
+    build: ${ENHANCER_SOURCE:-https://github.com/jinxo13/epg-art-enhancer.git#v1.1.0}
     restart: unless-stopped
     environment:
       # Where players reach it: BIND_ADDRESS, unless .env says otherwise
@@ -54,6 +55,48 @@ services:
       options: {max-size: "10m", max-file: "3"}
     mem_limit: 768m
 
+  # IPTV channels for a Phoenix box: started only when COMPOSE_PROFILES in .env names them, which ./setup.sh does
+  relay:
+    profiles: [relay]
+    # RELAY_SOURCE: another copy to build from, such as a folder
+    build: ${RELAY_SOURCE:-https://github.com/jinxo13/dispatcharr-tvheadend-relay.git#v1.1.0}
+    restart: unless-stopped
+    environment:
+      # Its calls from the Setup page, where Dispatcharr's address is given
+      SETUP_TOKEN: ${SETUP_TOKEN:-}
+      TZ: ${TZ:-UTC}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${RELAY_PORT:-5007}:8080"
+    volumes:
+      - relay-data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    init: true
+    logging:
+      options: {max-size: "5m", max-file: "2"}
+    mem_limit: 512m
+
+  # Gathers IPTV channels and their listings. Its own project, run here unmodified: https://github.com/Dispatcharr/Dispatcharr
+  dispatcharr:
+    profiles: [dispatcharr]
+    image: ghcr.io/dispatcharr/dispatcharr:${DISPATCHARR_VERSION:-0.35.1}
+    restart: unless-stopped
+    environment:
+      DISPATCHARR_ENV: aio
+      REDIS_HOST: localhost
+      CELERY_BROKER_URL: redis://localhost:6379/0
+      TZ: ${TZ:-UTC}
+    shm_size: 256mb
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${DISPATCHARR_PORT:-9191}:9191"
+    volumes:
+      - dispatcharr-data:/data
+    logging:
+      options: {max-size: "10m", max-file: "3"}
+
 volumes:
   fetchtvweb-data:
   epg-art-enhancer-data:
+  relay-data:
+  dispatcharr-data:

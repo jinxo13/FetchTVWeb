@@ -23,7 +23,8 @@ SAFE_METHODS = frozenset({'GET', 'HEAD', 'OPTIONS'})
 SETTINGS_ENDPOINTS = frozenset({'get_settings', 'save_settings', 'test_settings', 'find_box', 'show_pairing_code',
                                 'pair_box', 'get_guide_source', 'set_guide_source',
                                 'setup_status', 'setup_choices',
-                                'set_pictures_key'})
+                                'set_pictures_key', 'iptv_state', 'iptv_settings',
+                                'iptv_channels', 'iptv_add', 'iptv_stop'})
 
 
 def endpoint() -> str | None:
