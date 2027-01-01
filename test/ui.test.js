@@ -790,7 +790,8 @@ test('the guide shows one row per channel in number order, and every id when swi
     assert.deepEqual(rows(), ['ABC', '7', 'Radio']);
     assert.equal(view.root.querySelector('select[aria-label="Region"]'), null, 'no region to pick: the best are shown');
     const all = view.root.querySelector('#guideAllIds');
-    all.checked = true;
+    assert.equal(all.checked, true, 'duplicates are hidden unless switched off');
+    all.checked = false;
     all.dispatchEvent(new window.Event('change'));
     await tick();
     assert.deepEqual(rows(), ['Radio', '7 HD', '7', 'ABC']);

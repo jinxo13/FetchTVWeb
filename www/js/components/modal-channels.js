@@ -166,8 +166,8 @@ const channelElement = defineComponent({
             </div>
             <div v-if="bestKnown" class="form-check form-switch small mb-2">
               <input class="form-check-input" type="checkbox" role="switch" :id="elementId + 'All'"
-                     :checked="showAll" @change="setShowAll($event.target.checked)">
-              <label class="form-check-label" :for="elementId + 'All'">Every channel id</label>
+                     :checked="!showAll" @change="setShowAll(!$event.target.checked)">
+              <label class="form-check-label" :for="elementId + 'All'">Hide duplicate channels</label>
             </div>
           </div>
           <div class="modal-body pt-0">

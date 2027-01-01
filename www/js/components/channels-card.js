@@ -349,8 +349,8 @@ const channelsElement = defineComponent({
 
             <div class="form-check form-switch mb-0">
               <input class="form-check-input" type="checkbox" role="switch" id="channelsAllIds"
-                     :checked="state.showAllChannels" @change="setShowAll($event.target.checked)">
-              <label class="form-check-label" for="channelsAllIds">Show every channel{{ hasRegions ? ' id' : '' }}, here and in the guide and lists</label>
+                     :checked="!state.showAllChannels" @change="setShowAll(!$event.target.checked)">
+              <label class="form-check-label" for="channelsAllIds">Hide duplicate channels, here and in the guide and lists</label>
             </div>
           </div>
         </div>

@@ -405,10 +405,10 @@ const guideElement = defineComponent({
         <option v-for="region in regions" :value="region.id">{{ region.location }}</option>
       </select>
       <div v-if="state.bestChannels?.channels?.length" class="form-check form-switch mb-0 small"
-           title="The box lists some channels several times (other transmitters, regions, HD and SD). Normally only the best one of each is shown.">
-        <input class="form-check-input" type="checkbox" role="switch" id="guideAllIds" :checked="state.showAllChannels"
-               @change="setShowAll($event.target.checked)">
-        <label class="form-check-label" for="guideAllIds">Every channel id</label>
+           title="The box lists some channels several times (other transmitters, regions, HD and SD). Switched on, only the best one of each is shown.">
+        <input class="form-check-input" type="checkbox" role="switch" id="guideAllIds" :checked="!state.showAllChannels"
+               @change="setShowAll(!$event.target.checked)">
+        <label class="form-check-label" for="guideAllIds">Hide duplicate channels</label>
       </div>
       <div class="btn-group btn-group-sm" role="group" aria-label="Kind of channel">
         <button v-for="btn in ['All', 'TV', 'HD', 'Radio']" type="button" @click="channelFilter = btn" :aria-pressed="channelFilter === btn"
