@@ -456,7 +456,7 @@ test('shows the adding in the step that does it, without the list', async () => 
     await pressed(page, '#step-iptv .toggle');
     assert.equal(path(page).current, '8');  // some are on the box, and it is not over
     assert.ok(page.root.querySelector('#iptv-step-8 #job'));
-    assert.match(page.root.querySelector('#jobNote').textContent, /Setup is complete.*come back/s);
+    assert.match(page.root.querySelector('#jobNote').textContent, /Setup is complete.*scanned.*come back/s);
     assert.equal(page.root.querySelectorAll('#job').length, 1);
     assert.equal(page.root.querySelector('#channelList'), null);
     assert.equal(page.root.querySelector('#addRest'), null);

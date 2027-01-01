@@ -12,8 +12,8 @@ const jobProgress = {
     emits: ['stop'],
     template: `
     <div v-if="job && job.total" class="my-2" id="job" role="status">
-        <p v-if="job.running && job.total > 1" class="small mb-1" id="jobNote">Setup is complete. Adding the channels takes a while:
-          you can leave this page and come back to check on progress at any time.</p>
+        <p v-if="job.running && job.total > 1" class="small mb-1" id="jobNote">Setup is complete. Adding takes a while, as each channel is tried, added and
+          scanned in turn, about half a minute each. You can leave this page and come back to check on progress at any time.</p>
         <div class="progress mb-1"><div class="progress-bar" :style="{width: (100 * job.done / job.total) + '%'}"></div></div>
         <div class="small">{{ job.running ? 'Adding ' + job.current + ': ' : 'Finished: ' }}{{ job.done }} of {{ job.total }} done
           <button v-if="job.running" type="button" class="btn btn-link btn-sm" id="stopJob" @click="$emit('stop')" :disabled="job.stopping">
