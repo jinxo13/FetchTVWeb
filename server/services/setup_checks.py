@@ -59,7 +59,8 @@ def choices() -> dict:
             **{name: kept.get(name) if kept.get(name) in allowed else '' for name, allowed in HAVE.items()},
             **{name: str(kept.get(name) or '') for name in ADDRESSES},
             'iptv_confirmed': kept.get('iptv_confirmed') is True,
-            'guide_seen': str(kept.get('guide_seen') or '')}  # the box whose TV was said to show the guide
+            'guide_seen': str(kept.get('guide_seen') or ''),  # the box whose TV was said to show the guide
+            'guide_restored': str(kept.get('guide_restored') or '')}  # and the one put back to its own guide
 
 
 def origin(value: str) -> str:
@@ -83,10 +84,15 @@ def _chosen(given: dict) -> dict:
         raise ValueError('That is not one of the choices')
     if 'iptv_confirmed' in given:
         found['iptv_confirmed'] = given['iptv_confirmed'] is True
-    if 'guide_seen' in given:
-        saved = saved_connection.load(connections.connection_file())
-        address = saved_connection.of_type(saved, saved_connection.PHOENIX).get('address', '')
-        found['guide_seen'] = address if given['guide_seen'] is True else ''
+    for name in ('guide_seen', 'guide_restored'):
+        if name in given:
+            saved = saved_connection.load(connections.connection_file())
+            address = saved_connection.of_type(saved, saved_connection.PHOENIX).get('address', '')
+            found[name] = address if given[name] is True else ''
+    if found.get('guide_restored'):
+        found['guide_seen'] = ''
+    if found.get('epg') in ('setup', 'own'):  # another guide is wanted again
+        found['guide_restored'] = ''
     if 'skipped' in given:
         if not isinstance(given['skipped'], list):
             raise ValueError('skipped must be a list')
@@ -345,11 +351,16 @@ def _step(step_id: str, title: str, checks: list, skipped: list) -> dict:
     return {'id': step_id, 'title': title, 'optional': step_id in OPTIONAL, 'state': overall, 'checks': checks}
 
 
+def _pictures_now() -> str:
+    """Before a choice is made, what the app is doing: with a TMDB key already, pictures are shown"""
+    return 'enhanced' if state.pictures is not None and state.pictures.has_artwork() is True else 'normal'
+
+
 def _have(chosen: dict, actual: str) -> dict:
     """What the user has and wants: what they said, or else what is most likely"""
     addresses = any(chosen[name] for name in ADDRESSES)
     return {'box': chosen['box'] or actual, 'epg': chosen['epg'] or 'standard',
-            'pictures': chosen['pictures'] or 'normal', 'iptv': chosen['iptv'] or ('build' if addresses else 'none')}
+            'pictures': chosen['pictures'] or _pictures_now(), 'iptv': chosen['iptv'] or ('build' if addresses else 'none')}
 
 
 def _wanted(saved: dict, chosen: dict, have: dict, actual: str, connected: bool) -> list:
@@ -378,6 +389,8 @@ def _phoenix_steps(saved: dict, chosen: dict, have: dict) -> list:
     if have['epg'] == 'standard':
         if have['iptv'] != 'none':
             steps.append(('guide', 'Listings for your IPTV channels', [(guide, address, False)]))
+        elif address:  # it may still be reading the guide set up before
+            steps.append(('guide', "Your box's own guide", [(restore, address)]))
     elif (have['epg'], have['pictures'], have['iptv']) != ('own', 'normal', 'none'):
         steps.append(('guide', 'Guide on the TV', [(guide, address, have['epg'] == 'own')]))
     if have['iptv'] == 'build':
@@ -392,6 +405,31 @@ def _phoenix_steps(saved: dict, chosen: dict, have: dict) -> list:
         steps.append(('iptv', 'IPTV channels still on your box',
                       [(leftover, saved_connection.of_type(saved, saved_connection.PHOENIX), chosen['relay_url'])]))
     return steps
+
+
+def restore_command(box_address: str) -> str:
+    """What to run on a computer to give a Phoenix box its own guide back: as it was before the command of this app,
+    where that was kept, or else the aerial guide alone. Its channel matching stays as it is."""
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]*', box_address):
+        return ''
+    program = ('import json, xmltv; s = xmltv.Store(); c = s.config(); b = s.base/\\"xmltv-before.json\\"; '
+               'c.update(json.loads(b.read_text()) if b.exists() else {\\"mode\\": \\"off\\"}); s.save(c); '
+               'b.unlink(missing_ok=True); print(\\"Guide restored\\")')
+    return f"ssh root@{box_address} 'cd /data/native-frontend && python3 -B -c \"{program}\"'"
+
+
+def restore(box_address: str) -> dict:
+    """For a box that was given the enhanced guide, once the standard one is chosen again"""
+    found = state.pictures.guide() if state.pictures else None
+    readers = (found or {}).get('readers')
+    chosen = choices()
+    used = chosen['guide_seen'] == box_address or isinstance(readers, dict) and _box_read(readers, box_address) is not None
+    command = restore_command(box_address)
+    if not used or chosen['guide_restored'] == box_address or not command:
+        return result(OK, '', detail='idle')
+    message = ('Your box is still set to the enhanced guide. To give it its own guide back, copy this command, run it '
+               "in a terminal on your computer with Phoenix's root password, then press I have run it")
+    return {**result(TODO, message, detail='restore'), 'command': command, 'confirm': 'guide_restored'}
 
 
 def adding() -> dict:
@@ -442,6 +480,7 @@ def status() -> dict:
                  for step_id, title, futures in running]
     for step in steps:  # nothing being added is nothing to say
         step['checks'] = [check for check in step['checks'] if check['detail'] != 'idle']
+    steps = [step for step in steps if step['checks']]
     if have['iptv'] == 'none':  # only there while there are channels to remove
         steps = [step for step in steps if step['id'] != 'iptv' or any('count' in check for check in step['checks'])]
     report = [f'FetchTVWeb {VERSION}', f"Box type: {path or 'not chosen'}",

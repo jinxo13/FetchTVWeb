@@ -69,6 +69,18 @@ const setupElement = {
             const next = step.checks.find((check) => check.progress) || step.checks.find((check) => check.state !== 'ok');
             return this.open.iptv ? [] : [next || step.checks.find((check) => 'count' in check) || step.checks[0]];
         },
+        /** Channels on their way onto the box: said beside the step, which is otherwise only green */
+        adding(step) {
+            return step.checks.some((check) => check.detail === 'adding');
+        },
+        word(step) {
+            return this.adding(step) ? 'Adding channels' : LOOK[step.state].word;
+        },
+        async copyCommand(event) {
+            const button = event.currentTarget;
+            const copied = await copyFrom(button.previousElementSibling);
+            button.textContent = copied ? 'Copied' : 'Selected: press Ctrl+C';
+        },
         hasForm(step) {
             // IPTV that is already there has nothing to give here: its listings go with the guide
             return FORMS.has(step.id) && (step.id !== 'iptv' || this.status.have.iptv === 'build');
@@ -175,7 +187,8 @@ const setupElement = {
                  :class="{'list-group-item-success': step.state === 'ok'}">
                 <i :class="['bi', LOOK[step.state].icon]" aria-hidden="true"></i>
                 <span>{{ number + 1 }}. {{ step.title }}</span>
-                <small class="text-body-secondary ms-auto" :class="{'visually-hidden': step.state === 'ok'}">{{ LOOK[step.state].word }}</small>
+                <small class="text-body-secondary ms-auto" :class="{'visually-hidden': step.state === 'ok' && !adding(step)}">
+                  <span v-if="adding(step)" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{ word(step) }}</small>
               </a>
             </nav>
             <div class="d-flex gap-2">
@@ -195,7 +208,8 @@ const setupElement = {
               <h2 class="h5 d-flex align-items-center gap-2">
                 <i :class="['bi', LOOK[step.state].icon]" aria-hidden="true"></i>
                 <span>{{ number + 1 }}. {{ step.title }}</span>
-                <small class="text-body-secondary fw-normal fs-6 ms-auto" :class="{'visually-hidden': step.state === 'ok'}">{{ LOOK[step.state].word }}{{ step.optional && step.state === 'todo' ? ' · optional' : '' }}</small>
+                <small class="text-body-secondary fw-normal fs-6 ms-auto" :class="{'visually-hidden': step.state === 'ok' && !adding(step)}">
+                  <span v-if="adding(step)" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{ word(step) }}{{ step.optional && step.state === 'todo' ? ' · optional' : '' }}</small>
               </h2>
               <div v-for="(check, index) in shownChecks(step)" :key="index" class="mb-2">
                 <p class="mb-1" :class="{'text-danger': check.state === 'problem'}">{{ check.message }}</p>
@@ -204,11 +218,17 @@ const setupElement = {
                   <div class="progress-bar" :class="{'progress-bar-striped progress-bar-animated': !check.progress.total}"
                        :style="{width: percent(check.progress) + '%'}">{{ check.progress.total ? percent(check.progress) + '%' : '' }}</div>
                 </div>
-                <button v-if="check.confirm === 'guide_seen'" type="button" class="btn btn-sm btn-success mt-2" id="guideSeen"
-                        @click="choose({guide_seen: true})">My TV shows it</button>
+                <div v-if="check.command" class="mt-2">
+                  <textarea class="form-control form-control-sm font-monospace" id="restoreCommand" rows="5" readonly
+                            aria-label="Command" :value="check.command" @focus="$event.target.select()"></textarea>
+                  <button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="copyRestore" @click="copyCommand">Copy</button>
+                </div>
+                <button v-if="check.confirm" type="button" class="btn btn-sm btn-success mt-2"
+                        :id="check.confirm === 'guide_seen' ? 'guideSeen' : 'guideRestored'"
+                        @click="choose({[check.confirm]: true})">{{ check.confirm === 'guide_seen' ? 'My TV shows it' : 'I have run it' }}</button>
                 <p v-if="check.fix" class="small mb-0">Run this on the computer with FetchTVWeb: <code>{{ check.fix }}</code></p>
               </div>
-              <RemoveIptv v-if="step.id === 'iptv' && status.iptv?.on_box" class="mb-2" @changed="load" />
+              <RemoveIptv v-if="step.id === 'iptv' && status.iptv?.on_box && !adding(step)" class="mb-2" @changed="load" />
               <p v-if="step.id === 'channels'" class="mb-0"><a href="index.html#channels">Open FetchTVWeb's Channels page</a></p>
               <div class="d-flex gap-2" v-if="hasForm(step) || step.optional">
                 <button v-if="hasForm(step)" type="button" class="btn btn-sm btn-outline-primary toggle"

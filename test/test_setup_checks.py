@@ -186,6 +186,7 @@ class HaveTests(Case):
     def test_the_choices_decide_the_steps(self):
         self.save(PHOENIX)
         probe = patch.object(phoenix, 'probe_settings', return_value={'ok': True, 'message': '', 'channels': 3, 'version': '4'})
+        self.pictures.has_artwork.return_value = False
         with probe:
             have = setup_checks.status()['have']
             self.assertEqual(have, {'box': 'phoenix', 'epg': 'standard', 'pictures': 'normal', 'iptv': 'none'})
@@ -323,6 +324,23 @@ class LeftoverTests(Case):
             self.assertNotIn('iptv', [step['id'] for step in setup_checks.status()['steps']])
 
 
+class RestoreTests(Case):
+    def test_offers_the_boxs_own_guide_back_once_standard_is_chosen(self):
+        self.save(PHOENIX)
+        guide = self.pictures.guide.return_value
+        guide['readers'] = {}  # it never had the enhanced one
+        self.assertEqual(setup_checks.restore(PHOENIX['address'])['detail'], 'idle')
+        guide['readers'] = {PHOENIX['address']: 60}
+        check = setup_checks.restore(PHOENIX['address'])
+        self.assertEqual((check['state'], check['confirm']), ('todo', 'guide_restored'))
+        self.assertIn('Guide restored', check['command'])
+        setup_checks.choose({'guide_restored': True})
+        self.assertEqual(setup_checks.restore(PHOENIX['address'])['detail'], 'idle')
+        setup_checks.choose({'epg': 'setup'})  # wanted again
+        self.assertEqual(setup_checks.restore(PHOENIX['address'])['detail'], 'restore')
+        self.assertEqual(setup_checks.restore_command("a'; rm"), '')
+
+
 class AddingTests(Case):
     def test_says_how_far_the_adding_has_got(self):
         job = {'running': True, 'done': 9, 'total': 107}
@@ -361,7 +379,8 @@ class ChoiceTests(Case):
         setup_checks.choose({'relay_url': '192.0.2.10:5007'})
         self.assertEqual(setup_checks.choices(), {'skipped': ['iptv'], 'box': '', 'epg': '', 'pictures': '', 'iptv': '',
                                                   'dispatcharr_url': '',
-                                                  'relay_url': 'http://192.0.2.10:5007', 'iptv_confirmed': False, 'guide_seen': ''})
+                                                  'relay_url': 'http://192.0.2.10:5007', 'iptv_confirmed': False, 'guide_seen': '',
+                                                  'guide_restored': ''})
         for bad in ({'skipped': 'iptv'}, {'relay_url': 'ftp://x'}):
             with self.assertRaises(ValueError):
                 setup_checks.choose(bad)

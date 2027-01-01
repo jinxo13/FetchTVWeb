@@ -8,7 +8,7 @@ from flask import Blueprint, Response, request
 
 import replies
 import state
-from services import enhancer_artwork
+from services import enhancer_artwork, setup_checks
 
 bp = Blueprint('guide', __name__)
 
@@ -90,10 +90,15 @@ def _asked_episode() -> dict:
             if request.args.get(name)}
 
 
+def _pictures():
+    """EPG-Art-Enhancer, unless Standard pictures were chosen on the Setup page: then only what the box gives is shown"""
+    return None if setup_checks.choices()['pictures'] == 'normal' else state.pictures
+
+
 @bp.get("/artwork_status")
 def artwork_status():
     """Whether programme pictures can be asked for: EPG_ART_ENHANCER_URL is set"""
-    return replies.valid_response({'enabled': state.pictures is not None})
+    return replies.valid_response({'enabled': _pictures() is not None})
 
 
 @bp.get("/artwork")
@@ -104,7 +109,7 @@ def artwork():
     if kind not in enhancer_artwork.KINDS:
         return replies.error_response('kind must be poster, landscape or still', 400)
     episode = _asked_episode() if kind == 'still' else {}
-    picture = state.pictures.picture(kind, request.args.get('title', ''), episode) if state.pictures else None
+    picture = pictures.picture(kind, request.args.get('title', ''), episode) if (pictures := _pictures()) else None
     if picture is None:
         return Response(status=404, headers={'Cache-Control': 'no-store'})
     return Response(picture.body, mimetype=picture.content_type,
@@ -114,10 +119,10 @@ def artwork():
 @bp.get("/artwork_matches")
 def artwork_matches():
     """TMDB's shows and movies for `q`, to put a title's wrong match right"""
-    if state.pictures is None:
+    if (pictures := _pictures()) is None:
         return Response(status=404)
     title = request.args.get('title', '')[:EPISODE_TEXT]
-    results = state.pictures.matches(title, request.args.get('q', '')[:200] or title)
+    results = pictures.matches(title, request.args.get('q', '')[:200] or title)
     if results is None:
         return replies.error_response('TMDB could not be searched', 502)
     return replies.valid_response({'results': results})
@@ -126,7 +131,7 @@ def artwork_matches():
 @bp.put("/artwork_match")
 def set_artwork_match():
     """Keeps the chosen TMDB show or movie for a title, or goes back to the automatic match"""
-    if state.pictures is None:
+    if (pictures := _pictures()) is None:
         return Response(status=404)
     body = request.get_json(silent=True)
     body = body if isinstance(body, dict) else {}
@@ -134,7 +139,7 @@ def set_artwork_match():
     if not title.strip() or action not in ('set', 'automatic') or (
             action == 'set' and not re.fullmatch(r'(tv|movie)/\d{1,10}', reference, re.ASCII)):
         return replies.error_response('A title and a TMDB show or movie are needed', 400)
-    if not state.pictures.choose(title, action, reference):
+    if not pictures.choose(title, action, reference):
         return replies.error_response('The match could not be kept', 502)
     return replies.valid_response({'success': True})
 
@@ -143,15 +148,15 @@ def set_artwork_match():
 def cast_link():
     """Sends the browser to an actor's IMDb page (TMDB's when there is none), by the id the cast is given with"""
     person = request.args.get('id', '')
-    if state.pictures is None or not re.fullmatch(r'\d{1,10}', person, re.ASCII):
+    if (pictures := _pictures()) is None or not re.fullmatch(r'\d{1,10}', person, re.ASCII):
         return Response(status=404)
-    return flask.redirect(state.pictures.person(int(person)))
+    return flask.redirect(pictures.person(int(person)))
 
 
 @bp.get("/artwork_details")
 def artwork_details():
     """What TMDB says about a programme's show or movie, from EPG-Art-Enhancer, by title"""
-    details = state.pictures.details(request.args.get('title', ''), _asked_episode()) if state.pictures else None
+    details = pictures.details(request.args.get('title', ''), _asked_episode()) if (pictures := _pictures()) else None
     if details is None:
         return Response(status=404, headers={'Cache-Control': 'no-store'})
     response = replies.valid_response(details)

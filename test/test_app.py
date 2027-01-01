@@ -40,7 +40,7 @@ from backends.fetch import FetchBackend
 from box_fakes import FakeBox, FakePhoenixPage, FakeTvheadend, clocked_stream
 from routes import playing, recordings
 from scanning import channel_scan, channels, picture_scan
-from services import enhancer_artwork, guide_picker, phoenix_release
+from services import enhancer_artwork, guide_picker, phoenix_release, setup_checks
 from storage import saved_connection
 from streaming import box_reader, ffmpeg
 from test_phoenix import FILM, NEWS, library
@@ -342,6 +342,18 @@ class ArtworkTests(AppTestCase):
         self.assertEqual(self.get("/cast_link", id="x").status_code, 404)
         self.enterContext(patch.object(state, "pictures", None))
         self.assertEqual(self.get("/cast_link", id="7").status_code, 404)
+
+    def test_off_when_standard_pictures_are_chosen(self):
+        pictures = self.use_pictures(enhancer_artwork.Picture(b"jpeg", "image/jpeg"))
+        with patch.object(setup_checks, "choices", return_value={"pictures": "normal"}):
+            self.assertEqual(self.get("/artwork_status").json, {"enabled": False})
+            for path, args in (("/artwork", {"title": "Show"}), ("/artwork_details", {"title": "Show"}),
+                               ("/artwork_matches", {"title": "Show"}), ("/cast_link", {"id": "7"})):
+                self.assertEqual(self.get(path, **args).status_code, 404, path)
+        pictures.picture.assert_not_called()
+        pictures.details.assert_not_called()
+        with patch.object(setup_checks, "choices", return_value={"pictures": "enhanced"}):
+            self.assertEqual(self.get("/artwork_status").json, {"enabled": True})
 
     def test_off_without_an_enhancer_url(self):
         self.enterContext(patch.object(state, "pictures", None))

@@ -87,8 +87,11 @@ def _phoenix_command(saved: dict, address: str) -> str:
     box = saved_connection.of_type(saved, saved_connection.PHOENIX).get('address', '')
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]*', box) or not re.fullmatch(r'https?://[A-Za-z0-9._:/-]+', address):
         return ''
-    program = (f'import xmltv; s = xmltv.Store(); c = s.config(); c.update(url=\\"{address}/guide.xml\\", '
-               'mode=\\"supplement\\"); s.save(c); print(\\"Guide saved\\")')
+    # what was there is kept first, once, so that choosing the standard guide can put it back
+    program = (f'import json, xmltv; s = xmltv.Store(); c = s.config(); b = s.base/\\"xmltv-before.json\\"; '
+               f'b.exists() or c.get(\\"url\\") == \\"{address}/guide.xml\\" or b.write_text(json.dumps('
+               '{k: c[k] for k in (\\"url\\", \\"mode\\", \\"hours\\") if k in c})); '
+               f'c.update(url=\\"{address}/guide.xml\\", mode=\\"supplement\\"); s.save(c); print(\\"Guide saved\\")')
     return f"ssh root@{box} 'cd /data/native-frontend && python3 -B -c \"{program}\"'"
 
 

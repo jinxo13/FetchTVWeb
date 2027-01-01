@@ -462,3 +462,17 @@ test('shows the adding in the step that does it, without the list', async () => 
     assert.equal(page.root.querySelector('#addRest'), null);
     page.unmount();
 });
+
+test('says which step is still adding channels, and offers the box its guide back', async () => {
+    const busy = step('iptv', 'ok', [{state: 'ok', message: '9 of 107', detail: 'adding', progress: {done: 9, total: 107}}]);
+    const back = step('guide', 'todo', [{state: 'todo', message: 'Still set', command: 'ssh root@192.0.2.20 x', confirm: 'guide_restored'}]);
+    const page = await open({...STATUS, iptv: {on_box: 9}, steps: [back, busy]}, {'POST setup/choices': {...STATUS, steps: [busy]}});
+    assert.match(page.root.querySelector('#step-iptv h2 small').textContent, /Adding channels/);
+    assert.match(page.root.querySelector('#overview').textContent, /Adding channels/);
+    assert.equal(page.root.querySelector('#removeAll'), null);
+    assert.match(page.root.querySelector('#restoreCommand').value, /^ssh root@/);
+    page.root.querySelector('#guideRestored').click();
+    await settle();
+    assert.deepEqual(page.calls.filter((call) => call.body).at(-1).body, {guide_restored: true});
+    page.unmount();
+});

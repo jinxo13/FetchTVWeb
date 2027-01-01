@@ -86,7 +86,7 @@ The first of each is chosen to start with, and needs the least setting up:
 | Choice | Options |
 |---|---|
 | TV guide | **Standard**, the one your box has already · **Enhanced**, a guide for your area with pictures · **Custom**, your own |
-| Pictures | **Standard**, as your box gives them · **Enhanced**, posters, ratings and cast |
+| Pictures | **Standard**, only what your box gives · **Enhanced**, posters, ratings and cast from TMDB |
 | IPTV | **None** · **Setup**, build it here · **Custom**, you have your own |
 
 With IPTV channels, the Standard guide still asks for their listings, as your box has none for them. Later, open the same page with the gear at the top of FetchTVWeb.
@@ -176,13 +176,14 @@ the picture is for IPTV.)
 It looks like this, with your addresses:
 
 ```bash
-ssh root@192.168.1.20 'cd /data/native-frontend && python3 -B -c "import xmltv; s = xmltv.Store(); c = s.config(); c.update(url=\"http://192.168.1.10:5006/guide.xml\", mode=\"supplement\"); s.save(c); print(\"Guide saved\")"'
+ssh root@192.168.1.20 'cd /data/native-frontend && python3 -B -c "import json, xmltv; s = xmltv.Store(); c = s.config(); b = s.base/\"xmltv-before.json\"; b.exists() or c.get(\"url\") == \"http://192.168.1.10:5006/guide.xml\" or b.write_text(json.dumps({k: c[k] for k in (\"url\", \"mode\", \"hours\") if k in c})); c.update(url=\"http://192.168.1.10:5006/guide.xml\", mode=\"supplement\"); s.save(c); print(\"Guide saved\")"'
 ```
 
-It changes two of Phoenix's guide settings: the address, and how the guide is used. `supplement` keeps the aerial's guide as a
+It keeps what was there, then changes two of Phoenix's guide settings: the address, and how the guide is used. `supplement` keeps the aerial's guide as a
 fallback. Use `only` in its place for this guide alone.
 
-To undo it, pick a built-in guide on the TV, under **Settings › EPG settings › Feed**.
+To undo it, choose the **Standard** TV guide on the Setup page (with no IPTV channels): it gives the command that puts your
+box's own guide back. Or pick a guide on the TV, under **Settings › EPG settings › Feed**.
 
 This uses Phoenix's own settings code, checked with build 70. A later Phoenix could change it.
 
