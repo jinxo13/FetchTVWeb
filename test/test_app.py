@@ -3,8 +3,10 @@ import json
 import logging
 import os
 import re
+import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -239,7 +241,7 @@ class ArtworkTests(AppTestCase):
         pictures.has_artwork.return_value = False
         self.assertEqual(self.get("/settings/guide").json, {
             "available": True, "guide": "", "guides": ["Area"], "picked": False, "suggested": "", "pictures": False,
-            "for_phoenix": False, "address": ""})
+            "for_phoenix": False, "address": "", "phoenix_command": ""})
         pictures.guide.return_value = None
         self.assertEqual(self.get("/settings/guide").json, {"available": False})
         post = self.http.post
@@ -248,7 +250,7 @@ class ArtworkTests(AppTestCase):
         answer = post("/settings/guide", json=chosen).json
         self.assertEqual(answer["guide"], "Area")
         self.assertEqual(answer.keys() - {"guides"}, {"available", "guide", "picked", "suggested", "pictures", "for_phoenix",
-                                                     "address"})
+                                                     "address", "phoenix_command"})
         pictures.choose_guide.assert_called_with({"action": "select", "guide": "Area", "url": ""})
         pictures.choose_guide.return_value = {"error": "No"}
         refused = post("/settings/guide", json=chosen)
@@ -276,6 +278,32 @@ class ArtworkTests(AppTestCase):
                 for name in {"EPG_ART_ENHANCER_URL", "BIND_ADDRESS", "EPG_PORT", "PUBLIC_URL"} - env.keys():
                     os.environ.pop(name, None)
                 self.assertEqual(self.get("/settings/guide").json["address"], address, env)
+
+    def test_the_command_that_gives_phoenix_the_guide(self):
+        def command(box, address, guide="Area"):
+            pictures.guide.return_value = {"guide": guide, "guides": ["Area"]}
+            saved = {"type": "phoenix", "address": box}
+            with patch.dict(os.environ, {"PUBLIC_URL": address}), patch.object(saved_connection, "load", return_value=saved):
+                return self.get("/settings/guide").json["phoenix_command"]
+        pictures = self.use_pictures(None)
+        pictures.has_artwork.return_value = True
+        made = command("192.0.2.20", "http://192.0.2.10:5008")
+        self.assertEqual(command("192.0.2.20", "http://192.0.2.10:5008", guide=""), "")
+        guide = Path(__file__).resolve().parent.parent / "docs" / "guide.md"  # shows the same one
+        self.assertIn("\n" + command("192.168.1.20", "http://192.168.1.10:5006") + "\n", guide.read_text(encoding="utf-8"))
+        for box, address in (("192.0.2.20;reboot", "http://192.0.2.10"), ("-oProxyCommand=x", "http://192.0.2.10"),
+                             ("", "http://192.0.2.10"), ("192.0.2.20", "http://192.0.2.10/'$(reboot)")):
+            self.assertEqual(command(box, address), "", (box, address))
+        # as two shells and the box's Python read it: this computer's, then the box's
+        to, remote = shlex.split(made)[1:]
+        self.assertEqual(to, "root@192.0.2.20")
+        *_, program = shlex.split(remote)
+        saved = {"url": "", "mode": "only", "mapping": {"7": "x"}}
+        store = MagicMock(**{"config.return_value": saved})
+        with patch.dict(sys.modules, {"xmltv": MagicMock(Store=lambda: store)}), patch("builtins.print") as said:
+            exec(program, {})
+        store.save.assert_called_once_with({"url": "http://192.0.2.10:5008/guide.xml", "mode": "supplement", "mapping": {"7": "x"}})
+        said.assert_called_once_with("Guide saved")
 
     def test_an_actor_is_linked_to(self):
         pictures = self.use_pictures(None)

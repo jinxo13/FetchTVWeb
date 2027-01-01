@@ -126,3 +126,20 @@ test('shows where the guide is, and where to add IPTV listings, for a Phoenix bo
     assert.equal(page.find('#iptv'), null);
     page.unmount();
 });
+
+test('gives the command for the TV, to copy', async () => {
+    const page = await open({...NONE, for_phoenix: true, guide: 'Australia: Perth', address: 'http://192.0.2.10:5006',
+        phoenix_command: 'ssh root@192.0.2.20 example'});
+    assert.equal(page.find('#command').value, 'ssh root@192.0.2.20 example');
+    let copied = '';
+    Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText: async (text) => { copied = text; }}});
+    await page.vm.copy();
+    await tick();
+    assert.equal(copied, 'ssh root@192.0.2.20 example');
+    assert.match(page.find('#copyCommand').textContent, /Copied/);
+    delete navigator.clipboard;  // as on a page without https
+    await page.vm.copy();
+    await tick();
+    assert.match(page.find('#copyCommand').textContent, /Selected: press Ctrl\+C/);
+    page.unmount();
+});

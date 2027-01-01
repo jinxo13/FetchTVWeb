@@ -89,11 +89,24 @@ def _enhancer_address() -> str:
     return address if re.match(r'https?://', address) else ''
 
 
+def _phoenix_command(saved: dict, address: str) -> str:
+    """What to run on a computer for the saved Phoenix box to use the guide at `address`: its TV menu takes no
+    address of the user's own. '' when either holds a character that would need quoting."""
+    box = saved_connection.of_type(saved, saved_connection.PHOENIX).get('address', '')
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]*', box) or not re.fullmatch(r'https?://[A-Za-z0-9._:/-]+', address):
+        return ''
+    program = (f'import xmltv; s = xmltv.Store(); c = s.config(); c.update(url=\\"{address}/guide.xml\\", '
+               'mode=\\"supplement\\"); s.save(c); print(\\"Guide saved\\")')
+    return f"ssh root@{box} 'cd /data/native-frontend && python3 -B -c \"{program}\"'"
+
+
 def _guide_response(found: dict):
     """What the page shows of the enhancer: its guide, where that came from, and whether it has pictures"""
     guides, guide = found.get('guides') or [], found.get('guide')
     saved = saved_connection.load(connections.connection_file())
-    return _settings_response({**found, 'available': True, 'address': _enhancer_address(),
+    address = _enhancer_address()
+    return _settings_response({**found, 'available': True, 'address': address,
+                               'phoenix_command': _phoenix_command(saved, address) if guide else '',
                                'pictures': state.pictures.has_artwork(),
                                'for_phoenix': saved.get('type') == saved_connection.PHOENIX,
                                'picked': bool(guide) and guide == guide_picker.picked(),

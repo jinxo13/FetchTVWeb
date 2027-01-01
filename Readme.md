@@ -5,9 +5,22 @@ book recordings, and watch live TV and recordings in your browser.
 
 ![Home, with a Fetch box](screenshots/home_fetch.png)
 
+## Start here
+
+**New to FetchTVWeb? Follow the [step-by-step guide](docs/guide.md).** It is one page, with pictures, from installing to
+watching. You need a computer with Docker on your home network.
+
+| You have | You get | Go to |
+|---|---|---|
+| A Fetch box | The guide, recordings and live TV in your browser, with pictures | [Install](docs/guide.md#1-install) |
+| A Phoenix box | The same, and if you like, pictures on the TV and IPTV channels | [Install](docs/guide.md#1-install) |
+| A Fetch box moving to Phoenix | What to do before and after | [Moving to Phoenix](docs/guide.md#moving-from-fetch-to-phoenix) |
+
+A Fetch box works as it is: Phoenix is optional. Only IPTV channels and pictures on the TV need Phoenix.
+
 ## Quick start
 
-You need Docker, on the same network as the box.
+If you know Docker:
 
 ```sh
 git clone https://github.com/jinxo13/FetchTVWeb.git
@@ -16,16 +29,6 @@ cd FetchTVWeb
 ```
 
 Open the address it shows, log in and press **Connect my box**.
-
-**[Step by step](docs/guide.md)** takes you through all of it, one page from start to finish:
-
-| You have | You get |
-|---|---|
-| A Fetch box | The guide, recordings and live TV in your browser, with pictures |
-| A Phoenix box | The same, and optionally the pictures on the TV and IPTV channels |
-| A Fetch box moving to Phoenix | What to do before and after |
-
-IPTV channels need Phoenix. A Fetch box cannot take them.
 
 Keep it on your home network: it controls your box, so do not forward the port to the internet.
 

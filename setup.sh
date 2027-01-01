@@ -1,6 +1,7 @@
 #!/bin/sh
 # Sets up FetchTVWeb: checks Docker, asks a few questions, fills in .env, starts it and looks for your box.
 # Run it again at any time: it keeps what is set already, and asks only for what is missing.
+# ./setup.sh change asks which answers to give again.
 set -e
 umask 077  # what it writes holds passwords
 cd "$(dirname "$0")"
@@ -20,7 +21,7 @@ ask_secret() {
     hidden=$(stty -g 2>/dev/null || true)
     if [ -n "$hidden" ]; then trap 'stty "$hidden"; exit 1' INT TERM; stty -echo; fi
     ask "$1"
-    if [ -n "$hidden" ]; then stty "$hidden"; trap - INT TERM; say; fi
+    if [ -n "$hidden" ]; then stty "$hidden"; trap 'exit 130' INT TERM; say; fi
 }
 
 # setting NAME: its value in .env, or nothing
@@ -84,6 +85,11 @@ free_port() {
     say "$port"
 }
 
+case "$*" in
+    '' | change) ;;
+    *) stop "Run ./setup.sh to set up FetchTVWeb, or ./setup.sh change to change an answer." ;;
+esac
+
 # ---- Docker ----
 command -v docker >/dev/null 2>&1 || stop "Docker is needed. Install it from https://docs.docker.com/get-docker/ and run this again."
 docker compose version >/dev/null 2>&1 || stop "Docker Compose is needed. See https://docs.docker.com/compose/install/"
@@ -100,6 +106,30 @@ if [ ! -f .env ]; then
     cp .env.example .env
 fi
 chmod 600 .env  # it holds passwords
+
+# ---- changing answers: one to change is taken out, so that it is asked for below ----
+# change QUESTION NAME...: asks whether to change these settings, if any is set
+change() {
+    question=$1 set=''
+    shift
+    for name in "$@"; do set=$set$(setting "$name"); done
+    [ -n "$set" ] || return 0
+    ask "Change $question? [y/N]"
+    case $answer in [Yy]*) for name in "$@"; do forget "$name"; done ;; esac
+}
+
+before=''
+old_bound=$(setting BIND_ADDRESS)
+if [ "$*" = change ]; then
+    before=$(cat .env)
+    put_back() { printf '%s\n' "$before" > .env; }
+    trap put_back EXIT  # unless it gets to the end of the questions
+    trap 'exit 130' INT TERM
+    say
+    change "the password" WEB_PASSWORD
+    change "the TMDB key" TMDB_API_KEY
+    change "this computer's address, or the TV guide for Phoenix" HOME_NETWORK BIND_ADDRESS
+fi
 
 # ---- the questions ----
 made=''
@@ -177,10 +207,15 @@ if [ -z "$(setting BIND_ADDRESS)" ]; then
                 say "It needs this computer's address on your home network."
                 ask_address
             fi
-            if [ -n "$address" ]; then keep BIND_ADDRESS "$address"; new_guide=yes; fi
+            if [ -n "$address" ]; then 
+                keep BIND_ADDRESS "$address"
+                [ "$address" = "$old_bound" ] || new_guide=yes  # its port is its own already, at the same address
+            fi
             ;;
     esac
 fi
+
+[ -z "$before" ] || trap - EXIT
 
 # ---- start it ----
 to_check=''  # the ports that it does not have yet, so they have to be free
@@ -206,6 +241,11 @@ say
 say "Building and starting. The first time takes a few minutes…"
 if ! ./restart.sh > setup.log 2>&1; then
     tail -n 20 setup.log >&2
+    if [ -n "$before" ]; then
+        put_back
+        ./restart.sh >> setup.log 2>&1 || true
+        stop "It did not start, so your earlier answers are back. All of what was said is in setup.log"
+    fi
     if [ -n "$new_guide" ]; then
         bad=$(setting BIND_ADDRESS)
         forget BIND_ADDRESS  # so that it is asked for again
@@ -249,3 +289,4 @@ fi
 [ -z "$guide" ] || say "The TV guide for your player: ${guide%/}/guide.xml (once an area is chosen in Settings)"
 [ -z "$made" ] || say "Your password is: $made   (kept in .env as WEB_PASSWORD)"
 say "Log in, then press Connect my box. Each step: $steps"
+say "To change an answer later: ./setup.sh change"

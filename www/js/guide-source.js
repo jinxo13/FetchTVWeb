@@ -12,7 +12,7 @@ const OTHER = 'other';
 
 const guideSourceElement = {
     data() {
-        return {source: null, picked: '', url: '', busy: false, error: '', message: '', OTHER, STEPS};
+        return {source: null, picked: '', url: '', busy: false, error: '', message: '', OTHER, STEPS, copyLabel: 'Copy'};
     },
     computed: {
         shown() {
@@ -59,6 +59,18 @@ const guideSourceElement = {
                 this.error = 'The server could not be reached';
             } finally {
                 this.busy = false;
+            }
+        },
+        /** Copies the command, or selects it to copy by hand: the clipboard needs https (or localhost) */
+        async copy() {
+            const box = this.$refs.command;
+            box.select();
+            try {
+                await navigator.clipboard.writeText(box.value);
+                this.copyLabel = 'Copied';
+            } catch (err) {
+                console.log('Could not copy the command: ' + err);
+                this.copyLabel = 'Selected: press Ctrl+C (⌘C on a Mac)';
             }
         },
         save() {
@@ -123,8 +135,17 @@ const guideSourceElement = {
         <div v-if="source.for_phoenix && !missing" class="form-text mt-3" id="usePhoenix">
           <p class="mb-1" v-if="source.address" id="guideAddress">Address of this guide: <a :href="source.address + '/guide.xml'" target="_blank"
             rel="noopener">{{ source.address }}/guide.xml</a></p>
-          <p class="mb-1">Next, <a :href="STEPS + '#4-put-the-guide-on-the-tv'" target="_blank" rel="noopener">have your Phoenix box
-            use this guide</a>.</p>
+          <div v-if="source.phoenix_command" class="mb-3" id="phoenixCommand">
+            <label class="form-label mb-1" for="command">To show this guide on the TV, run this in a terminal on your computer. It asks for the
+              password of Phoenix's <code>root</code> user, chosen when you set up Phoenix, and says <em>Guide saved</em>.</label>
+            <textarea class="form-control form-control-sm font-monospace" id="command" ref="command" rows="6" readonly
+                      :value="source.phoenix_command" @focus="$event.target.select()"></textarea>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="copyCommand" @click="copy">
+              <i :class="['bi', 'me-1', copyLabel === 'Copied' ? 'bi-check2' : 'bi-clipboard']" aria-hidden="true"></i>{{ copyLabel }}</button>
+            <a class="ms-2" :href="STEPS + '#4-put-the-guide-on-the-tv'" target="_blank" rel="noopener">What it does</a>
+          </div>
+          <p v-else class="mb-1">Next, <a :href="STEPS + '#4-put-the-guide-on-the-tv'" target="_blank" rel="noopener">have your
+            Phoenix box use this guide</a>.</p>
           <p class="mb-0" id="iptv">IPTV channels? <a v-if="source.address" :href="source.address + '/guide'" target="_blank" rel="noopener">Add
             their listings</a><template v-else>Add their listings</template>, and
             <a :href="STEPS + '#5-add-iptv-channels'" target="_blank" rel="noopener">follow the steps</a>.</p></div>
