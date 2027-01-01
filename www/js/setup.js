@@ -105,8 +105,10 @@ const setupElement = {
             return {built: step.checks.some((check) => check.built), shown: step.state === 'ok'};
         },
         hasForm(step) {
-            // IPTV that is already there has nothing to give here: its listings go with the guide
+            // IPTV that is already there has nothing to give here: its listings go with the guide. The box's own
+            // guide has no source to choose: only the command that gives it back.
             return FORMS.has(step.id) && (step.id !== 'iptv' || this.status.have.iptv !== 'none')
+                && (step.id !== 'guide' || this.status.have.epg !== 'standard')
                 && (step.id !== 'pictures' || this.status.have.pictures !== 'normal');  // no key to give for the standard ones
         },
         show(status) {

@@ -663,3 +663,11 @@ test('says on the closed card that the IPTV channels are video only', async () =
     assert.match(page.root.querySelector('#step-iptv').textContent, /6 IPTV channels.*Video only/s);
     page.unmount();
 });
+
+test("offers no guide to choose for the box's own guide", async () => {
+    const own = step('guide', 'todo', [check('todo', 'Still set', {command: 'ssh root@192.0.2.20 x', confirm: 'guide_restored'})]);
+    const page = await open({...STATUS, have: {...HAVE, epg: 'standard', iptv: 'none'}, steps: [own]});
+    assert.equal(page.root.querySelector('#step-guide .toggle'), null);
+    assert.ok(page.root.querySelector('#restoreCommand'));
+    page.unmount();
+});
