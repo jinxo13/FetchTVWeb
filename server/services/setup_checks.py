@@ -186,9 +186,10 @@ def _built(found: dict, box_address: str) -> dict:
                       './restart.sh. If the TV shows it already, you can skip this step', detail='readers unknown')
     when = _box_read(found['readers'], box_address)
     if when is None:
-        return result(TODO, 'The guide is built, but your box has not read it yet. To tell your box to use it, copy the '
-                      'command in this step, under Enhanced TV guide, and run it in a terminal on your computer. The box '
-                      'may take a while to read it. If your TV shows this guide already, press Skip', detail='not read')
+        return result(TODO, 'The guide is built, but your box has not read it yet. To tell your box to use it, '
+                      'copy the command in this step, under Enhanced TV guide, and run it in a terminal on your '
+                      'computer. The box may take a while to read it. If your TV shows this guide already, press Skip',
+                      detail='not read')
     return result(OK, 'The guide is built. ' + when)
 
 
