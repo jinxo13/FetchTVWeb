@@ -1,7 +1,9 @@
 """Logos from Dispatcharr, for IPTV channels the box has none of: it looks for a file by the channel's name, which
 few of them have."""
+import ipaddress
 import logging
 import re
+import socket
 import threading
 import time
 from urllib.parse import urljoin, urlsplit
@@ -18,26 +20,48 @@ ENDING = ' iptv'  # what Setup adds to a channel's name, unless told otherwise
 KEPT_SEC, RETRY_SEC = 3600, 300
 TIMEOUT_SEC = 10
 MAX_LIST, MAX_PICTURE = 20_000_000, 2_000_000
+MAX_MOVES = 3  # times a logo's address may send on to another
+
+_session = requests.Session()
+_session.trust_env = False  # never through a proxy
 
 _listing = threading.Lock()
 _list: dict = {'address': '', 'until': 0.0, 'logos': {}}
 _pictures: dict = {}  # by where they came from: (picture, type), or None, and until when
 
 
-def _read(url: str, limit: int) -> bytes | None:
+def _public(host: str) -> bool:
+    """Whether every address of a host is on the internet, not this computer or the home network"""
     try:
-        with requests.get(url, timeout=TIMEOUT_SEC, stream=True) as answer:
-            if answer.status_code != 200:
+        found = [item[4][0] for item in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)]
+    except (OSError, UnicodeError):
+        return False
+    return bool(found) and all(ipaddress.ip_address(ip.split('%')[0]).is_global for ip in found)
+
+
+def _read(url: str, limit: int, home: str) -> bytes | None:
+    """What is at an address: Dispatcharr's own (home), or one on the internet. A playlist can name any address, so
+    nothing else on the home network is asked."""
+    try:
+        for _ in range(MAX_MOVES + 1):
+            where = urlsplit(url)
+            if where.scheme not in ('http', 'https') or not (where.netloc == home or _public(where.hostname or '')):
                 return None
-            body = b''
-            for part in answer.iter_content(65536):
-                body += part
-                if len(body) > limit:
+            with _session.get(url, timeout=TIMEOUT_SEC, stream=True, allow_redirects=False) as answer:
+                if answer.is_redirect:
+                    url = urljoin(url, answer.headers['location'])
+                    continue
+                if answer.status_code != 200:
                     return None
-            return body
-    except requests.RequestException as error:
-        logger.info('No logo from %s: %s', urlsplit(url).hostname, type(error).__name__)
-        return None
+                body = b''
+                for part in answer.iter_content(65536):
+                    body += part
+                    if len(body) > limit:
+                        return None
+                return body
+    except (requests.RequestException, ValueError) as error:  # ValueError: an address that makes no sense
+        logger.info('No logo: %s', type(error).__name__)
+    return None
 
 
 def _names(playlist: str) -> dict:
@@ -59,7 +83,7 @@ def _logos(address: str) -> dict:
         if _list['address'] != address or time.monotonic() >= _list['until']:
             try:
                 resolve_home(urlsplit(address).hostname or '')
-                body = _read(address + '/output/m3u', MAX_LIST)
+                body = _read(address + '/output/m3u', MAX_LIST, urlsplit(address).netloc)
             except (TvheadendError, ValueError):
                 body = None
             _list.update(address=address, until=time.monotonic() + (KEPT_SEC if body else RETRY_SEC),
@@ -69,20 +93,24 @@ def _logos(address: str) -> dict:
 
 def find(channel_name: str) -> tuple | None:
     """(picture, type) of the logo Dispatcharr has for a channel of that name, or None"""
-    address = setup_checks.choices()['dispatcharr_url']
+    chosen = setup_checks.choices()
+    address = chosen['dispatcharr_url']
     if not address:
         return None
     name = channel_name.strip().casefold()
     logos = _logos(address)
-    url = logos.get(name) or logos.get(name.removesuffix(ENDING))
+    # the name as it is on the box, then without what Setup added to it
+    endings = (ENDING, ' ' + chosen['name_ending'].casefold())
+    url = next((logos[each] for each in (name, *(name.removesuffix(ending) for ending in endings)) if each in logos), '')
     if not url:
         return None
-    url = urljoin(address + '/', url)
-    if urlsplit(url).scheme not in ('http', 'https'):
+    try:
+        url = urljoin(address + '/', url)
+    except ValueError:
         return None
     picture, until = _pictures.get(url, (None, 0.0))
     if time.monotonic() >= until:
-        body = _read(url, MAX_PICTURE)
+        body = _read(url, MAX_PICTURE, urlsplit(address).netloc)
         kind = image_type(body) if body else None
         picture = (body, kind) if kind else None
         _pictures[url] = picture, time.monotonic() + (KEPT_SEC if picture else RETRY_SEC)

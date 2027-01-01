@@ -42,8 +42,6 @@ SETUP_SCRIPT = './setup.sh'
 NO_ANSWER, NO_ADDRESS = 'no answer', 'no address'
 NO_SOURCE = 'no source'  # no IPTV source of the user's own yet
 NOT_LISTED = ('no listings by choice', 'listings omitted')  # video without programme listings, as meant
-# what setup.sh was told of the source of IPTV channels, for one who has chosen nothing here yet
-INSTALLED = {'playlist': 'existing', 'dispatcharr': 'build', 'own-dispatcharr': 'build'}
 OWN_LISTINGS, MANUAL_LISTINGS = 'own', 'manual'  # whose the listings in the guide are, beside a Dispatcharr's address
 FAILED_LISTINGS = 'failed'  # those of the source in use could not be read: what is there is another's
 _saving = threading.Lock()
@@ -68,6 +66,7 @@ def choices() -> dict:
             'iptv_no_listings': kept.get('iptv_no_listings') is True,  # carrying on without listings was chosen
             'iptv_verified': _count(kept.get('iptv_verified')),  # channels an admin login last saw on the box
             'listings_for': str(kept.get('listings_for') or ''),
+            'name_ending': str(kept.get('name_ending') or ''),  # what was added to the IPTV channels' names
             'profile': str(kept.get('profile') or ''),  # the Dispatcharr channel profile to take, if not all channels
             'guide_seen': str(kept.get('guide_seen') or ''),  # the box whose TV was said to show the guide
             'guide_restored': str(kept.get('guide_restored') or '')}  # and the one put back to its own guide
@@ -135,7 +134,7 @@ def _said_of_iptv(given: dict) -> dict:
     said = {name: given[name] is True for name in ('iptv_confirmed', 'iptv_no_listings') if name in given}
     if 'iptv_verified' in given:
         said['iptv_verified'] = _count(given['iptv_verified'])
-    for name in ('listings_for', 'profile'):
+    for name in ('listings_for', 'profile', 'name_ending'):
         if name in given:
             said[name] = str(given[name] or '').strip()
             if len(said[name]) > 200:
@@ -545,11 +544,9 @@ def _have(chosen: dict, actual: str) -> dict:
     """What the user has and wants: what they said, or else what is most likely"""
     addresses = any(chosen[name] for name in ADDRESSES)
     box_type = chosen['box'] or actual
-    # what setup.sh was told goes first: saving the relay's address for a playlist does not make it Dispatcharr's
-    iptv = chosen['iptv'] or INSTALLED.get(os.getenv('IPTV_SOURCE', '').strip()) or ('build' if addresses else 'none')
+    iptv = chosen['iptv'] or ('build' if addresses else 'none')
     # one who has set IPTV up and said nothing of the guide has it in one that holds those channels
-    wanted = iptv != 'none' or os.getenv('PHOENIX_GUIDE', '').strip() == 'yes'  # as setup.sh was told
-    have = {'box': box_type, 'epg': chosen['epg'] or ('setup' if wanted else 'standard'),
+    have = {'box': box_type, 'epg': chosen['epg'] or ('standard' if iptv == 'none' else 'setup'),
             'pictures': chosen['pictures'] or _pictures_now(), 'iptv': iptv}
     if box_type == saved_connection.FETCH:  # only Phoenix can have another guide or IPTV: the choices are kept for it
         have.update(epg='standard', iptv='none')

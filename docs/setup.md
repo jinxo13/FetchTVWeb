@@ -4,9 +4,18 @@ New here? Follow [Step by step](guide.md). This page is for other ways to run it
 
 ## Running the web client
 
-[`./setup.sh`](../setup.sh) does all of this for Docker Compose, on Linux, a Mac or Windows with WSL. It checks Docker, asks
-for what is missing from `.env`, builds and starts the app, and looks for your box. It keeps what is set already, so run it
-again to add something, such as IPTV channels. To change an answer, run `./setup.sh change`.
+[`./setup.sh`](../setup.sh) does all of this for Docker Compose, on Linux, a Mac or Windows with WSL. It checks Docker,
+fills in `.env`, builds and starts the app with the enhancer and the IPTV relay, and looks for your box. It asks nothing
+unless it cannot tell this computer's address; the rest is set up on the app's Setup page. It keeps what is set already.
+
+| Command | Does |
+|---|---|
+| `./setup.sh` | Sets up, with a password made for you |
+| `./setup.sh change` | Asks for your own password, or another address |
+| `./setup.sh dispatcharr` | Installs Dispatcharr too, which the app cannot do |
+
+To remove a Dispatcharr installed that way, run `docker compose --profile dispatcharr rm -sf dispatcharr` and take
+`dispatcharr` out of `COMPOSE_PROFILES` in `.env`. Its data is kept.
 
 To do it by hand, run these commands from the repository root. Copy [.env.example](../.env.example) to `.env`
 and set a password for the web client in it; the rest of the file is optional. Keep `.env` out of version control.

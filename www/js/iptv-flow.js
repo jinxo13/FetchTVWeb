@@ -16,7 +16,7 @@ const iptvFlowElement = {
     components: {FlowStep: flowStep, DispatcharrSetup: dispatcharrSetup().dispatcharrSetupElement,
         IptvSetup: iptvSetup().iptvSetupElement, PlaylistSource: playlistSource().playlistSourceElement},
     // status: what the Setup page's check found
-    props: {status: Object, custom: Boolean, usualDispatcharr: String, usualRelay: String},
+    props: {status: Object, custom: Boolean, usualDispatcharr: String, usualRelay: String, login: Object},
     emits: ['changed'],
     data() {
         return {dispatcharr: {}, relay: {}, noLogin: false, skipListings: false, adding: false, listingsError: '',
@@ -185,7 +185,7 @@ const iptvFlowElement = {
       </FlowStep>
       <IptvSetup ref="setup" :custom="custom" :dispatcharr-url="status.dispatcharr_url" :relay-url="status.relay_url" :usual="usualRelay"
                  :current="current" :done="done" :confirmed="!!found.confirmed" :no-listings="noListings"
-                 :profile="custom ? '' : status.profile"
+                 :profile="custom ? '' : status.profile" :login="login"
                  @flags="relay = $event" @confirm="confirm" @changed="$emit('changed')" />
       <div v-if="current > 8" class="alert alert-success py-2 mt-2 mb-0" id="iptvDone">Your IPTV channels are on your box. To add
         more, go to step {{ custom ? 3 : 6 }} and press Show channels.</div>

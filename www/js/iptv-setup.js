@@ -52,13 +52,14 @@ const iptvSetupElement = {
     components: {FlowStep: flowStep, JobProgress: jobProgress, AdminLogin: adminLogin},
     // steps 5 to 8 of the IPTV path, which says which is to be done now
     props: {custom: Boolean, dispatcharrUrl: String, relayUrl: String, usual: String, current: Number, done: Object,
-        confirmed: Boolean, noListings: Boolean, profile: String},
+        confirmed: Boolean, noListings: Boolean, profile: String,
+        login: Object},  // the admin login given, kept by the page while another area is looked at
     emits: ['changed', 'flags', 'confirm'],
     data() {
         return {dispatcharr_url: this.dispatcharrUrl || '',
             relay_url: this.relayUrl || this.usual,
-            ready: false, saved: {}, filter: '', channels: null, chosen: {}, ending: 'IPTV', without: false, user: '', password: '',
-            askLogin: false, job: null, busy: '', error: '', trial: '', trouble: '', listed: false, SAID, STEPS};
+            ready: false, saved: {}, filter: '', channels: null, chosen: {}, ending: 'IPTV', without: false,
+            user: this.login?.user || '', password: this.login?.password || '', askLogin: !!this.login?.password, job: null, busy: '', error: '', trial: '', trouble: '', listed: false, SAID, STEPS};
     },
     watch: {
         flags: {
@@ -236,6 +237,9 @@ const iptvSetupElement = {
         },
         /** Shows the job, and keeps asking while it runs */
         follow(job) {
+            if (this.gone) {
+                return null;
+            }
             const ran = this.job?.running;
             this.job = job;
             clearTimeout(this.timer);
@@ -251,7 +255,7 @@ const iptvSetupElement = {
             const found = await this.ask('poll', 'setup/iptv');
             if (found) {
                 await this.follow(found.job);
-            } else if (this.job?.running) {
+            } else if (this.job?.running && !this.gone) {
                 this.timer = setTimeout(() => this.poll(), POLL_MS);
             }
         },
@@ -260,7 +264,11 @@ const iptvSetupElement = {
         return this.load();
     },
     unmounted() {
+        this.gone = true;  // an answer still on its way starts nothing
         clearTimeout(this.timer);
+        if (this.askLogin && this.login) {
+            Object.assign(this.login, {user: this.user, password: this.password});
+        }
     },
     template: `
     <div>

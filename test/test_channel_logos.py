@@ -30,7 +30,7 @@ def tearDownModule():
 
 
 def reply(body=b'', status=200):
-    answer = MagicMock(status_code=status)
+    answer = MagicMock(status_code=status, is_redirect=False)
     answer.__enter__.return_value = answer
     answer.iter_content.return_value = iter([body])
     return answer
@@ -45,7 +45,7 @@ class LogoTests(unittest.TestCase):
         self.enterContext(patch.object(channel_logos, 'resolve_home'))
         self.files = {f'{DISPATCHARR}/output/m3u': PLAYLIST.encode(), f'{DISPATCHARR}/logos/1': PNG,
                       f'{DISPATCHARR}/logos/2': b'<html>'}
-        self.get = self.enterContext(patch.object(requests, 'get', side_effect=lambda url, **_:
+        self.get = self.enterContext(patch.object(channel_logos._session, 'get', side_effect=lambda url, **_:
                                                   reply(self.files[url]) if url in self.files else reply(status=404)))
         setup_checks.choose({'dispatcharr_url': DISPATCHARR})
 
@@ -71,6 +71,32 @@ class LogoTests(unittest.TestCase):
     def test_too_big_a_picture_is_left(self):
         self.files[f'{DISPATCHARR}/logos/1'] = PNG + b'x' * channel_logos.MAX_PICTURE
         self.assertIsNone(channel_logos.find('Harbour News'))
+
+    def test_by_name_without_an_ending_of_ones_own(self):
+        setup_checks.choose({'name_ending': 'NET'})
+        self.assertEqual(channel_logos.find('Harbour News NET'), (PNG, 'image/png'))
+
+    def test_only_dispatcharr_and_the_internet_are_asked(self):
+        setup_checks.choose({'dispatcharr_url': DISPATCHARR})
+        for address in ('http://192.168.1.10/x', 'http://127.0.0.1/x', 'http://[bad'):
+            with self.subTest(address):
+                channel_logos._list.update(address=DISPATCHARR, until=float('inf'), logos={'a': address})
+                channel_logos._pictures.clear()
+                self.assertIsNone(channel_logos.find('A'))
+        self.assertEqual(self.get.call_count, 0)
+
+    def test_a_logo_moved_to_the_home_network_is_not_followed(self):
+        moved = reply()
+        moved.is_redirect, moved.headers = True, {'location': 'http://192.168.1.10/x'}
+        public = reply(PNG)
+        self.get.side_effect = [moved, public]
+        channel_logos._list.update(address=DISPATCHARR, until=float('inf'), logos={'a': f'{DISPATCHARR}/logos/9'})
+        self.assertIsNone(channel_logos.find('A'))
+        self.assertEqual(self.get.call_count, 1)
+        channel_logos._pictures.clear()
+        moved.headers = {'location': 'http://1.1.1.1/x'}
+        self.get.side_effect = [moved, public]
+        self.assertEqual(channel_logos.find('A'), (PNG, 'image/png'))
 
     def test_the_logo_route_falls_back_to_it(self):
         backend = Mock()

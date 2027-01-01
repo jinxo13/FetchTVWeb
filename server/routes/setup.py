@@ -138,11 +138,15 @@ def iptv_add():
         given = _given()
         uuids = given.get('uuids')
         body = {**_options(given), **relay_setup.box(given), 'uuids': uuids}
+        job = relay_setup.call('/setup/jobs', body)  # refused: what was known still holds
         if isinstance(uuids, list) and len(uuids) == 1:
             setup_checks.choose({'iptv_confirmed': False})  # another one to try: not seen to work yet
         if setup_checks.choices().get('iptv_verified'):  # more are being added than were counted
             setup_checks.choose({'iptv_verified': 0})
-        return relay_setup.call('/setup/jobs', body)
+        ending = str(given.get('add_to_name') or '')
+        if ending and ending != 'none':  # for finding their logos by name
+            setup_checks.choose({'name_ending': ending[:50]})
+        return job
 
     return _relay(work)
 

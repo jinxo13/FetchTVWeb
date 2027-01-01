@@ -372,7 +372,7 @@ const setupElement = {
                               :dispatcharr-url="status.have.iptv === 'build' ? '' : status.dispatcharr_url"
                               :hide-iptv="status.have.iptv !== 'none'" :stage="guideStage(current.step)" />
                   <IptvFlow v-else-if="current.id === 'iptv'" :key="status.have.iptv" :custom="status.have.iptv === 'existing'" :status="status"
-                            :usual-dispatcharr="address('dispatcharr')" :usual-relay="address('relay')" @changed="load" />
+                            :usual-dispatcharr="address('dispatcharr')" :usual-relay="address('relay')" :login="admin" @changed="load" />
                 </div>
                 <button v-if="current.step.optional && current.step.state !== 'ok'" type="button" class="btn btn-sm btn-link skip ps-0"
                         @click="skip(current.step)">{{ current.step.state === 'skipped' ? 'Do not skip' : 'Skip' }}</button>

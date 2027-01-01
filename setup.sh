@@ -1,7 +1,9 @@
 #!/bin/sh
-# Sets up FetchTVWeb: checks Docker, asks a few questions, fills in .env, starts it and looks for your box.
-# Run it again at any time: it keeps what is set already, and asks only for what is missing.
-# ./setup.sh change asks which answers to give again.
+# Sets up FetchTVWeb: checks Docker, fills in .env, starts it and looks for your box. It asks nothing, unless it cannot
+# tell this computer's address. Everything else is set up on the app's Setup page.
+# Run it again at any time: it keeps what is set already.
+# ./setup.sh change       to choose your own password, or another address
+# ./setup.sh dispatcharr  to install Dispatcharr here too, for IPTV channels (the app cannot install it)
 set -e
 umask 077  # what it writes holds passwords
 cd "$(dirname "$0")"
@@ -86,8 +88,8 @@ free_port() {
 }
 
 case "$*" in
-    '' | change) ;;
-    *) stop "Run ./setup.sh to set up FetchTVWeb, or ./setup.sh change to change an answer." ;;
+    '' | change | dispatcharr) ;;
+    *) stop "Run ./setup.sh to set up FetchTVWeb, ./setup.sh change for another password or address, or ./setup.sh dispatcharr to install Dispatcharr." ;;
 esac
 
 # ---- Docker ----
@@ -107,44 +109,20 @@ if [ ! -f .env ]; then
 fi
 chmod 600 .env  # it holds passwords
 
-# ---- changing answers: one to change is taken out, so that it is asked for below ----
-# change QUESTION NAME...: asks whether to change these settings, if any is set
-change() {
-    question=$1 set=''
-    shift
-    for name in "$@"; do set=$set$(setting "$name"); done
-    [ -n "$set" ] || return 0
-    ask "Change $question? [y/N]"
-    case $answer in [Yy]*) for name in "$@"; do forget "$name"; done ;; esac
-}
-
-before=''
+before=$(cat .env)
 old_bound=$(setting BIND_ADDRESS)
 old_profiles=$(setting COMPOSE_PROFILES)
 # had SERVICE: whether this setup runs it already
 had() { case ,$old_profiles, in *,"$1",*) return 0 ;; *) return 1 ;; esac; }
-if [ "$*" = change ]; then
-    before=$(cat .env)
-    put_back() { printf '%s\n' "$before" > .env; }
-    trap put_back EXIT  # unless it gets to the end of the questions
-    trap 'exit 130' INT TERM
-    say
-    change "the password" WEB_PASSWORD
-    change "this computer's address, or the TV guide for Phoenix" HOME_NETWORK BIND_ADDRESS PHOENIX_GUIDE
-    change "IPTV channels" COMPOSE_PROFILES IPTV_SOURCE
-fi
+put_back() { printf '%s\n' "$before" > .env; }
 
-# ---- the questions ----
-made=''
-if [ -z "$(setting WEB_PASSWORD)" ]; then
+# choose_password: asks for one, or makes one on Enter
+choose_password() {
     say
     say "Choose a password for FetchTVWeb, 12 characters or more. Or press Enter to have one made for you."
     while :; do
         ask_secret "Password:"
-        if [ -z "$answer" ]; then
-            made="$(random_text 5)-$(random_text 5)-$(random_text 5)"
-            answer=$made
-        fi
+        [ -n "$answer" ] || return 0
         # other characters mean something in .env
         if printf '%s' "$answer" | LC_ALL=C grep -q '[^A-Za-z0-9 _.,!@%+:/?*=~^-]'; then
             say "Use only letters, numbers, spaces and . , ! @ % + : / ? * = ~ ^ _ -"
@@ -153,91 +131,76 @@ if [ -z "$(setting WEB_PASSWORD)" ]; then
         elif [ "$answer" != "$(printf '%s' "$answer" | sed 's/^ *//; s/ *$//')" ]; then
             say "It cannot start or end with a space."
         else
-            break
+            keep WEB_PASSWORD "$answer"
+            return 0
         fi
     done
-    keep WEB_PASSWORD "$answer"
+}
+
+# ---- changing answers ----
+own_choice=''  # an address is to be asked for, not just taken
+if [ "$*" = change ]; then
+    trap put_back EXIT  # unless it gets to the end of the questions
+    trap 'exit 130' INT TERM
+    ask "Change the password? [y/N]"
+    case $answer in [Yy]*) forget WEB_PASSWORD; choose_password ;; esac
+    ask "Change this computer's address? [y/N]"
+    case $answer in [Yy]*) forget BIND_ADDRESS; forget HOME_NETWORK; own_choice=yes ;; esac
+fi
+
+# ---- a password, the keys and this computer's address ----
+made=''
+if [ -z "$(setting WEB_PASSWORD)" ]; then
+    made="$(random_text 5)-$(random_text 5)-$(random_text 5)"
+    keep WEB_PASSWORD "$made"
 fi
 [ -n "$(setting SECRET_KEY)" ] || keep SECRET_KEY "$(random_text 48)"
 [ -n "$(setting SETUP_TOKEN)" ] || keep SETUP_TOKEN "$(random_text 48)"  # lets the Setup page set up the other parts
 
+new_guide=''
 address=$(own_address)
 is_home_address "$address" || address=''
-if [ -z "$(setting HOME_NETWORK)" ] && [ -z "$(setting BIND_ADDRESS)" ]; then
-    say
-    say "This computer's address on your home network tells FetchTVWeb where to look for your box."
-    ask_address
-    [ -z "$address" ] || keep HOME_NETWORK "${address%.*}.0/24"
-fi
-
-new_guide=''
-if [ -z "$(setting BIND_ADDRESS)" ]; then
-    say
-    say "Do you have a Phoenix box, or another player, that should get a TV guide with pictures?"
-    ask "A Fetch box does not need it. [y/N]"
-    case $answer in
-        [Yy]*)
-            network=$(setting HOME_NETWORK)
-            # not the address found, when it is not on the network given before
-            if [ -z "$address" ] || [ "${address%.*}" != "${network%.*}" ]; then
-                address=''
-                say "It needs this computer's address on your home network."
-                ask_address
-            fi
-            if [ -n "$address" ]; then 
-                keep BIND_ADDRESS "$address"
-                keep PHOENIX_GUIDE yes  # the Setup page starts from it
-                [ "$address" = "$old_bound" ] || new_guide=yes  # its port is its own already, at the same address
-            fi
-            ;;
-    esac
-fi
-
-# ---- IPTV channels, for a Phoenix box ----
-new_iptv=''
 bound=$(setting BIND_ADDRESS)
-if [ -n "$bound" ] && [ -z "$(setting COMPOSE_PROFILES)" ] && [ -z "$(setting IPTV_SOURCE)" ]; then
-    say
-    say "Do you want IPTV (internet) channels on your Phoenix box? You can run this again later."
-    say "  1) No, or not yet"
-    say "  2) Yes, from my own playlist or Xtream login"
-    say "  3) Yes, from the Dispatcharr I have already"
-    say "  4) Yes, and install Dispatcharr here to gather them (about 3 GB to download, over 1 GB of memory)"
-    while :; do
-        ask "Choose 1 to 4 [1]:"
-        case $answer in
-            '' | 1 | [Nn]*) source='' ;;
-            2) source=playlist ;;
-            3) source=own-dispatcharr ;;
-            4) source=dispatcharr ;;
-            *) say "Type 1, 2, 3 or 4."; continue ;;
-        esac
-        break
-    done
-    if [ -n "$source" ]; then
-        keep IPTV_SOURCE "$source"  # the Setup page starts from it
-        profiles=''
-        relay_port=$(setting RELAY_PORT)
-        if had relay; then
-            profiles=relay
-        elif [ "$(curl -s --noproxy '*' --max-time 3 "http://$bound:${relay_port:-5007}/health" || true)" = ok ]; then
-            say "A relay answers already at http://$bound:${relay_port:-5007}, so that one is used."
-        else
-            profiles=relay
-        fi
-        [ "$source" != dispatcharr ] || profiles=$profiles${profiles:+,}dispatcharr
-        [ -z "$profiles" ] || { keep COMPOSE_PROFILES "$profiles"; new_iptv=$profiles; }
+if [ -z "$bound" ]; then
+    network=$(setting HOME_NETWORK)
+    # not the address found, when it is not on the network given before
+    [ -z "$network" ] || [ "${address%.*}" = "${network%.*}" ] || address=''
+    if [ -z "$address" ] || [ -n "$own_choice" ]; then
+        say
+        say "What is this computer's address on your home network? Your TV and your box use it."
+        ask_address
+    fi
+    if [ -n "$address" ]; then
+        bound=$address
+        keep BIND_ADDRESS "$bound"
+        [ -n "$network" ] || keep HOME_NETWORK "${bound%.*}.0/24"
+        [ "$bound" = "$old_bound" ] || new_guide=yes  # its port is its own already, at the same address
     fi
 fi
 
-[ -z "$before" ] || trap - EXIT
-
-# IPTV that is no longer wanted is stopped: compose leaves running what no profile names. Its settings are kept.
-for service in relay dispatcharr; do
-    case ,$old_profiles, in *,$service,*) ;; *) continue ;; esac
-    case ,$(setting COMPOSE_PROFILES), in *,$service,*) continue ;; esac
-    docker compose --profile "$service" rm -sf "$service" >/dev/null 2>&1 || say "Stop it by hand: docker compose --profile $service rm -sf $service"
-done
+# ---- the parts for IPTV, which the app sets up ----
+# add SERVICE: has compose run it too
+add() {
+    profiles=$(setting COMPOSE_PROFILES)
+    case ,$profiles, in *,"$1",*) return 0 ;; esac
+    keep COMPOSE_PROFILES "$profiles${profiles:+,}$1"
+    new_iptv="$new_iptv $1"
+}
+new_iptv=''
+if [ -n "$bound" ] && ! had relay; then
+    relay_port=$(setting RELAY_PORT)
+    if [ "$(curl -s --noproxy '*' --max-time 3 "http://$bound:${relay_port:-5007}/health" || true)" = ok ]; then
+        say "A relay answers already at http://$bound:${relay_port:-5007}, so that one is used."
+    else
+        add relay
+    fi
+fi
+if [ "$*" = dispatcharr ]; then
+    [ -n "$bound" ] || stop "Dispatcharr needs this computer's address. Give it with ./setup.sh change, then run this again."
+    say "Installing Dispatcharr: about 3 GB to download, and over 1 GB of memory to run."
+    add dispatcharr
+fi
+trap - EXIT
 
 # ---- start it ----
 to_check=''  # the ports that it does not have yet, so they have to be free
@@ -247,8 +210,8 @@ elif [ -n "$new_guide" ]; then
     to_check='EPG_PORT:5006'
 fi
 # not for one that runs already: it is what answers on its port
-case $new_iptv in *relay*) had relay || to_check="$to_check RELAY_PORT:5007" ;; esac
-case $new_iptv in *dispatcharr*) had dispatcharr || to_check="$to_check DISPATCHARR_PORT:9191" ;; esac
+case $new_iptv in *relay*) to_check="$to_check RELAY_PORT:5007" ;; esac
+case $new_iptv in *dispatcharr*) to_check="$to_check DISPATCHARR_PORT:9191" ;; esac
 if [ -n "$to_check" ]; then
     for each in $to_check; do
         name=${each%:*} wanted=$(setting "${each%:*}")
@@ -266,16 +229,15 @@ say
 say "Building and starting. The first time takes a few minutes…"
 if ! ./restart.sh > setup.log 2>&1; then
     tail -n 20 setup.log >&2
-    if [ -n "$before" ]; then
+    if [ "$*" != '' ]; then
         put_back
         ./restart.sh >> setup.log 2>&1 || true
-        stop "It did not start, so your earlier answers are back. All of what was said is in setup.log"
+        stop "It did not start, so things are as they were. All of what was said is in setup.log"
     fi
     if [ -n "$new_guide" ]; then
         bad=$(setting BIND_ADDRESS)
-        forget BIND_ADDRESS  # so that it is asked for again
-        forget PHOENIX_GUIDE
-        say "If that is about $bad, it may not be this computer's address. Run this again to give another."
+        forget BIND_ADDRESS
+        say "If that is about $bad, it may not be this computer's address. Run ./setup.sh change to give another."
     fi
     stop "It did not start. All of what was said is in setup.log"
 fi
@@ -307,13 +269,6 @@ if [ -n "$port" ]; then
 else
     say "FetchTVWeb is ready, at the address your reverse proxy gives it."
 fi
-guide=$(setting PUBLIC_URL)
-if [ -z "$guide" ] && [ -n "$bound" ]; then
-    port=$(setting EPG_PORT)
-    guide="http://$bound:${port:-5006}"
-fi
-[ -z "$guide" ] || say "The TV guide for your player: ${guide%/}/guide.xml (once an area is chosen on the Setup page)"
 [ -z "$made" ] || say "Your password is: $made   (kept in .env as WEB_PASSWORD)"
-say "Log in, then open Setup (Connect my box, or Settings > Check my setup): it leads you through the rest."
+say "Log in and press Connect my box: everything else is set up there."
 say "Each step is also written out: $steps"
-say "To change an answer later: ./setup.sh change"

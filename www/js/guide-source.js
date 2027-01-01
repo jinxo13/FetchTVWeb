@@ -142,8 +142,8 @@ const guideSourceElement = {
         <p class="form-text mt-0">This is the guide EPG-Art-Enhancer will use.</p>
         </template>
         <div v-if="!source.can_change" class="alert alert-info py-2 mb-0" id="noAddress">To have a guide, run
-          <code>./setup.sh</code> again on this server and say yes to it. Or set <code>BIND_ADDRESS</code> in <code>.env</code>
-          to this server's address, then run <code>./restart.sh</code>.</div>
+          <code>./setup.sh change</code> on this server and give its address. Or set <code>BIND_ADDRESS</code> in
+          <code>.env</code> to it, then run <code>./restart.sh</code>.</div>
         <template v-else>
           <template v-if="!ownGuide">
             <label class="form-label" for="guideName">Guide</label>

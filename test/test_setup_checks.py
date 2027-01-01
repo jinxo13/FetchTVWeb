@@ -459,24 +459,6 @@ class RouteTests(Case):
         self.assertEqual((reply.status_code, 'address' in reply.get_json()['error']), (400, True))
 
 
-class InstalledTests(Case):
-    def test_what_setup_was_told_holds_once_the_relay_address_is_saved(self):
-        self.save(PHOENIX)
-        with patch.dict('os.environ', {'IPTV_SOURCE': 'playlist'}):
-            for given in ({}, {'relay_url': 'http://192.0.2.10:5007'}):
-                setup_checks.choose(given)
-                self.assertEqual(setup_checks._have(setup_checks.choices(), 'phoenix')['iptv'], 'existing')
-            setup_checks.choose({'iptv': 'build'})  # what is said on the page goes before it
-            self.assertEqual(setup_checks._have(setup_checks.choices(), 'phoenix')['iptv'], 'build')
-
-
-class GuideWantedTests(Case):
-    def test_the_guide_asked_for_in_setup_is_the_one_started_from(self):
-        for told, expected in (('', 'standard'), ('yes', 'setup')):
-            with self.subTest(told), patch.dict('os.environ', {'PHOENIX_GUIDE': told, 'IPTV_SOURCE': ''}):
-                self.assertEqual(setup_checks._have(setup_checks.choices(), 'phoenix')['epg'], expected)
-
-
 class TurnedOffTests(Case):
     def test_turning_iptv_off_leaves_the_guide_as_it_was(self):
         setup_checks.choose({'relay_url': 'http://192.0.2.10:5007'})  # IPTV set up, nothing said of the guide

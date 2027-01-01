@@ -65,18 +65,10 @@ cd FetchTVWeb
 ./setup.sh
 ```
 
-It asks for:
+It asks nothing, unless it cannot tell this computer's address on your network. At the end it shows the address to open
+and **your password**, made for you: write it down. Everything else is set up in the app.
 
-1. **A password** for FetchTVWeb. Press Enter to have one made. What you type is not shown.
-2. **This computer's address.** Press Enter if the one shown is right.
-3. **Whether a Phoenix box should get a TV guide with pictures.** Say `n` for a Fetch box.
-4. With Phoenix: **whether you want IPTV channels, and from where**: none, your own playlist or Xtream login, your own
-   Dispatcharr, or a Dispatcharr installed here. Only the last one is a large download.
-
-At the end it shows the address to open.
-
-**Made a mistake?** In the `FetchTVWeb` folder, run `./setup.sh change`. It asks which answers to give again, and keeps the
-others. If you stopped part way, run `./setup.sh` again: it asks only for what is missing.
+**Want your own password, or the wrong address shown?** In the `FetchTVWeb` folder, run `./setup.sh change`.
 
 ## 2. Connect your box
 
@@ -159,7 +151,7 @@ For a wrong one, open the programme and use **Wrong match?**
 *Phoenix only, and optional.* This gives the guide on the TV pictures too.
 
 On the Setup page, choose the **Enhanced** TV guide and open **TV guide**. It is two steps: **Choose the guide for your area**,
-then **Show it on your TV**. A finished step can be opened again. If it asks you to run `./setup.sh`, do that and say `y` to the guide.
+then **Show it on your TV**. A finished step can be opened again. If it asks you to run `./setup.sh change`, do that and give the address.
 
 ![The enhanced TV guide on the Setup page, numbered as the steps below](../screenshots/guide_tv_guide.png)
 
@@ -213,9 +205,10 @@ Listings alone do not give you a channel to watch.
 ### Before you start
 
 - Do [step 4](#4-put-the-guide-on-the-tv) first.
-- Run `./setup.sh` (or `./setup.sh change`) and say where your IPTV channels come from. It starts the
-  [relay](https://github.com/jinxo13/dispatcharr-tvheadend-relay), which passes the video to Phoenix, and, only if you
-  ask for it, [Dispatcharr](https://github.com/Dispatcharr/Dispatcharr), which gathers the channels.
+- The [relay](https://github.com/jinxo13/dispatcharr-tvheadend-relay), which passes the video to Phoenix, is already
+  running: `./setup.sh` started it.
+- [Dispatcharr](https://github.com/Dispatcharr/Dispatcharr), which gathers the channels, is needed only for the
+  **Dispatcharr** choice. If you have none, run `./setup.sh dispatcharr` to install it.
 - Dispatcharr is a large program: about 3 GB to download, and more than 1 GB of memory while it runs.
 - Do it while nothing is being recorded.
 
@@ -306,8 +299,7 @@ Keep FetchTVWeb as it is. Its address, password and TMDB key stay the same.
 That is all you need. If you also want them:
 
 - **The remote control:** under **Your box** on the Setup page, press **Show a code on the TV** and type the code.
-- **Artwork on the TV:** in the `FetchTVWeb` folder, run `./setup.sh` and say `y` to the TV guide. Then do
-  [step 4](#4-put-the-guide-on-the-tv).
+- **Artwork on the TV:** do [step 4](#4-put-the-guide-on-the-tv).
 - **IPTV channels:** do [step 5](#5-add-iptv-channels) after that.
 
 **To go back,** remove the Phoenix USB stick and restart the box. Then choose **Fetch** on the Setup page and press **Save** under **Your box**: your
@@ -322,7 +314,7 @@ with no addresses, names or keys, to send with a question.
 
 | It asks for | Use |
 |---|---|
-| FetchTVWeb's login page | The one from step 1. It is `WEB_PASSWORD` in the file `.env`. To change it, run `./setup.sh change` |
+| FetchTVWeb's login page | The one shown in step 1. It is `WEB_PASSWORD` in the file `.env`. To change it, run `./setup.sh change` |
 | Tvheadend, on the Setup page or when adding channels | The Tvheadend login made when Phoenix was installed |
 | `root@192.168.1.20's password` | The one for Phoenix's `root` user, chosen when you set up Phoenix |
 | PIN | The Fetch box's own |

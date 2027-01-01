@@ -114,6 +114,7 @@ const dispatcharrSetupElement = {
         return this.load();
     },
     unmounted() {
+        this.gone = true;  // an answer still on its way starts nothing
         clearTimeout(this.timer);
     },
     template: `
@@ -123,6 +124,8 @@ const dispatcharrSetupElement = {
         <form v-if="!info?.connected" @submit.prevent="logIn" id="dispatcharrLogin">
           <p class="small mb-2">{{ info?.has_login ? 'Log in to your Dispatcharr.' : 'Give its address and choose its admin login.' }}
             FetchTVWeb keeps its API key, not the password.</p>
+          <p class="small text-body-secondary mb-2" v-if="!info?.has_login" id="installDispatcharr">No Dispatcharr yet? Run
+            <code>./setup.sh dispatcharr</code> on the server to install it there.</p>
           <input class="form-control form-control-sm mb-1" id="dpAddress" v-model="url" aria-label="Dispatcharr address">
           <div class="row g-1 mb-1">
             <div class="col"><input class="form-control form-control-sm" id="dpUser" v-model="user" aria-label="Username" autocomplete="off"></div>

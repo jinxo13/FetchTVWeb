@@ -739,3 +739,43 @@ test('asks for an admin login inside the step that needs it, without calling it 
     assert.equal(page.root.querySelector('#listRest'), null);
     page.unmount();
 });
+
+const SAVED = {...FLOW, dispatcharr_url: IPTV.settings.source, relay_url: IPTV.settings.relay,
+    iptv: {on_box: 1, listings: true, confirmed: true}};
+const savedAs = (job) => ({settings: {source: IPTV.settings.source, relay: IPTV.settings.relay}, job});
+
+test('keeps the admin login given while another area is looked at', async () => {
+    const page = await open(SAVED, {'GET setup/dispatcharr': DP, 'GET setup/iptv': savedAs(IPTV.job),
+        'POST setup/iptv/channels': {ok: false, status: 422, json: {error: 'Tvheadend refused the login.'}}});
+    await pressed(page, '#menu-iptv');
+    const field = () => page.root.querySelector('#adminLogin input[type="password"]');
+    field().value = 'made-up';
+    field().dispatchEvent(new Event('input'));
+    await tick();
+    await go(page, 'summary');
+    await go(page, 'iptv');
+    assert.equal(field().value, 'made-up');
+    page.unmount();
+});
+
+test('asks nothing more of the relay once the IPTV area is left', async (t) => {
+    t.mock.timers.enable({apis: ['setTimeout']});
+    const replies = {'GET setup/dispatcharr': DP, 'GET setup/iptv': savedAs({...IPTV.job, running: true, total: 3, done: 1})};
+    const page = await open(SAVED, replies);
+    const settled = async () => {
+        for (let turn = 0; turn < 20; turn++) {
+            await tick();
+        }
+    };
+    page.root.querySelector('#menu-iptv').click();
+    await settled();
+    const asked = () => page.calls.filter((call) => call.path === 'setup/iptv').length;
+    t.mock.timers.tick(2000);  // a poll is on its way as the area is left
+    const before = asked();
+    page.root.querySelector('#menu-summary').click();
+    await settled();
+    t.mock.timers.tick(10000);
+    await settled();
+    assert.equal(asked(), before);
+    page.unmount();
+});
