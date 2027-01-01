@@ -186,7 +186,6 @@ const guideElement = defineComponent({
             return number ? number + ' · ' + name : name
         },
         getTime: utils.getTime,
-        setShowAll: store.setShowAllChannels,
         setFavouritesOnly: store.setFavouritesOnly,
         toggleFavourite(channel) {
             return store.setFavourite(utils.request, channel.id, !this.favourites.has(String(channel.id)))
@@ -404,12 +403,6 @@ const guideElement = defineComponent({
       <select v-if="!choice" v-model="regionFilter" class="form-select form-select-sm w-auto" aria-label="Region">
         <option v-for="region in regions" :value="region.id">{{ region.location }}</option>
       </select>
-      <div v-if="state.bestChannels?.channels?.length" class="form-check form-switch mb-0 small"
-           title="The box lists some channels several times (other transmitters, regions, HD and SD). Switched on, only the best one of each is shown.">
-        <input class="form-check-input" type="checkbox" role="switch" id="guideAllIds" :checked="!state.showAllChannels"
-               @change="setShowAll(!$event.target.checked)">
-        <label class="form-check-label" for="guideAllIds">Hide duplicate channels</label>
-      </div>
       <div class="btn-group btn-group-sm" role="group" aria-label="Kind of channel">
         <button v-for="btn in ['All', 'TV', 'HD', 'Radio']" type="button" @click="channelFilter = btn" :aria-pressed="channelFilter === btn"
                 :class="['btn', channelFilter === btn ? 'btn-primary' : 'btn-outline-secondary']">{{ btn }}</button>

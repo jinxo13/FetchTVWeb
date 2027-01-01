@@ -789,10 +789,8 @@ test('the guide shows one row per channel in number order, and every id when swi
     const rows = () => [...view.root.querySelectorAll('img.channel-logo')].map((i) => i.getAttribute('alt'));
     assert.deepEqual(rows(), ['ABC', '7', 'Radio']);
     assert.equal(view.root.querySelector('select[aria-label="Region"]'), null, 'no region to pick: the best are shown');
-    const all = view.root.querySelector('#guideAllIds');
-    assert.equal(all.checked, true, 'duplicates are hidden unless switched off');
-    all.checked = false;
-    all.dispatchEvent(new window.Event('change'));
+    assert.equal(view.root.querySelector('#guideAllIds'), null, 'the switch is on the Channels page alone');
+    store.setShowAllChannels(true);
     await tick();
     assert.deepEqual(rows(), ['Radio', '7 HD', '7', 'ABC']);
     assert.ok(view.root.querySelector('select[aria-label="Region"]'));

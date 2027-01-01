@@ -65,18 +65,11 @@ const channelElement = defineComponent({
                     .some((t) => (t || '').toLowerCase().includes(query)))
                 .sort((a, b) => (number(a) - number(b)) || a.name.localeCompare(b.name))
         },
-        bestKnown() {
-            return !!store.state.bestChannels?.channels?.length
-        },
-        showAll() {
-            return store.state.showAllChannels
-        },
         choice() {
             return store.channelChoice()
         }
     },
     methods: {
-        setShowAll: store.setShowAllChannels,
         setFavouritesOnly: store.setFavouritesOnly,
         /** The programme on a channel now, if the guide has it and it has not ended */
         programOn(channel) {
@@ -163,11 +156,6 @@ const channelElement = defineComponent({
                       :class="['btn', 'btn-sm', 'rounded-pill', 'favourites-only', favouritesOnly ? 'btn-warning' : 'btn-outline-secondary']"
                       @click="setFavouritesOnly(!favouritesOnly)">
                 <i class="bi bi-star-fill me-1" aria-hidden="true"></i>Favourites</button>
-            </div>
-            <div v-if="bestKnown" class="form-check form-switch small mb-2">
-              <input class="form-check-input" type="checkbox" role="switch" :id="elementId + 'All'"
-                     :checked="!showAll" @change="setShowAll(!$event.target.checked)">
-              <label class="form-check-label" :for="elementId + 'All'">Hide duplicate channels</label>
             </div>
           </div>
           <div class="modal-body pt-0">

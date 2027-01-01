@@ -227,8 +227,8 @@ The box lists most channels several times: the same station from other transmitt
 Only some of these ids are received where the box is. The guide, the channel list and booking show one id for each
 channel, and the **Channels** tab shows which one and why. The channel list on the Home tab (*Change channel*) shows
 only those, each with what is on it now, as the **Channels** tab does, whose play button watches a channel (on a Fetch box by recording what is on it, as
-**Watch live** does); its Radio button lists the radio stations. Switch off *Hide duplicate channels* (on the Channels tab, in the
-guide or in the channel list) to see them all.
+**Watch live** does); its Radio button lists the radio stations. Switch off *Hide duplicate channels* on the Channels tab to see them
+all there, in the guide and in the channel list.
 
 Without a scan the choice comes from the box's list: ids for your region first, then HD, then the lowest number. The
 region is worked out from the channels; pick it on the Channels tab if the guess is wrong.
