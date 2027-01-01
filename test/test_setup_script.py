@@ -1,6 +1,7 @@
 """setup.sh, run with stand-ins for docker, curl and ip, in a folder of its own"""
 import os
 import shutil
+import socket
 import subprocess
 import tempfile
 import unittest
@@ -91,6 +92,21 @@ class SetupScriptTests(unittest.TestCase):
                 self.installed(BUSY=busy)
                 found = self.settings()
                 self.assertEqual((found.get('EPG_PORT'), found.get('RELAY_PORT')), ports)
+
+    def test_a_port_that_takes_connections_and_says_nothing_is_in_use(self):
+        with socket.create_server(('127.0.0.1', 0)) as listening:  # accepted by the system, never answered
+            port = listening.getsockname()[1]
+            self.program('bin/curl', f'case "$*" in *127.0.0.1:{port}/*) exec {shutil.which("curl")} "$@" ;; *) exit 7 ;; esac')
+            (self.folder / '.env').write_text(f'FETCHTVWEB_PORT={port}\n')
+            self.assertIn(f'Port {port} is in use', self.installed())
+        self.assertEqual(self.settings()['FETCHTVWEB_PORT'], str(port + 1))
+
+    def test_ports_that_are_all_taken_end_the_search(self):
+        self.program('bin/curl', 'printf 0.001; exit 28')
+        status, said = self.run_it()
+        self.assertEqual(status, 1)
+        self.assertIn('No free port was found from 5002', said)
+        self.assertFalse((self.folder / 'started').exists())
 
     def test_after_a_failed_start_the_ports_are_looked_at_again(self):
         self.program('restart.sh', 'echo "Bind for 192.168.1.10:5007 failed: port is already allocated"; exit 1')

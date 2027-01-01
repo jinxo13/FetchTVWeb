@@ -69,7 +69,7 @@ cd FetchTVWeb
 ```
 
 It asks nothing, unless it cannot tell this computer's address on your network. At the end it shows the address to open
-and **your password**, made for you: write it down. Everything else is set up in the app.
+and **your password**, made for you: write it down. Open the address shown to continue setup.
 
 **Want your own password, or the wrong address shown?** In the `FetchTVWeb` folder, run `./setup.sh change`.
 
@@ -214,7 +214,8 @@ Listings alone do not give you a channel to watch.
 
 ### Before you start
 
-- Do [step 4](#4-put-the-guide-on-the-tv) first.
+- Do [step 4](#4-put-the-guide-on-the-tv) first. The IPTV choices need the **Enhanced** or **Custom** TV guide, also for a
+  source with no listings (XMLTV).
 - The [relay](https://github.com/jinxo13/dispatcharr-tvheadend-relay), which passes the video to Phoenix, is already
   running: `./setup.sh` started it.
 - [Dispatcharr](https://github.com/Dispatcharr/Dispatcharr), which gathers the channels, is needed only for the
@@ -224,7 +225,7 @@ Listings alone do not give you a channel to watch.
 
 ### Channels into Dispatcharr
 
-On the Setup page, choose **Dispatcharr** for IPTV and open **IPTV channels**. It is eight steps, one open at a time. A finished
+On the Setup page, open **IPTV channels** and choose **Dispatcharr**. It is eight steps, one open at a time. A finished
 step can be opened again.
 
 ![The IPTV steps, at checking the first channel on the TV](../screenshots/guide_iptv.png)

@@ -75,16 +75,21 @@ ask_address() {
     address=$answer
 }
 
-# free_port PORT ADDRESS TAKEN: that port, or the next one that nothing answers on and that is not among TAKEN,
+# free_port PORT ADDRESS TAKEN: that port, or the next one that nothing takes a connection on and that is not among TAKEN,
 # those given to parts of this setup that have not started yet
 free_port() {
     port=$1 on=$2
     while :; do
         case " $3 " in *" $port "*) port=$((port + 1)); continue ;; esac
         code=0
-        curl -s -o /dev/null --noproxy '*' --max-time 2 "http://$on:$port/" || code=$?
-        case $code in 7 | 28) break ;; esac  # nothing there, or no answer at all: an address that is not in use
+        connected=$(curl -s -o /dev/null -w '%{time_connect}' --noproxy '*' --connect-timeout 2 --max-time 2 "http://$on:$port/") || code=$?
+        case $code in
+            7) break ;;  # nothing there
+            28) case $connected in *[1-9]*) ;; *) break ;; esac ;;  # no connection at all: an address that is not in use
+        esac  # a connection taken is a port taken, whether or not anything is said on it
         port=$((port + 1))
+        [ "$port" -lt $(($1 + 50)) ] || stop "No free port was found from $1 to $port at $on. Set one in .env, then run this again."
+
     done
     say "$port"
 }
