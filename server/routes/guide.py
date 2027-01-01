@@ -91,7 +91,7 @@ def _asked_episode() -> dict:
 
 
 def _pictures():
-    """EPG-Art-Enhancer, unless Standard pictures were chosen on the Setup page: then only what the box gives is shown"""
+    """EPG-Art-Enhancer, unless Standard pictures were chosen on the Setup page: then only the box's own are shown"""
     return None if setup_checks.choices()['pictures'] == 'normal' else state.pictures
 
 

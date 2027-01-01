@@ -360,7 +360,8 @@ def _have(chosen: dict, actual: str) -> dict:
     """What the user has and wants: what they said, or else what is most likely"""
     addresses = any(chosen[name] for name in ADDRESSES)
     return {'box': chosen['box'] or actual, 'epg': chosen['epg'] or 'standard',
-            'pictures': chosen['pictures'] or _pictures_now(), 'iptv': chosen['iptv'] or ('build' if addresses else 'none')}
+            'pictures': chosen['pictures'] or _pictures_now(),
+            'iptv': chosen['iptv'] or ('build' if addresses else 'none')}
 
 
 def _wanted(saved: dict, chosen: dict, have: dict, actual: str, connected: bool) -> list:
@@ -423,7 +424,8 @@ def restore(box_address: str) -> dict:
     found = state.pictures.guide() if state.pictures else None
     readers = (found or {}).get('readers')
     chosen = choices()
-    used = chosen['guide_seen'] == box_address or isinstance(readers, dict) and _box_read(readers, box_address) is not None
+    has_read = isinstance(readers, dict) and _box_read(readers, box_address) is not None
+    used = has_read or chosen['guide_seen'] == box_address
     command = restore_command(box_address)
     if not used or chosen['guide_restored'] == box_address or not command:
         return result(OK, '', detail='idle')
