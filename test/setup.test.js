@@ -91,6 +91,7 @@ test('shows progress, and looks again until it is done', async (t) => {
     const bar = page.root.querySelector('#step-channels .progress-bar');
     assert.equal(bar.style.width, '25%');
     assert.equal(bar.textContent, '25%');
+    assert.equal(page.root.querySelector('#step-channels a').getAttribute('href'), 'index.html#channels');
     assert.ok(page.root.querySelector('#step-guide .progress-bar-animated'));
     replies['GET setup/status'] = STATUS;
     t.mock.timers.tick(3000);
@@ -100,7 +101,6 @@ test('shows progress, and looks again until it is done', async (t) => {
     t.mock.timers.tick(30000);
     await settle();
     assert.equal(page.calls.filter((call) => call.path === 'setup/status').length, asked);
-    assert.equal(page.root.querySelector('#step-channels a').getAttribute('href'), 'index.html#channels');
     page.unmount();
 });
 
