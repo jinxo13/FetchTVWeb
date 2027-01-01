@@ -890,6 +890,72 @@ test('a recording that fails to play is not retried', async () => {
     assert.equal(state.player.error, '');
 });
 
+// a recording with a seek bar, played 40 s from 600 s in, whose video then fails with the MediaError code given
+async function failing(t, code) {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    view = mount(playerElement);
+    state.player.seek = { url: 'stream?s=1', duration: 3600, offset: 600 };
+    state.player.src = 'stream?s=1&start=600';
+    await tick();
+    video().play = () => Promise.resolve();
+    Object.defineProperty(video(), 'currentTime', { value: 40, configurable: true, writable: true });
+    Object.defineProperty(video(), 'error', { value: { code, message: 'why' }, configurable: true });
+    video().dispatchEvent(new window.Event('timeupdate'));
+    video().dispatchEvent(new window.Event('error'));
+}
+
+const waited = async (t) => {
+    t.mock.timers.tick(3000);
+    for (let i = 0; i < 5; i++) await tick();
+};
+
+test('a dropped connection waits for the server and carries on from the same place', async (t) => {
+    let up = false;
+    stubFetch(() => (up ? { ok: true, json: {} } : { ok: false, status: 502, json: {} }));
+    await failing(t, 2);
+    video().dispatchEvent(new window.Event('error'));  // while a try is on its way
+    assert.equal(state.player.src, 'stream?s=1&start=600', 'what is buffered plays on');
+    await waited(t);
+    assert.equal(state.player.src, 'stream?s=1&start=600', 'the server is still down');
+    up = true;
+    await waited(t);
+    assert.equal(state.player.src, 'stream?s=1&start=640', 'nothing skipped');
+    assert.equal(state.player.error, '');
+});
+
+test('a connection that stays down is given up on, without skipping', async (t) => {
+    stubFetch(() => ({ ok: false, status: 502, json: {} }));
+    await failing(t, 4);
+    for (let i = 0; i < 20; i++) await waited(t);
+    assert.match(state.player.error, /could not be played. It stopped at 10:40/);
+    assert.equal(state.player.src, 'stream?s=1&start=600');
+});
+
+test('damaged video is skipped past', async (t) => {
+    await failing(t, 3);
+    assert.equal(state.player.src, 'stream?s=1&start=645');
+});
+
+test('a stream that ends well short of the recording is taken up again', async (t) => {
+    stubFetch(() => ({ ok: true, json: {} }));
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    view = mount(playerElement);
+    state.player.seek = { url: 'stream?s=1', duration: 3600, offset: 0 };
+    state.player.src = 'stream?s=1';
+    await tick();
+    video().play = () => Promise.resolve();
+    video().dispatchEvent(new window.Event('ended'));  // nothing played yet: asked for again, from the start
+    video().removeAttribute('src');
+    await waited(t);
+    assert.equal(video().getAttribute('src'), 'stream?s=1');
+    Object.defineProperty(video(), 'currentTime', { value: 3590, configurable: true });
+    video().dispatchEvent(new window.Event('timeupdate'));
+    video().removeAttribute('src');
+    video().dispatchEvent(new window.Event('ended'));  // the real end
+    await waited(t);
+    assert.equal(video().getAttribute('src'), null);
+});
+
 test('there is no cast button when the browser cannot cast', async () => {
     view = mount(playerElement);
     await tick();
@@ -1366,6 +1432,7 @@ test('a recording that fails part way carries on a little further, a few times',
         src: 'stream?recording_id=2', seek: { url: 'stream?recording_id=2', duration: 1000, offset: 100 } });
     await tick();
     const video = view.root.querySelector('video');
+    Object.defineProperty(video, 'error', { value: { code: 3, message: 'damaged' } });
     for (const offset of [105, 115, 130]) {
         video.dispatchEvent(new window.Event('error'));
         await tick();

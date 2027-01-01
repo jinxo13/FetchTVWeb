@@ -14,7 +14,7 @@ import replies
 import security
 import state
 from storage import positions
-from streaming import box_reader, ffmpeg
+from streaming import box_reader, ffmpeg, keyframes
 from streaming.box_reader import BoxReadError
 from streaming.live_buffer import LiveBuffer
 
@@ -49,6 +49,9 @@ def _recording(terminal_id: str, recording_id: str):
     if not recording:
         return None, replies.error_response('Recording not found', 422)
     return recording, None
+
+
+KEYFRAME_LEAD_SEC = 1.0  # about half the usual time between keyframes
 
 
 @bp.get("/stream_info")
@@ -163,8 +166,10 @@ def stream():
         offset = 0
         if start:
             timeline = box_reader.timeline(_file_url(recording))
-            offset = timeline.offset_for(start) if timeline else 0
+            # a little early, as the picture waits for a keyframe: then it begins at about the time asked for
+            offset = timeline.offset_for(start - KEYFRAME_LEAD_SEC) if timeline else 0
         _, source = box_reader.open_recording(_file_url(recording), offset)
+        source = keyframes.from_keyframe(source)
         command = ffmpeg.ffmpeg_command(chosen)
         response = Response(stream_with_context(ffmpeg.run_ffmpeg(command, release, source)), mimetype='video/mp4')
     except (requests.RequestException, BoxReadError) as err:

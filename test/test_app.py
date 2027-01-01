@@ -1256,7 +1256,7 @@ class StreamTests(AppTestCase):
         timeline.offset_for.return_value = 18800
         with patch.object(box_reader, "timeline", return_value=timeline):
             self.stream(FakeProcess(b"x"), start="61.5")
-        timeline.offset_for.assert_called_once_with(61.5)
+        timeline.offset_for.assert_called_once_with(60.5)  # a second early
         self.assertEqual(self.opened.call_args.args, (DLNA + "7.mpg", 18800))
 
     def test_a_recording_that_cannot_be_seeked_plays_from_the_start(self):

@@ -20,8 +20,12 @@ const MAX_RETRIES = 5;
 const RETRY_MSEC = 3000;
 const SKIP_SEC = 30;
 const SAVE_EVERY_SEC = 10;  // how often the position is saved while playing
-const MAX_RESUMES = 3;  // of a recording that stops with an error, each a little further on
+const MAX_RESUMES = 3;  // of a damaged recording, each a little further on
 const RESUME_SKIP_SEC = 5;
+const MAX_RECONNECTS = 20;  // after a dropped connection, RETRY_MSEC apart: long enough for the server to restart
+const RECOVERED_SEC = 10;  // played this long again, a later failure is a new one
+const EARLY_END_SEC = 60;  // a stream that ends further than this from the recording's end was cut off
+const DECODE_ERROR = 3;  // MediaError.code for video that is damaged; anything else is the connection
 const AD_END_SEC = 2;  // nothing worth skipping is left of a break
 const SPEEDS = [1, 2, 4, 8];  // fast forward, where there is no seek bar
 const BEHIND_SEC = 5;  // closer than this to the broadcast counts as live
@@ -121,6 +125,8 @@ const playerElement = defineComponent({
             fullscreenSupported: false,
             retries: 0,
             resumes: 0,
+            reconnects: 0,
+            reconnect: null,  // the timer of the next try
             position: 0,      // seconds into the recording
             dragging: null,   // where the seek bar is being dragged to
             skipSec: SKIP_SEC,
@@ -178,6 +184,7 @@ const playerElement = defineComponent({
     watch: {
         'state.player.seek.url'() {
             this.resumes = 0
+            this.reconnects = 0
         },
         'state.player.open'(open) {
             if (open) {
@@ -189,6 +196,7 @@ const playerElement = defineComponent({
         'state.player.src'(src) {
             const video = this.$refs.video
             this.retries = 0
+            this.stopReconnecting()
             this.waiting = !!src
             this.liveSince = null
             this.behind = 0
@@ -216,7 +224,9 @@ const playerElement = defineComponent({
                 this.state.player.error = 'The channel did not start. Its source may be down, or all the tuners are busy.'
                 return
             }
-            if (this.state.player.live && this.retries < MAX_RETRIES) {
+            const seek = this.state.player.seek
+            const started = seek && this.position > 0
+            if (this.state.player.live && !started && this.retries < MAX_RETRIES) {
                 this.retries++
                 this.state.player.status = 'Waiting for the recording to start (' + this.retries + ')...'
                 setTimeout(() => {
@@ -228,15 +238,62 @@ const playerElement = defineComponent({
                 }, RETRY_MSEC)
                 return
             }
-            if (this.resume()) {
+            if (seek && this.$refs.video?.error?.code === DECODE_ERROR ? this.resume() : this.carryOn()) {
                 return
             }
+            this.giveUp()
+        },
+        /** After a dropped connection, waits for the server and starts again where the picture had got to. What the
+         * browser has buffered plays on meanwhile. */
+        carryOn() {
+            if (!this.state.player.seek) {
+                return false
+            }
+            if (this.reconnect) {
+                return true  // a try is on its way
+            }
+            if (this.reconnects >= MAX_RECONNECTS) {
+                return false
+            }
+            this.reconnects++
+            this.waiting = true
+            const src = this.state.player.src
+            this.reconnect = setTimeout(async () => {
+                const up = await fetch('artwork_status', {cache: 'no-store'}).then((answer) => answer.ok, () => false)
+                this.reconnect = null
+                if (this.state.player.src !== src) {
+                    return  // sought elsewhere, or closed, meanwhile
+                }
+                if (!up) {
+                    this.carryOn() || this.giveUp()
+                    return
+                }
+                this.seek(this.position)
+                if (this.state.player.src === src) {  // the same place as it was started from: ask for it again
+                    this.$refs.video.src = src
+                    this.$refs.video.play()?.catch(() => {})
+                }
+            }, RETRY_MSEC)
+            return true
+        },
+        stopReconnecting() {
+            clearTimeout(this.reconnect)
+            this.reconnect = null
+        },
+        giveUp() {
             this.waiting = false
             const at = this.state.player.seek ? ' It stopped at ' + formatTime(this.position) + '.' : ''
             const why = this.$refs.video?.error?.message
             this.state.player.error = 'The video could not be played.' + at + (why ? ' The browser said: ' + why : '')
         },
-        /** Carries on past a damaged part, or a dropped connection, in a recording that can be seeked */
+        /** A stream can end cleanly when what makes it stops: well short of the end, that is a dropped connection */
+        onEnded() {
+            const seek = this.state.player.seek
+            if (seek && this.state.player.src && this.position < seek.duration - EARLY_END_SEC && !this.carryOn()) {
+                this.giveUp()
+            }
+        },
+        /** Carries on past a damaged part in a recording that can be seeked */
         resume() {
             if (!this.state.player.seek || this.resumes >= MAX_RESUMES) {
                 return false
@@ -251,6 +308,10 @@ const playerElement = defineComponent({
             if (seek) {
                 const played = this.$refs.video.currentTime
                 this.position = Math.min(seek.duration, seek.offset + played)
+                if (played >= RECOVERED_SEC) {
+                    this.resumes = 0
+                    this.reconnects = 0
+                }
                 if (played > 0 && this.state.player.recording) {
                     const last = this.state.player.watched
                     this.state.player.watched = this.position
@@ -482,6 +543,7 @@ const playerElement = defineComponent({
         }
     },
     beforeUnmount() {
+        this.stopReconnecting()
         clearInterval(this.behindTimer)
     },
     mounted() {
@@ -558,7 +620,7 @@ const playerElement = defineComponent({
         <video ref="video" autoplay playsinline disablepictureinpicture
                @click="togglePlay()" @dblclick="fullscreenSupported && toggleFullscreen()"
                @play="playing = true" @pause="onPause" @emptied="playing = false" @volumechange="onVolumeChange"
-               @waiting="onWaiting" @canplay="waiting = false" @error="onError" @playing="onPlaying" @timeupdate="onTimeUpdate"></video>
+               @waiting="onWaiting" @canplay="waiting = false" @error="onError" @ended="onEnded" @playing="onPlaying" @timeupdate="onTimeUpdate"></video>
         <button v-if="adBreak" type="button" class="btn btn-light player-skip-ad" @click="skipAd()">Skip ad
           <i class="bi bi-skip-forward-fill" aria-hidden="true"></i></button>
         <div v-if="state.player.resume" class="player-resume" role="group" aria-label="Where to play from">

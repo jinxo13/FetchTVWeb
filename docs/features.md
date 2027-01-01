@@ -76,6 +76,9 @@ players of your own such as VLC (`MAX_DIRECT_STREAMS`); the compose file
 lets the container use up to 4 CPUs (one HD stream needs about 1.5) and 768 MB for transcoding. Set `FFMPEG` / `FFPROBE` to override
 the binaries.
 
+- **Interruptions**: if the connection drops, such as while FetchTVWeb restarts, what is already loaded plays on, and the
+  player carries on from the same place once the server answers. Only damaged video is skipped past, a few seconds.
+  A stream begins at a keyframe, so that picture and sound start together.
 - **The player window**: the player opens in a window on the page, in the bottom right corner,
   and works the same in every browser. Drag its title bar to move it and its bottom right corner to
   resize it; it opens where you left it next time. The title bar has Cast, Maximise (fills the
