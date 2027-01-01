@@ -35,7 +35,7 @@ MAX_BYTES = 4096
 ADDRESSES = ('dispatcharr_url', 'relay_url')  # what the IPTV step is given
 OPTIONAL = ('pictures', 'channels', 'guide', 'iptv')
 # what the user says they have and want, which decides the steps shown
-HAVE = {'box': ('phoenix', 'fetch'), 'epg': ('setup', 'own'), 'pictures': ('enhanced', 'normal'),
+HAVE = {'box': ('phoenix', 'fetch'), 'epg': ('setup', 'standard', 'own'), 'pictures': ('enhanced', 'normal'),
         'iptv': ('build', 'existing', 'none')}
 BOX_NAMES = {'phoenix': 'Phoenix', 'fetch': 'Fetch'}
 SETUP_SCRIPT = './setup.sh'
@@ -358,8 +358,12 @@ def _wanted(saved: dict, chosen: dict, have: dict, actual: str, connected: bool)
 def _phoenix_steps(saved: dict, chosen: dict, have: dict) -> list:
     address = saved_connection.of_type(saved, saved_connection.PHOENIX).get('address', '')
     steps = []
-    # one keeping their own guide, with no pictures or IPTV listings to add to it, has nothing to set up
-    if (have['epg'], have['pictures'], have['iptv']) != ('own', 'normal', 'none'):
+    # The box's standard guide has nothing to set up, but IPTV channels have no listings in it. One keeping their own
+    # guide, with no pictures or IPTV listings to add to it, has nothing to set up either.
+    if have['epg'] == 'standard':
+        if have['iptv'] != 'none':
+            steps.append(('guide', 'Listings for your IPTV channels', [(guide, address, False)]))
+    elif (have['epg'], have['pictures'], have['iptv']) != ('own', 'normal', 'none'):
         steps.append(('guide', 'Guide on the TV', [(guide, address, have['epg'] == 'own')]))
     if have['iptv'] == 'build':
         checks = [(dispatcharr, chosen['dispatcharr_url']), (relay, chosen['relay_url']),

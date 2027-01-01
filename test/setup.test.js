@@ -144,6 +144,9 @@ test('says what is chosen, and changes it', async () => {
     const existing = {...STATUS, have: {...HAVE, iptv: 'existing', epg: 'own'}};
     const page = await open(STATUS, {'POST setup/choices': existing});
     assert.equal(page.root.querySelector('#iptv-build').getAttribute('aria-pressed'), 'true');
+    const words = (name) => [...page.root.querySelectorAll(`[aria-labelledby="have-${name}"] button`)].map((b) => b.textContent);
+    assert.deepEqual(words('epg'), ['Enhanced', 'Standard', 'Custom']);
+    assert.deepEqual(words('pictures'), ['Enhanced', 'Standard']);
     page.root.querySelector('#iptv-existing').click();
     await settle();
     assert.deepEqual(page.calls.filter((call) => call.body).at(-1).body, {iptv: 'existing'});

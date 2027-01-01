@@ -11,7 +11,8 @@ allowing:
 - A TV guide that can pick out movies, series, news or sport, or one genre, and watch anything that is on now
 - A password login, separate from the Fetch PIN
 - A **Setup** page (**Connect my box**, or **Settings › Check my setup**). You choose your preferred configuration (Phoenix or Fetch,
-  a guide, pictures, IPTV), and it shows only those steps: it takes the TMDB key, sets up the guide, connects Dispatcharr,
+  TV guide Enhanced, Standard or Custom, pictures Enhanced or Standard, IPTV), and it shows only those steps: it takes the
+  TMDB key, sets up the guide, connects Dispatcharr,
   adds a free Australian source or your own, and adds the channels to a Phoenix box with progress and **Stop**. It tests each
   part, and gives a report with no addresses or keys
 

@@ -80,7 +80,9 @@ others. If you stopped part way, run `./setup.sh` again: it asks only for what i
 ## 2. Connect your box
 
 Open the address, log in with the password from step 1, and press **Connect my box**. It opens the **Setup** page. First
-choose your preferred configuration; the steps follow from your choices. Later it is under **Settings › Check my setup**.
+choose your preferred configuration; the steps follow from your choices.
+For the TV guide, **Enhanced** is a guide for your area with pictures, **Standard** is the one your box has already, and
+**Custom** is your own. With IPTV channels, Standard still asks for their listings, as your box has none for them. Later it is under **Settings › Check my setup**.
 
 ![The Setup page: your preferred configuration, then a step for each part](../screenshots/guide_setup_page.png)
 
