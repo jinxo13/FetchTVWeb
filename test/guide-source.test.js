@@ -1,0 +1,82 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { setupBrowser, stubFetch, mount, tick } from './helpers.js';
+
+setupBrowser();
+const { default: guideSource } = await import('../www/js/guide-source.js');
+
+const NONE = {available: true, guide: '', chosen: false, setting: '', changing: false, can_change: true,
+    guides: ['Australia: Hobart', 'Australia: Perth']};
+const settle = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await tick();
+};
+
+async function open(source, reply = {}) {
+    const calls = stubFetch((path, params, options) => options.method === 'POST' ? reply : source);
+    const page = mount(guideSource().guideSourceElement);
+    await settle();
+    return {calls, ...page, find: (selector) => page.root.querySelector(selector)};
+}
+
+test('asks for a guide when there is none, and uses the one picked', async () => {
+    const page = await open(NONE, {...NONE, guide: 'Australia: Perth', chosen: true});
+    assert.ok(page.find('#noGuide'));
+    assert.equal(page.find('#useGuide').disabled, true);
+    page.vm.picked = 'Australia: Perth';
+    await tick();
+    page.find('form').dispatchEvent(new Event('submit', {cancelable: true}));
+    await settle();
+    assert.deepEqual(page.calls.at(-1).body, {action: 'select', guide: 'Australia: Perth'});
+    assert.equal(page.find('#noGuide'), null);
+    assert.match(page.root.textContent, /In use: Australia: Perth/);
+    assert.match(page.root.textContent, /being rebuilt/);
+    page.unmount();
+});
+
+test('takes another address, and goes back to the setting', async () => {
+    const own = {...NONE, guide: 'guide.example.lan', chosen: true, setting: 'Australia: Hobart'};
+    const page = await open(own, own);
+    assert.match(page.find('#guideUrl').placeholder, /Now from guide\.example\.lan/);
+    page.vm.url = ' http://other.example.lan/x.xml ';
+    await page.vm.save();
+    assert.deepEqual(page.calls.at(-1).body, {action: 'enter', url: 'http://other.example.lan/x.xml'});
+    await settle();
+    page.find('#guideSetting').click();
+    await settle();
+    assert.deepEqual(page.calls.at(-1).body, {action: 'setting'});
+    page.unmount();
+});
+
+test('says when a guide was picked for the user, and suggests one when it is not sure', async () => {
+    let page = await open({...NONE, guide: 'Australia: Hobart', picked: true});
+    assert.ok(page.find('#guidePicked'));
+    page.unmount();
+    page = await open({...NONE, suggested: 'Australia: Perth'});
+    assert.match(page.find('#guideSuggested').textContent, /Australia: Perth/);
+    assert.equal(page.vm.picked, 'Australia: Perth');
+    assert.equal(page.find('#useGuide').disabled, false);
+    page.unmount();
+});
+
+test('says why a guide was not taken', async () => {
+    const page = await open(NONE, {ok: false, status: 422, json: {error: 'Not an XMLTV guide'}});
+    page.vm.picked = 'Australia: Perth';
+    await page.vm.save();
+    await tick();
+    assert.match(page.find('.alert-danger').textContent, /Not an XMLTV guide/);
+    globalThis.fetch = async () => { throw new Error('offline'); };
+    await page.vm.save();
+    assert.equal(page.vm.error, 'The server could not be reached');
+    page.unmount();
+});
+
+test('says what to set first, and shows nothing without an enhancer', async () => {
+    let page = await open({...NONE, can_change: false});
+    assert.ok(page.find('#noAddress'));
+    assert.equal(page.find('#guideName'), null);
+    page.unmount();
+    page = await open({available: false});
+    assert.equal(page.find('section'), null);
+    page.unmount();
+});

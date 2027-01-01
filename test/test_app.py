@@ -231,6 +231,29 @@ class ArtworkTests(AppTestCase):
         self.assertEqual(put("/artwork_match", json=chosen).status_code, 404)
         self.assertEqual(self.get("/artwork_matches", title="Show").status_code, 404)
 
+    def test_the_enhancers_guide_is_chosen_even_with_no_box(self):
+        pictures = self.use_pictures(None)
+        self.enterContext(patch.object(state, "backend", None))
+        pictures.guide.return_value = {"guide": "", "guides": ["Area"]}
+        self.assertEqual(self.get("/settings/guide").json, {"available": True, "guide": "", "guides": ["Area"], "picked": False, "suggested": ""})
+        pictures.guide.return_value = None
+        self.assertEqual(self.get("/settings/guide").json, {"available": False})
+        post = self.http.post
+        pictures.choose_guide.return_value = {"guide": "Area"}
+        chosen = {"action": "select", "guide": "Area"}
+        self.assertEqual(post("/settings/guide", json=chosen).json["guide"], "Area")
+        pictures.choose_guide.assert_called_with({"action": "select", "guide": "Area", "url": ""})
+        pictures.choose_guide.return_value = {"error": "No"}
+        refused = post("/settings/guide", json=chosen)
+        self.assertEqual((refused.status_code, refused.json), (422, {"error": "No"}))
+        self.assertEqual(post("/settings/guide", json={"action": "x"}).status_code, 400)
+        self.assertEqual(post("/settings/guide", data=chosen).status_code, 400)
+        self.assertEqual(post("/settings/guide", json=chosen,
+                              headers={"Sec-Fetch-Site": "cross-site"}).status_code, 403)
+        self.enterContext(patch.object(state, "pictures", None))
+        self.assertEqual(self.get("/settings/guide").json, {"available": False})
+        self.assertEqual(post("/settings/guide", json=chosen).status_code, 409)
+
     def test_an_actor_is_linked_to(self):
         pictures = self.use_pictures(None)
         pictures.person.return_value = "https://www.imdb.com/name/nm0000007/"
@@ -364,6 +387,8 @@ GET /series_recordings 401 no yes 503
 GET /settings 401 no yes yes
 POST /settings 401 no 403 yes
 POST /settings/find 401 no 403 yes
+GET /settings/guide 401 no yes yes
+POST /settings/guide 401 no 403 yes
 POST /settings/pair 401 no 403 yes
 POST /settings/pair/start 401 no 403 yes
 POST /settings/test 401 no 403 yes

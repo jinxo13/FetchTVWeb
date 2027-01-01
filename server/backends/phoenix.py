@@ -791,6 +791,23 @@ class PhoenixClient(Backend):
         self._frequencies = {name: int(match[1]) / 1_000_000 for name, match in found.items() if match}
         return {mux.get('network') for mux in muxes}
 
+    def broadcast_names(self) -> list[tuple[str, list[str]]]:
+        try:
+            local = self._local_networks()
+            named: dict = {}
+            for mux in self._list('mpegts/mux/grid'):
+                if mux.get('network') in local:
+                    named[mux.get('name')] = ({str(mux.get('pnetwork_name') or '')}, [])
+            for service in self._list('mpegts/service/grid'):
+                if service.get('multiplex') in named:
+                    broadcasters, names = named[service['multiplex']]
+                    broadcasters.add(str(service.get('provider') or ''))
+                    names.append(str(service.get('svcname') or ''))
+        except tvheadend.TvheadendError as error:
+            logger.info('The box did not say what its channels are called: %s', error)
+            return []
+        return [(' | '.join(sorted(broadcasters)), names) for broadcasters, names in named.values()]
+
     def _sources(self, channels: dict) -> dict:
         """Where each channel comes from, 'Aerial' or 'IPTV', by id; none when this user may not be told"""
         services = self._list('mpegts/service/grid')

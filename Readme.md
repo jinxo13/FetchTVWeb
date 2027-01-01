@@ -40,7 +40,22 @@ Keep it on your home network: it controls your box, so do not forward the port t
 TMDB_API_KEY=your-key
 ```
 
-Using Phoenix? [Give its guide the same pictures](docs/phoenix.md).
+It can also make a TV guide with pictures for Phoenix or another player. It needs a guide for your
+area:
+
+1. Add this computer's address to `.env` (change `192.168.1.10`), then run `./restart.sh`. `PUBLIC_URL` is where your
+   player gets the guide's pictures, and `BIND_ADDRESS` lets other devices on your network reach them:
+
+   ```dotenv
+   PUBLIC_URL=http://192.168.1.10:5006
+   BIND_ADDRESS=192.168.1.10
+   ```
+
+2. FetchTVWeb picks the guide for your area when your box's channels make that clear. Check it in **Settings**, under
+   **Enhanced TV guide**: if it isn't right, or none was picked, choose your area in Australia or enter the address of
+   any other XMLTV guide.
+
+Then [use it on Phoenix](docs/phoenix.md). FetchTVWeb's own guide comes from your box and needs none of this.
 
 ## More
 

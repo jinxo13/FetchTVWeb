@@ -6,7 +6,7 @@ export default function settings() {
 const STEPS = [['reached', 'Box found'], ['login', 'Login accepted'], ['channels', 'Can see channels'],
     ['record', 'Can record']];
 
-async function send(path, body) {
+export async function send(path, body) {
     const options = body === undefined ? {cache: 'no-store'} :
         {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)};
     const response = await fetch(path, options);

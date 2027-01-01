@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 
 KINDS = ('poster', 'landscape', 'still')  # 'still' is a picture from an episode
 TIMEOUT_SEC = (2, 15)  # connecting, then each read: a first lookup waits for TMDB
+GUIDE_TIMEOUT_SEC = (2, 90)  # a newly chosen guide is downloaded before the enhancer answers
 RETRY_SEC = 60  # after the enhancer failed to answer, do not ask it again for this long
 MAX_BYTES = 5 * 1024 * 1024
 MAX_DETAILS_BYTES = 64 * 1024
@@ -144,6 +145,31 @@ class EnhancerArtwork:
         if link.startswith(('https://www.imdb.com/name/', 'https://www.themoviedb.org/person/')):
             return link
         return f'https://www.themoviedb.org/person/{person}'
+
+    def guide(self) -> dict | None:
+        """The TV guide the enhancer builds on ('' for none yet) and those it offers; None when it cannot say, as
+        when it is off or too old to have a choice"""
+        try:
+            with self._get(f'{self.base_url}/guide.json', timeout=TIMEOUT_SEC, stream=True) as answer:
+                body = self._read(answer, MAX_DETAILS_BYTES) if answer.status_code == 200 else None
+            found = json.loads(body) if body else None
+        except (OSError, ValueError) as err:
+            logger.warning('EPG-Art-Enhancer could not say which guide it uses: %s', err)
+            return None
+        return found if isinstance(found, dict) else None
+
+    def choose_guide(self, choice: dict) -> dict:
+        """Has the enhancer build on another guide. Gives what guide() does, or why not as 'error'."""
+        try:
+            answer = self._post(f'{self.base_url}/guide.json', json=choice, timeout=GUIDE_TIMEOUT_SEC,
+                                allow_redirects=False)
+            found = answer.json()
+        except (OSError, ValueError) as err:
+            logger.warning('EPG-Art-Enhancer did not take the guide: %s', err)
+            found = None
+        if isinstance(found, dict) and (answer.status_code == 200 or found.get('error')):
+            return found
+        return {'error': 'EPG-Art-Enhancer did not answer'}
 
     @staticmethod
     def _read(answer, limit: int = MAX_BYTES) -> bytes | None:

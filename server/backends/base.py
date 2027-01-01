@@ -102,6 +102,10 @@ class Backend(ABC):
         """How well each channel is received, by channel id, when the box says"""
         return {}
 
+    def broadcast_names(self) -> list[tuple[str, list[str]]]:
+        """Who broadcasts each aerial multiplex, and its channels' names, when the box says: they often name the area"""
+        return []
+
     def remember_address(self, path: Path) -> None:
         """Keeps where the box was found, for a kind that has to be looked for"""
         return None

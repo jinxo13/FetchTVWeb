@@ -72,6 +72,29 @@ class SettingTests(unittest.TestCase):
         self.assertEqual(EnhancerArtwork.from_setting(f' {ENHANCER}/ ').base_url, ENHANCER)
 
 
+class GuideTests(unittest.TestCase):
+    def test_which_guide_is_used(self):
+        get = FakeEnhancer(FakeAnswer(body=b'{"guide": ""}'), FakeAnswer(404), FakeAnswer(body=b'[]'),
+                           FakeAnswer(body=b'x'), requests.ConnectionError())
+        enhancer = EnhancerArtwork(ENHANCER, get=get)
+        self.assertEqual([enhancer.guide() for _ in range(5)], [{'guide': ''}, None, None, None, None])
+        self.assertEqual(get.requests[0][0], ENHANCER + '/guide.json')
+
+    def test_choosing_a_guide(self):
+        def answer(status, found):
+            return Mock(status_code=status, json=Mock(**({'side_effect': found} if isinstance(found, Exception)
+                                                         else {'return_value': found})))
+
+        off = {'error': 'EPG-Art-Enhancer did not answer'}
+        for given, expected in ((answer(200, {'guide': 'Area'}), {'guide': 'Area'}),
+                                (answer(400, {'error': 'Not a guide'}), {'error': 'Not a guide'}),
+                                (answer(404, ValueError()), off), (answer(500, {}), off), (answer(200, []), off),
+                                (requests.ConnectionError(), off)):
+            post = Mock(side_effect=[given])
+            self.assertEqual(EnhancerArtwork(ENHANCER, post=post).choose_guide({'action': 'enter'}), expected)
+            self.assertEqual(post.call_args.kwargs['json'], {'action': 'enter'})
+
+
 class PictureTests(unittest.TestCase):
     def setUp(self):
         self.clock = Clock()

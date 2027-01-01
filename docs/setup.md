@@ -160,14 +160,19 @@ posters, show details and cast it needs only a free [TMDB API key](https://www.t
 TMDB_API_KEY=your-key
 ```
 
-To have it also make an enhanced TV guide, for Phoenix or another player, add your XMLTV guide and this computer's
-address (change `192.168.1.10`):
+To have it also make an enhanced TV guide, for Phoenix or another player, add this computer's address (change
+`192.168.1.10`):
 
 ```dotenv
-SOURCE_URL=http://guide.example.lan/guide.xml
 PUBLIC_URL=http://192.168.1.10:5006
 BIND_ADDRESS=192.168.1.10
 ```
+
+Run `./restart.sh`. FetchTVWeb then picks the guide for your area, if there is none yet and the box makes the area clear:
+a Phoenix box's channels often name it, and a Fetch box has a region once one is chosen or channels are scanned. Check it
+in **Settings**, under **Enhanced TV guide**. If it isn't right, or none was picked, choose your area in Australia or
+enter the address of any other XMLTV guide. `SOURCE_URL` in `.env` also sets one; a guide
+chosen in Settings goes before it.
 
 Run `./restart.sh` after changing `.env`. Wrong pictures can be corrected on the programme in FetchTVWeb, or at
 `http://192.168.1.10:5006/artwork`.

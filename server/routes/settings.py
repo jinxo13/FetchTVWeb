@@ -1,4 +1,4 @@
-"""The Settings page: finding, testing, saving and pairing a box."""
+"""The Settings page: finding, testing, saving and pairing a box, and the enhancer's TV guide."""
 import re
 
 import flask
@@ -8,6 +8,7 @@ import connections
 import replies
 import state
 from backends import discovery, fetch, phoenix, phoenix_page, tvheadend
+from services import guide_picker
 from storage import saved_connection
 
 bp = Blueprint('settings', __name__)
@@ -60,6 +61,33 @@ def test_settings():
                                                       saved_connection.last_box(connections.last_box_file())))
     finally:
         state.switch_lock.release()
+
+
+@bp.get("/settings/guide")
+def get_guide_source():
+    """The TV guide EPG-Art-Enhancer builds on, and those it offers; not available without an enhancer that can say"""
+    found = state.pictures.guide() if state.pictures else None
+    if found is None:
+        return _settings_response({'available': False})
+    guides, guide = found.get('guides') or [], found.get('guide')
+    return _settings_response({**found, 'available': True, 'picked': bool(guide) and guide == guide_picker.picked(),
+                               'suggested': '' if guide else guide_picker.suggest(guides)[0]})
+
+
+@bp.post("/settings/guide")
+def set_guide_source():
+    """Chooses that guide: select one offered (guide), enter an address (url), or go back to its own setting"""
+    given = replies.posted()
+    if given is None or given.get('action') not in ('select', 'enter', 'setting'):
+        return _settings_response({'error': 'Send the guide as JSON, with an action'}, 400)
+    if state.pictures is None:
+        return _settings_response({'error': 'EPG-Art-Enhancer is not set up'}, 409)
+    choice = {name: str(given.get(name) or '')[:2000] for name in ('action', 'guide', 'url')}
+    found = state.pictures.choose_guide(choice)
+    if found.get('error'):
+        return _settings_response({'error': str(found['error'])}, 422)
+    guide_picker.picked_file().unlink(missing_ok=True)  # it is the user's own choice now
+    return _settings_response({**found, 'available': True, 'picked': False, 'suggested': ''})
 
 
 @bp.post("/settings/find")

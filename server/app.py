@@ -16,7 +16,7 @@ import state
 from backends import power
 from release_version import VERSION
 from routes import auth, boxes, channels, guide, playing, recordings, settings
-from services import enhancer_artwork
+from services import enhancer_artwork, guide_picker
 from storage import saved_connection
 
 app = Flask(__name__)
@@ -60,6 +60,7 @@ if __name__ == "__main__":
         return boxes
 
     power.BoxStateLog().watch(current_boxes)
+    guide_picker.watch()
     try:
         # Waitress would drop X-Forwarded-For before the app sees it; ForwardedFor decides whom to believe
         serve(app, host="0.0.0.0", port=5001, threads=config.SERVER_THREADS, clear_untrusted_proxy_headers=False)
