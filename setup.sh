@@ -75,7 +75,7 @@ free_port() {
     port=$1 on=$2
     while :; do
         code=0
-        curl -s -o /dev/null --max-time 2 "http://$on:$port/" || code=$?
+        curl -s -o /dev/null --noproxy '*' --max-time 2 "http://$on:$port/" || code=$?
         case $code in 7 | 28) break ;; esac  # nothing there, or no answer at all: an address that is not in use
         port=$((port + 1))
     done

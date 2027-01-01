@@ -17,7 +17,7 @@ esac"""
 # nothing answers on a port unless it is in $BUSY; TMDB knows one key
 CURL = """case "$*" in
   *"-K -"*) grep -q goodkey && printf 200 || printf 401 ;;
-  *:"$BUSY"/*) exit 0 ;;
+  *"--noproxy *"*:"$BUSY"/*) exit 0 ;;
   *://192.168.9.9:*) exit 28 ;;
   *) exit 7 ;;
 esac"""
