@@ -132,23 +132,35 @@ class Client:
         self.call('POST', f'/api/m3u/refresh/{number}/', {})
         sleep(POLL_SEC)  # until it has started, the status is still the last one
         self.wait(path, ('success',), sleep)
-        listings = 0
+        guide, listings = None, 0
         if source.get('guide'):
             guide = self.added('/api/epg/sources/', 'url', source['guide'], {'source_type': 'xmltv'})
             listings = self.wait(f'/api/epg/sources/{guide}/', ('success',), sleep).get('epg_data_count', 0)
-        return {'account': number, 'streams': len(self.streams(number)), 'listings': listings}
+        return {'account': number, 'guide': guide, 'streams': len(self.streams(number)), 'listings': listings}
 
     def streams(self, account: int) -> list:
         return self.rows(f'/api/channels/streams/?m3u_account={account}')
 
-    def make_channels(self, account: int) -> int:
-        """A channel for each stream of the account that is in none yet. Gives how many."""
+    def unused(self, account: int) -> list:
+        """The streams of the account that are in no channel"""
         used = set()
         for channel in self.rows('/api/channels/channels/'):
             used.update(entry['id'] if isinstance(entry, dict) else entry for entry in channel.get('streams') or [])
-        new = [stream['id'] for stream in self.streams(account) if stream['id'] not in used]
+        return [stream['id'] for stream in self.streams(account) if stream['id'] not in used]
+
+    def make_channels(self, account: int, guide: int | None = None, sleep=time.sleep) -> int:
+        """A channel for each stream of the account that is in none yet. Gives how many."""
+        new = self.unused(account)
         if new:
             self.call('POST', '/api/channels/channels/from-stream/bulk/', {'stream_ids': new})
+            for _ in range(POLLS):  # Dispatcharr makes them in its own time
+                sleep(POLL_SEC)
+                if not self.unused(account):
+                    break
+        if guide:  # it reads programmes only for channels there are, so the listings are read again
+            self.call('POST', '/api/epg/import/', {'id': guide})
+            sleep(POLL_SEC)
+            self.wait(f'/api/epg/sources/{guide}/', ('success',), sleep)
         return len(new)
 
 

@@ -168,6 +168,7 @@ def dispatcharr_channels():
         found, client = dispatcharr.job.status()['found'], _dispatcharr()
         if not found:
             raise dispatcharr.Problem('Add a source first')
-        return dispatcharr.job.start('Making the channels', lambda: {'made': client.make_channels(found['account'])})
+        return dispatcharr.job.start('Making the channels and reading their listings',
+                                     lambda: {'made': client.make_channels(found['account'], found['guide'])})
 
     return _dispatcharr_response(work)

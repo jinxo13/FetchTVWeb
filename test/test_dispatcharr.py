@@ -67,7 +67,7 @@ class FakeDispatcharr:
             return 200, {'status': self.status.pop(0) if self.status else 'success'}
         if path.startswith('/api/epg/sources/'):
             return 200, {'status': 'success', 'epg_data_count': 2}
-        if path.startswith('/api/m3u/refresh/'):
+        if path.startswith(('/api/m3u/refresh/', '/api/epg/import/')):
             return 202, {}
         if path == '/api/channels/streams/':
             page = int(query['page'][0])
@@ -109,11 +109,12 @@ class ClientTests(Case):
         source = {'playlist': PLAYLIST, 'guide': GUIDE}
         for _ in range(2):
             found = self.client('k').add_source(source, sleep=lambda _: None)
-            self.assertEqual(found, {'account': 2, 'streams': 3, 'listings': 2})
+            self.assertEqual(found, {'account': 2, 'guide': 1, 'streams': 3, 'listings': 2})
         self.assertEqual([a['name'] for a in self.fake.accounts], ['custom', 'FetchTVWeb'])
         self.assertEqual(len(self.fake.guides), 1)
-        self.assertEqual(self.client('k').make_channels(2), 3)
-        self.assertEqual(self.client('k').make_channels(2), 0)
+        self.assertEqual(self.client('k').make_channels(2, 1, sleep=lambda _: None), 3)
+        self.assertEqual(self.client('k').make_channels(2, sleep=lambda _: None), 0)
+        self.assertEqual([path for _, path, _ in self.fake.calls].count('/api/epg/import/'), 1)
 
     def test_an_xtream_login_and_another_name(self):
         self.fake.accounts.append({'id': 2, 'name': 'FetchTVWeb', 'server_url': 'x'})
