@@ -253,13 +253,7 @@ const setupElement = {
               </div>
               <RemoveIptv v-if="step.id === 'iptv' && status.iptv?.on_box && !adding(step)" class="mb-2" @changed="load" />
               <p v-if="step.id === 'channels'" class="mb-0"><a href="index.html#channels">Open FetchTVWeb's Channels page</a></p>
-              <div class="d-flex gap-2" v-if="hasForm(step) || step.optional">
-                <button v-if="hasForm(step)" type="button" class="btn btn-sm btn-outline-primary toggle"
-                        :aria-expanded="!!open[step.id]" @click="open[step.id] = !open[step.id]">{{ open[step.id] ? 'Close' : step.state === 'ok' ? 'Change' : 'Set up' }}</button>
-                <button v-if="step.optional && step.state !== 'ok'" type="button" class="btn btn-sm btn-link skip"
-                        @click="skip(step)">{{ step.state === 'skipped' ? 'Do not skip' : 'Skip' }}</button>
-              </div>
-              <div v-if="open[step.id] && hasForm(step)" class="mt-3">
+              <div v-if="open[step.id] && hasForm(step)" class="my-3">
                 <BoxForm v-if="step.id === 'box'" :box-type="status.have.box" @box-type="choose({box: $event})" />
                 <PicturesKey v-else-if="step.id === 'pictures'" />
                 <GuideForm v-else-if="step.id === 'guide'" :key="status.have.epg" :own-guide="status.have.epg === 'own'" hide-pictures
@@ -267,6 +261,13 @@ const setupElement = {
                             :hide-iptv="status.have.iptv !== 'none'" :stage="guideStage(step)" />
                 <IptvFlow v-else-if="step.id === 'iptv'" :key="status.have.iptv" :custom="status.have.iptv === 'existing'" :status="status" :usual-dispatcharr="address('dispatcharr')"
                           :usual-relay="address('relay')" @changed="load" />
+              </div>
+              <!-- below the open form, so Close is where the reading ends -->
+              <div class="d-flex gap-2" v-if="hasForm(step) || step.optional">
+                <button v-if="hasForm(step)" type="button" class="btn btn-sm btn-outline-primary toggle"
+                        :aria-expanded="!!open[step.id]" @click="open[step.id] = !open[step.id]">{{ open[step.id] ? 'Close' : step.state === 'ok' ? 'Change' : 'Set up' }}</button>
+                <button v-if="step.optional && step.state !== 'ok'" type="button" class="btn btn-sm btn-link skip"
+                        @click="skip(step)">{{ step.state === 'skipped' ? 'Do not skip' : 'Skip' }}</button>
               </div>
             </div>
           </section>

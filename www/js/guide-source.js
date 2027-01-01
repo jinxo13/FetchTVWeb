@@ -127,7 +127,8 @@ const guideSourceElement = {
       <!-- Setup's step is the heading there, and closes it: nothing to fold away -->
       <component :is="hidePictures ? 'div' : 'details'" :open="!hidePictures && open">
       <summary class="h5" v-if="!hidePictures">Enhanced TV guide <small class="text-body-secondary fw-normal">{{ source.for_phoenix ? '' : '(optional)' }}</small></summary>
-      <form class="card card-body shadow-sm" @submit.prevent="save">
+      <!-- on Setup the steps sit in the step's own panel, as the IPTV ones do -->
+      <form :class="{'card card-body shadow-sm': !hidePictures}" @submit.prevent="save">
         <component :is="stage ? 'FlowStep' : 'div'" v-bind="step(1, ownGuide ? 'Your guide' : 'Choose the guide for your area')">
         <p v-if="ownGuide" class="mb-3" id="ownGuide">{{ ownAddress ? 'Your guide comes from ' + ownAddress + '.' :
           'Give the address of your XMLTV guide.' }}</p>
@@ -138,7 +139,7 @@ const guideSourceElement = {
           Your box's channels suggest {{ source.suggested }}.</span></div>
         <p v-else class="mb-3">In use: <strong>{{ source.guide }}</strong><span v-if="source.picked" id="guidePicked"> · picked from
           your box's channels. Change it if that is not your area.</span></p>
-        <p class="form-text mt-0">This is the guide EPG-Art-Enhancer adds pictures to. The guide in this app comes from your box.</p>
+        <p class="form-text mt-0">This is the guide EPG-Art-Enhancer will use.</p>
         </template>
         <div v-if="!source.can_change" class="alert alert-info py-2 mb-0" id="noAddress">To have a guide, run
           <code>./setup.sh</code> again on this server and say yes to it. Or set <code>BIND_ADDRESS</code> in <code>.env</code>
@@ -186,7 +187,7 @@ const guideSourceElement = {
         </component>
         <component :is="stage ? 'FlowStep' : 'div'" v-bind="step(2, 'Show it on your TV')">
         <div v-if="source.for_phoenix && !missing" class="form-text mt-3" id="usePhoenix">
-          <p class="mb-1" v-if="source.address" id="guideAddress">Address of this guide: <a :href="source.address + '/guide.xml'" target="_blank"
+          <p class="mb-1" v-if="source.address" id="guideAddress">Address of the enhanced guide: <a :href="source.address + '/guide.xml'" target="_blank"
             rel="noopener">{{ source.address }}/guide.xml</a></p>
           <div v-if="source.phoenix_command" class="mb-3" id="phoenixCommand">
             <label class="form-label mb-1" for="command">To show this guide on the TV, run this in a terminal on your computer. It asks for the
