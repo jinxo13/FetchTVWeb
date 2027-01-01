@@ -13,6 +13,7 @@ export default function createWatch() {
         showPlayer,
         closePlayer,
         savePosition,
+        loadPlayed,
         startAt,
         watchRecording,
         watchLive,
@@ -124,9 +125,33 @@ function findLiveRecording(recordings, terminalId, channelId, now) {
     return live.length > 0 ? live[0] : null;
 }
 
+// as the server counts them: less than this in is not played, nearer the end than this is watched
+const PLAYED_SEC = 60;
+const WATCHED_END_SEC = 120;
+
 // Identifies the current use of the player, so that a live lookup that finishes after the player
 // was closed (or reopened for something else) does not start playing
 let playerSession = 0;
+
+/** What has been played, and how far, as the server keeps it */
+async function loadPlayed(request = utils.request) {
+    try {
+        const response = await request('positions');
+        if (response.ok) {
+            state.played = (await response.json()).played || [];
+        }
+    } catch (err) {
+        console.log('Could not get what has been played: ' + err);
+    }
+}
+
+/** Puts a recording at the head of what has been played, as the server will */
+function markPlayed(terminalId, recordingId, position, duration) {
+    const others = state.played.filter((p) => p.terminal_id !== terminalId || p.recording_id !== recordingId);
+    const reached = position >= duration - WATCHED_END_SEC ? duration : position;
+    state.played = position < PLAYED_SEC ? others :
+        [{terminal_id: terminalId, recording_id: recordingId, position: reached, duration}, ...others];
+}
 
 /** Tells the server how far the recording in the player has been watched */
 function savePosition(request = utils.request) {
@@ -136,6 +161,7 @@ function savePosition(request = utils.request) {
     }
     const params = {terminal_id: recording.terminalId, recording_id: recording.recordingId,
         position: Math.round(watched), duration: Math.round(seek.duration)};
+    markPlayed(params.terminal_id, params.recording_id, params.position, params.duration);
     Promise.resolve(request('save_position', params))
         .catch((err) => console.log('Could not save how far this was watched: ' + err));
 }

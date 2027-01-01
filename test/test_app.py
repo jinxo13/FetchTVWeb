@@ -472,6 +472,7 @@ POST /logout 401 no 403 yes
 GET /messages 401 no yes 503
 GET /on_now 401 no yes 503
 GET /play.m3u 401 no yes 503
+GET /positions 401 no yes 503
 GET /recordings 401 no yes 503
 POST /series 401 no 403 503
 GET /series_recordings 401 no yes 503
@@ -1768,6 +1769,8 @@ class StreamInfoTests(BoxFolderTestCase):
             self.assertIsNone(self.get("/stream_info", **query).json["resume"])
             self.assertEqual(self.act("save_position", position="300", duration="3000", **query).status_code, 200)
             self.assertEqual(self.get("/stream_info", **query).json["resume"], 300)
+            [entry] = self.http.get("/positions").get_json()["played"]
+            self.assertEqual((entry["position"], entry["duration"], entry["recording_id"]), (300, 3000, query["recording_id"]))
             for bad in ({}, {"position": "x", "duration": "1"}, {"position": "nan", "duration": "1"}):
                 self.assertEqual(self.act("save_position", **query, **bad).status_code, 400, bad)
             self.assertEqual(self.act("save_position", terminal_id=TID, recording_id="9").status_code, 422)

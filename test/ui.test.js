@@ -221,6 +221,8 @@ test('a whole show can be deleted: the episodes listed, after asking, and it wai
     state.recordings = library();
     const calls = stubFetch(() => ({ result: 'recordings deleted' }));
     view = mount(recordingsElement);
+    await wait();
+    calls.length = 0;  // the list asks what was last played as it opens
     await tick();
     const deleteAll = () => view.root.querySelector('.show-row .show-delete');
     assert.equal(deleteAll().title, 'Delete all 3 recordings');
@@ -252,6 +254,8 @@ test('deleting a show while filtering deletes only the episodes shown, and a sho
     state.recordings = library();
     const calls = stubFetch(() => ({ result: 'recordings deleted' }));
     view = mount(recordingsElement);
+    await wait();
+    calls.length = 0;  // the list asks what was last played as it opens
     view.vm.filter = 'duplicates';
     await tick();
     view.root.querySelector('.show-row .show-delete').click();

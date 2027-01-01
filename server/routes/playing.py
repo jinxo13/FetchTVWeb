@@ -82,6 +82,17 @@ def stream_info():
     })
 
 
+@bp.get("/positions")
+def played_positions():
+    """What has been played, the latest first, and how far"""
+    played = []
+    for key, entry in positions.played(_positions_file()):
+        terminal_id, _, recording_id = key.partition('/')
+        played.append({'terminal_id': terminal_id, 'recording_id': recording_id, 'position': entry['position'],
+                       'duration': entry.get('duration')})
+    return replies.valid_response({'played': played})
+
+
 def _positions_file() -> Path:
     return state.DATA_DIR / 'positions.json'
 

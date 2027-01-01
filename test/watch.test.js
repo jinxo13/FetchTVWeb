@@ -636,3 +636,26 @@ test('on a Phoenix box, watching what is on now tunes to the channel and records
     assert.equal(state.player.src, 'live?channel_id=5');
     watch.closePlayer();
 });
+
+test('keeps what has been played, the latest first', async () => {
+    state.played = [];
+    const watch = (await import('../www/js/watch.js')).default();
+    const saved = {played: [{terminal_id: 't', recording_id: '1', position: 100, duration: 1000}]};
+    await watch.loadPlayed(async () => ({ok: true, json: async () => saved}));
+    assert.equal(state.played.length, 1);
+    const play = (id, watched) => {
+        state.player.recording = {terminalId: 't', recordingId: id};
+        state.player.seek = {duration: 1000};
+        state.player.watched = watched;
+        watch.savePosition(async () => ({}));
+    };
+    play('2', 950);
+    assert.deepEqual(state.played.map((p) => [p.recording_id, p.position]), [['2', 1000], ['1', 100]]);
+    play('1', 10);  // started again, and hardly
+    assert.deepEqual(state.played.map((p) => p.recording_id), ['2']);
+    await watch.loadPlayed(async () => {
+        throw new Error('offline');
+    });
+    assert.equal(state.played.length, 1);
+    state.played = [];
+});

@@ -370,12 +370,14 @@ def _have(chosen: dict, actual: str) -> dict:
     """What the user has and wants: what they said, or else what is most likely"""
     addresses = any(chosen[name] for name in ADDRESSES)
     box_type = chosen['box'] or actual
-    have = {'box': box_type, 'epg': chosen['epg'] or 'standard', 'pictures': chosen['pictures'] or _pictures_now(),
-            'iptv': chosen['iptv'] or ('build' if addresses else 'none')}
+    iptv = chosen['iptv'] or ('build' if addresses else 'none')
+    # one who has set IPTV up and said nothing of the guide has it in one that holds those channels
+    have = {'box': box_type, 'epg': chosen['epg'] or ('standard' if iptv == 'none' else 'setup'),
+            'pictures': chosen['pictures'] or _pictures_now(), 'iptv': iptv}
     if box_type == saved_connection.FETCH:  # only Phoenix can have another guide or IPTV: the choices are kept for it
         have.update(epg='standard', iptv='none')
-    elif have['iptv'] != 'none' and have['epg'] == 'standard':  # the box's own guide has no IPTV channels in it
-        have['epg'] = 'setup'
+    elif have['epg'] == 'standard':  # the box's own guide has no IPTV channels in it: the guide's choice leads
+        have['iptv'] = 'none'
     return have
 
 
@@ -400,7 +402,7 @@ def _wanted(saved: dict, chosen: dict, have: dict, actual: str, connected: bool)
 def _phoenix_steps(saved: dict, chosen: dict, have: dict) -> list:
     address = saved_connection.of_type(saved, saved_connection.PHOENIX).get('address', '')
     steps = []
-    # The box's standard guide has nothing to set up (and is not offered with IPTV, whose channels it lacks). One
+    # The box's standard guide has nothing to set up (and rules IPTV out, whose channels it lacks). One
     # keeping their own guide, with no pictures or IPTV listings to add to it, has nothing to set up either.
     if have['epg'] == 'standard':
         if address:  # it may still be reading the guide set up before

@@ -61,8 +61,8 @@ const setupElement = {
             if (item.phoenix && box === 'fetch') {
                 return {off: item.options.map(([value]) => value), why: 'Needs a Phoenix box', unseen: true};  // the greyed buttons show it
             }
-            if (item.name === 'epg' && this.status.have.iptv !== 'none') {  // IPTV channels are not in the box's own guide
-                return {off: ['standard'], why: 'IPTV needs Enhanced or Custom'};
+            if (item.name === 'iptv' && this.status.have.epg === 'standard') {  // the box's own guide has no IPTV channels
+                return {off: ['build', 'existing'], why: 'IPTV needs an Enhanced or Custom TV guide'};
             }
             return {off: [], why: ''};
         },
@@ -196,7 +196,7 @@ const setupElement = {
                   <div class="btn-group btn-group-sm" role="group" :aria-labelledby="'have-' + item.name"
                        :aria-describedby="item.why ? 'needs-' + item.name : null">
                     <button v-for="[value, words] in item.options" :key="value" type="button" :id="item.name + '-' + value"
-                            :class="['btn', status.have[item.name] === value ? 'btn-primary' : 'btn-outline-primary']"
+                            :class="['btn', status.have[item.name] === value ? 'btn-primary' : item.off.includes(value) ? 'btn-outline-secondary' : 'btn-outline-primary']"
                             :aria-pressed="status.have[item.name] === value" :disabled="item.off.includes(value)"
                             @click="choose({[item.name]: value})">{{ words }}</button>
                   </div>

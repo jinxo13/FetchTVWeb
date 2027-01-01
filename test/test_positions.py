@@ -19,7 +19,18 @@ class PositionTests(unittest.TestCase):
         positions.save(self.path, 'a', 300.04, 1000)
         self.assertEqual(positions.get(self.path, 'a'), 300.0)
         positions.save(self.path, 'a', 950, 1000)
-        self.assertIsNone(positions.get(self.path, 'a'))
+        self.assertIsNone(positions.get(self.path, 'a'))  # watched: nothing to carry on from
+        [(key, entry)] = positions.played(self.path)
+        self.assertEqual((key, entry['position'], entry['duration']), ('a', 1000, 1000))
+        positions.save(self.path, 'a', 5, 1000)  # started again, and hardly: gone from the list
+        self.assertEqual(positions.played(self.path), [])
+
+    def test_lists_the_latest_first_and_reads_an_older_file(self):
+        self.path.parent.mkdir(parents=True)
+        self.path.write_text('{"old": 120.5, "odd": "x"}', encoding='utf-8')
+        self.assertEqual(positions.get(self.path, 'old'), 120.5)
+        positions.save(self.path, 'new', 100, 1000)
+        self.assertEqual([key for key, _ in positions.played(self.path)], ['new', 'old'])
 
     def test_the_oldest_are_forgotten_and_a_bad_file_is_ignored(self):
         with patch.object(positions, 'MAX_ENTRIES', 2):

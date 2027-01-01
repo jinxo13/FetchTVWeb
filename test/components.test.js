@@ -1778,3 +1778,23 @@ test('a box in standby shows no programme, though it still reports the last one'
     assert.equal(card.querySelector('img, [aria-label="watch live"]'), null);
     view.unmount();
 });
+
+test('lists what was last played, with how far each was watched', async () => {
+    const recordingsElement = (await import('../www/js/components/recordings-card.js')).default().recordingsElement;
+    const stored = (id, name) => ({id, terminal_id: 't', name, size: 1, program_start: 0, record_start: 0, record_end: 1000,
+        season: '', episode: '', episode_title: '', description: ''});
+    state.recordings = [stored(1, 'Alpha'), stored(2, 'Bravo'), stored(3, 'Charlie')];
+    state.recordingsLoaded = true;
+    globalThis.localStorage?.clear();  // a filter left from another test would hide the list
+    stubFetch((path) => (path === 'positions' ? {played: [{terminal_id: 't', recording_id: '2', position: 250, duration: 1000},
+        {terminal_id: 't', recording_id: 'gone', position: 100, duration: 1000},
+        {terminal_id: 't', recording_id: '1', position: 500}]} : {}));
+    const page = mount(recordingsElement);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const rows = [...page.root.querySelectorAll('#lastPlayed .item-row')];
+    assert.deepEqual(rows.map((row) => row.querySelector('.fw-semibold').textContent), ['Bravo', 'Alpha']);
+    assert.deepEqual(rows.map((row) => row.querySelector('.watched').textContent.trim()), ['25% watched', '50% watched']);
+    page.unmount();
+    state.played = [];
+    state.recordings = [];
+});

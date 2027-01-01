@@ -7,6 +7,7 @@ import myProgramPoster from "./program-poster.js";
 import myProgrammeBackdrop from "./programme-backdrop.js";
 import myProgrammeAbout from "./programme-about.js";
 import myBoxSpace from "./box-space.js";
+import myWatch from "../watch.js";
 
 export default function recordingsCard() {
     return {recordingsElement, classify, findDuplicates};
@@ -16,6 +17,7 @@ const { defineComponent } = Vue;
 
 const utils = myUtils()
 const actions = myActions()
+const watch = myWatch()
 const prompt = myModalPrompt()
 // The most episodes named in the delete confirmation
 const NAMED_IN_CONFIRM = 8
@@ -39,6 +41,8 @@ const SORTS = [
 ];
 // With this few shows left by a search, they open by themselves
 const AUTO_EXPAND = 3;
+// how many are listed as last played
+const LAST_PLAYED = 5;
 
 /** series: has an episode number; specials: a season but no episode; movies: neither */
 function classify(recording) {
@@ -125,6 +129,14 @@ const recordingsElement = defineComponent({
             }
             return counts
         },
+        /** Those last played that are still on the box, while nothing narrows the list */
+        lastPlayed() {
+            if (this.searchQuery.trim() || this.filter !== 'all') {
+                return []
+            }
+            return state.played.map((p) => this.available.find((r) =>
+                r.terminal_id === p.terminal_id && String(r.id) === p.recording_id)).filter(Boolean).slice(0, LAST_PLAYED)
+        },
         filteredRecordings() {
             let result
             if (this.filter === 'duplicates') {
@@ -163,6 +175,9 @@ const recordingsElement = defineComponent({
         autoExpand() {
             return !!this.searchQuery.trim() && this.filteredShows.length <= AUTO_EXPAND
         }
+    },
+    mounted() {
+        watch.loadPlayed()
     },
     methods: {
         /** A movie or other one-off recorded once: there is nothing to open, so its row is the recording itself */
@@ -266,6 +281,13 @@ const recordingsElement = defineComponent({
       <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Loading recordings…
     </div>
     <template v-else>
+      <section v-if="lastPlayed.length" id="lastPlayed" class="mb-3" aria-labelledby="lastPlayedTitle">
+        <h2 class="h6" id="lastPlayedTitle">Last played</h2>
+        <div class="list-group">
+          <recording-item v-for="recording in lastPlayed" :key="recording.id" :recording="recording" type="stored"/>
+        </div>
+      </section>
+
       <p class="small text-body-secondary mb-2">
         {{ filteredRecordings.length }} {{ filteredRecordings.length === 1 ? 'recording' : 'recordings' }} · {{ totalSize }}
         <template v-if="groupByShow"> · {{ filteredShows.length }} {{ filteredShows.length === 1 ? 'show' : 'shows' }}</template>

@@ -506,12 +506,13 @@ test('shows the guide for a Phoenix box as two steps', async () => {
     page.unmount();
 });
 
-test('does not offer the standard guide with IPTV, and says why', async () => {
-    const page = await open({...STATUS, have: {...STATUS.have, box: 'phoenix', epg: 'setup', iptv: 'build'}, steps: [step('box', 'ok')]});
-    assert.ok(page.root.querySelector('#epg-standard').disabled);
-    assert.ok(!page.root.querySelector('#epg-own').disabled);
+test('does not offer IPTV with the standard guide, and says why', async () => {
+    const page = await open({...STATUS, have: {...STATUS.have, box: 'phoenix', epg: 'standard', iptv: 'none'}, steps: [step('box', 'ok')]});
+    assert.ok(!page.root.querySelector('#epg-standard').disabled);
     assert.ok(!page.root.querySelector('#iptv-none').disabled);
-    assert.match(page.root.querySelector('#needs-epg').textContent, /IPTV needs Enhanced or Custom/);
+    assert.ok(page.root.querySelector('#iptv-build').disabled);
+    assert.ok(page.root.querySelector('#iptv-existing').disabled);
+    assert.match(page.root.querySelector('#needs-iptv').textContent, /IPTV needs an Enhanced or Custom TV guide/);
     page.unmount();
 });
 

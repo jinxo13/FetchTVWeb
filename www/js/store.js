@@ -57,6 +57,7 @@ const state = reactive({
     activeRecordings: null,
     seriesRecordings: null,
     epgRegions: null,
+    played: [],  // what has been played, the latest first: {terminal_id, recording_id, position, duration}
     selectedProgram: null,
     recordings: [],
     // false until the list of recordings has first arrived from the server

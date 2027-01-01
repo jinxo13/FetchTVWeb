@@ -79,6 +79,17 @@ const recordingElement = defineComponent({
         downloadUrl() {
             return 'download?' + new URLSearchParams({terminal_id: this.recording.terminal_id, recording_id: this.recording.id})
         },
+        /** How far this has been watched, as a percentage, or null if it has not been played */
+        watched() {
+            const found = this.type === 'stored' && state.played.find((p) =>
+                p.terminal_id === this.recording.terminal_id && p.recording_id === String(this.recording.id))
+            if (!found) {
+                return null
+            }
+            // one saved by an older version has no length: go by the booked times
+            const length = found.duration || this.recording.record_end - this.recording.record_start
+            return length > 0 ? Math.min(100, Math.round(100 * found.position / length)) : null
+        },
         recordingNow() {
             return this.type === 'record' && this.now >= this.recording.record_start && this.now <= this.recording.record_end
         },
@@ -178,6 +189,13 @@ const recordingElement = defineComponent({
         <div v-if="subtitle" class="small text-truncate">{{ subtitle }}</div>
         <div class="d-flex align-items-center gap-2 small text-body-secondary">
           <span>{{ details }}</span>
+        </div>
+        <div v-if="watched !== null" class="d-flex align-items-center gap-2 small text-body-secondary watched">
+          <div class="progress flex-grow-1" style="height: 0.35rem; max-width: 14rem;" role="progressbar" aria-label="How far watched"
+               :aria-valuenow="watched" aria-valuemin="0" aria-valuemax="100">
+            <div class="progress-bar" :style="{width: watched + '%'}"></div>
+          </div>
+          <span>{{ watched === 100 ? 'Watched' : watched + '% watched' }}</span>
         </div>
         <programme-about v-if="single" :title="recording.name" :synopsis="recording.description" fold class="mt-1">
           <p v-if="recording.description" :class="['text-body-secondary', 'mb-0', 'mt-1', 'cursor-pointer', {'line-clamp-2': !expanded}]"
