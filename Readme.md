@@ -53,7 +53,8 @@ area:
 2. FetchTVWeb picks the guide for your area when your box's channels make that clear. Check it in **Settings**, under
    **Enhanced TV guide**: if it isn't right, or none was picked, choose your area in Australia or enter the address of
    any other XMLTV guide.
-3. If you have IPTV channels, for example from Dispatcharr, add their guide at `http://192.168.1.10:5006/guide`.
+3. If you have IPTV channels, for example from Dispatcharr, add their guide at `http://192.168.1.10:5006/guide`
+   ([how it works](https://github.com/jinxo13/epg-art-enhancer#iptv-channels)).
 
 Then [use it on Phoenix](docs/phoenix.md). FetchTVWeb's own guide comes from your box and needs none of this.
 
