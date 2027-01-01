@@ -13,7 +13,7 @@ export const flowStep = {
             return passed ? 'done' : 'later';
         },
         shown() {
-            const reopened = this.opened && this.state !== 'later';
+            const reopened = this.opened && this.number < this.current;  // one not yet reached cannot be
             return this.number === this.current || reopened;
         },
     },
