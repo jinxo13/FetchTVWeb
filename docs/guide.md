@@ -1,6 +1,8 @@
 # Step by step
 
-Follow this from the top. It is the only page you need, unless you use a [reverse proxy](setup.md#behind-a-reverse-proxy).
+Install FetchTVWeb, open its **Setup** page, and follow it: it shows only the steps your answers need, checks each one, and
+says what is wrong. This page says what each step needs. You only need another if you use a
+[reverse proxy](setup.md#behind-a-reverse-proxy).
 
 | You have | Do steps |
 |---|---|
@@ -63,15 +65,12 @@ cd FetchTVWeb
 ./setup.sh
 ```
 
-![The setup script in a terminal: its four questions, the box it found and the address to open](../screenshots/guide_setup.png)
-
 It asks for:
 
 1. **A password** for FetchTVWeb. Press Enter to have one made. What you type is not shown.
-2. **A TMDB key**, for pictures. Press Enter to leave it for step 3.
-3. **This computer's address.** Press Enter if the one shown is right.
-4. **Whether a Phoenix box should get a TV guide with pictures.** Say `n` for a Fetch box. With Phoenix, say `y` if you want
-   step 4 or 5.
+2. **This computer's address.** Press Enter if the one shown is right.
+3. **Whether a Phoenix box should get a TV guide with pictures.** Say `n` for a Fetch box.
+4. With Phoenix: **whether you want IPTV channels**, and whether you have Dispatcharr already. If not, it is installed too.
 
 At the end it shows the address to open.
 
@@ -80,8 +79,13 @@ others. If you stopped part way, run `./setup.sh` again: it asks only for what i
 
 ## 2. Connect your box
 
-Open the address, log in with the password from step 1, and press **Connect my box**. It opens the **Setup** page, which
-checks each part and shows the form for your box. The form is the same as in **Settings**, as pictured below.
+Open the address, log in with the password from step 1, and press **Connect my box**. It opens the **Setup** page. First
+answer what you have and want; the steps below it follow from your answers. Later it is under **Settings › Check my setup**.
+
+![The Setup page: what you have and want, then a step for each part](../screenshots/guide_setup_page.png)
+
+Each step says **Done**, **To do** or what is wrong. **Skip** leaves out an optional one. The form for your box is the same as
+in **Settings**, as pictured below.
 
 ![The first page, with the button Connect my box](../screenshots/guide_welcome.png)
 
@@ -124,14 +128,13 @@ The app now works. The rest is optional.
 
 ## 3. Turn on pictures
 
-This adds posters, ratings and cast to FetchTVWeb in your browser, for either type of box. **Did you give a TMDB key in
-step 1?** Then it is done already.
+This adds posters, ratings and cast to FetchTVWeb in your browser, for either type of box.
 
 ![A search result without and with pictures](../screenshots/enhancer_compare.png)
 
 1. Make a free account at [TMDB](https://www.themoviedb.org/signup), then get a key from its
    [API settings](https://www.themoviedb.org/settings/api). Either the **API Key** or the **API Read Access Token** will do.
-2. In the `FetchTVWeb` folder, run `./setup.sh` again and paste it. The script checks it.
+2. On the Setup page, open **Pictures**, paste it and press **Save key**. It is tried before it is saved.
 
 To check, search for a well-known film or series. Pictures fill in gradually the first time, and news and sport have none.
 For a wrong one, open the programme and use **Wrong match?**
@@ -142,8 +145,8 @@ For a wrong one, open the programme and use **Wrong match?**
 
 *Phoenix only, and optional.* This gives the guide on the TV pictures too.
 
-In FetchTVWeb, open **Settings**, choose the **Pictures and TV guide** tab and go to **Enhanced TV guide**. If it asks you to run `./setup.sh`, do that and say `y` to
-the guide.
+On the Setup page, open **Guide on the TV**. The same is in **Settings**, on the **Pictures and TV guide** tab, under
+**Enhanced TV guide**. If it asks you to run `./setup.sh`, do that and say `y` to the guide.
 
 ![The enhanced TV guide in Settings, numbered as the steps below](../screenshots/guide_tv_guide.png)
 
@@ -157,7 +160,8 @@ the guide.
    - It says `Guide saved` when it worked.
 
 Then, on the TV, open **Settings › EPG settings** to see the result. Use **Channel mapping** there for any channel without a
-guide. (Number 4 in the picture is for the next step.)
+guide. Once the box has read the guide, the Setup page says when it last did. (Number 4 in
+the picture is for IPTV.)
 
 <details>
 <summary>What the command does, and how to undo it</summary>
@@ -195,67 +199,50 @@ Listings alone do not give you a channel to watch.
 ### Before you start
 
 - Do [step 4](#4-put-the-guide-on-the-tv) first.
-- You need [Dispatcharr](https://github.com/Dispatcharr/Dispatcharr), which manages IPTV channels. If you do not have it, set it
-  up with its own guide and add your provider's channels and TV guide there. In these examples it is at `192.168.1.10:9191`.
-- Check that one channel plays in Dispatcharr, and that it has real programmes in Dispatcharr's guide.
-- Decide whether to use all its channels, or only those of a Dispatcharr **channel profile**. Use the same choice for both
-  parts.
+- Run `./setup.sh` (or `./setup.sh change`) and say `y` to IPTV channels. It starts the
+  [relay](https://github.com/jinxo13/dispatcharr-tvheadend-relay), which passes the video to Phoenix, and
+  [Dispatcharr](https://github.com/Dispatcharr/Dispatcharr), which gathers the channels, unless you have your own.
+- Do it while nothing is being recorded.
 
-### The listings
+### Channels into Dispatcharr
 
-In FetchTVWeb, open **Settings › Pictures and TV guide** and press **Add their listings** (number 4 in the picture of step 4).
+On the Setup page, choose **Build IPTV** and open **IPTV channels**.
 
-![Adding the listings of IPTV channels, numbered as the steps below](../screenshots/guide_iptv_listings.png)
+![The IPTV step: Dispatcharr, then adding the channels to the box](../screenshots/guide_iptv.png)
 
-1. Under **Add IPTV channels**, enter one of these:
-   - for all channels: `http://192.168.1.10:9191/output/epg?tvg_id_source=tvg_id`
-   - for a profile named `My TV`: `http://192.168.1.10:9191/output/epg/My%20TV?tvg_id_source=tvg_id`
-2. Press **Add**.
+1. **Connect:** give Dispatcharr's address and an admin login. A new Dispatcharr has none yet, so this one is made.
+   FetchTVWeb keeps its API key, not the password.
+2. **Add channels from:** pick the free Australian channels and your nearest city, or your own playlist or Xtream login with
+   its listings. Or leave it, if your Dispatcharr has its channels already.
+3. Tick that you may use them, press **Read the channels**, then **Make the channels**.
 
-Each of these channels now has "IPTV" after its name in the guide, such as `News 24 IPTV`.
+The free list is run by a volunteer, not by the broadcasters, and channels in it can stop working. Check that you may use it.
+Nothing you have in Dispatcharr is changed or removed.
 
-### The video
+### Their listings
 
-The [relay](https://github.com/jinxo13/dispatcharr-tvheadend-relay) passes the channels from Dispatcharr to Phoenix, and its
-setup adds them for you. It needs Python 3.12 or later. Do this while nothing is recording. Starting in the `FetchTVWeb`
-folder:
+Under **Guide on the TV**, enter the address of their listings and press **Add**:
 
-```sh
-cd ..
-git clone https://github.com/jinxo13/dispatcharr-tvheadend-relay.git
-cd dispatcharr-tvheadend-relay
-./setup.sh
-```
+- for all channels: `http://192.168.1.10:9191/output/epg?tvg_id_source=tvg_id`
+- for a Dispatcharr channel profile named `My TV`: `http://192.168.1.10:9191/output/epg/My%20TV?tvg_id_source=tvg_id`
 
-This is a different `setup.sh` from FetchTVWeb's. Start with one channel:
+Each of these channels has "IPTV" after its name in the guide, such as `News 24 IPTV`.
 
-![The relay's setup in a terminal, adding one channel](../screenshots/guide_relay.png)
+### Their video
 
-1. **Dispatcharr address:** give `http://192.168.1.10:9191`. It is tested.
-2. **Add to the names:** press Enter for `IPTV`, so that the names match the listings.
-3. **Relay:** press Enter for its address, and say `y` to start it.
-4. **Channel profile:** press Enter for every channel, or give the name of your profile.
-5. **Tvheadend address:** check that it found your box, and press Enter.
-6. **Tvheadend user:** this one must have admin rights, such as `admin` from step 2. It is used only now. If FetchTVWeb logs in
-   as a user with fewer rights, leave that as it is.
-7. **What to do:** choose `2`, then give the name or number of one channel.
+Back under **IPTV channels**, in **Add the channels to your box**:
 
-### Check that one, then add the rest
+1. Check the two addresses, and press **Save and test**.
+2. Press **Show channels**. Those your box has by aerial, and those with no listings, are not ticked.
+3. Press **Add one to try**. Play it under **Channels**, then add the rest. Each takes about 10 seconds, so 100 take about 17
+   minutes. You can **Stop**, and carry on later: those already there are left alone.
 
-1. In FetchTVWeb, find the channel under **Channels** and play it.
-2. Look for its programmes in the guide. They show after Phoenix next reads the guide. If they stay away, pair the channel on
-   the TV, under **Settings › EPG settings › Channel mapping**.
-3. In the `dispatcharr-tvheadend-relay` folder, run `./setup.sh` again. This time press Enter for `1`, to add every channel
-   that plays. Each takes about 10 seconds, so 100 channels take about 17 minutes. Those already there are left alone.
+If Tvheadend refuses the login, the page asks for an admin one, such as `admin`. It is used only for this.
 
-Some channels can be left out. The script says which and why:
+Programmes show after Phoenix next reads the guide. If they stay away, pair the channel on the TV, under **Settings › EPG
+settings › Channel mapping**.
 
-- it has no real programmes in Dispatcharr's guide
-- it has the same name or number as another channel
-- it sent no video
-
-Put that right in Dispatcharr, then run it again. There is more in
-[the relay's guide](https://github.com/jinxo13/dispatcharr-tvheadend-relay#readme).
+To add channels in a terminal instead, see [the relay's guide](https://github.com/jinxo13/dispatcharr-tvheadend-relay#readme).
 
 ## Moving from Fetch to Phoenix
 
@@ -272,8 +259,8 @@ Keep FetchTVWeb as it is. Its address, password and TMDB key stay the same.
 **After**
 
 1. Check that Phoenix works on the TV.
-2. Open FetchTVWeb at the same address, and go to **Settings**.
-3. Choose **Phoenix (Tvheadend)** and press **Find my box**.
+2. Open FetchTVWeb at the same address, and go to **Settings › Check my setup**.
+3. Choose **Phoenix**, open **Your box** and press **Find my box**.
 4. Enter the Tvheadend username, usually `admin`, and its password. Press **Test connection**, then **Save**.
 5. Check that a channel plays, then book your recordings and series and choose your favourites again.
 
@@ -297,7 +284,7 @@ with no addresses, names or keys, to send with a question.
 | It asks for | Use |
 |---|---|
 | FetchTVWeb's login page | The one from step 1. It is `WEB_PASSWORD` in the file `.env`. To change it, run `./setup.sh change` |
-| Tvheadend, in Settings or the relay's setup | The Tvheadend login made when Phoenix was installed |
+| Tvheadend, in Settings or when adding channels | The Tvheadend login made when Phoenix was installed |
 | `root@192.168.1.20's password` | The one for Phoenix's `root` user, chosen when you set up Phoenix |
 | PIN | The Fetch box's own |
 
@@ -307,7 +294,8 @@ with no addresses, names or keys, to send with a question.
 |---|---|
 | `Docker does not answer` | Start Docker. On Linux, check that you may use it, as the message says |
 | `FetchTVWeb is already installed` | Use the folder it names |
-| A wrong TMDB key, address or password | Run `./setup.sh change` |
+| A wrong address or password | Run `./setup.sh change` |
+| A wrong TMDB key | Enter it again under **Setup › Pictures** |
 | `No box found` | Check that the box is on. If it is on another network, type that network and press **Search** |
 | A box of the other type was found | Press the button to use it |
 | `did not accept the login` | Fetch: check the activation code and PIN. Phoenix: use the Tvheadend login, not the one for `root` |
@@ -316,15 +304,16 @@ with no addresses, names or keys, to send with a question.
 | The command for the TV says `Permission denied` | It is the password for Phoenix's `root` user |
 | The command for the TV says something else | Copy it again from **Settings**, all of it. If it still fails, your Phoenix may be too new for it |
 
-**IPTV** (run commands in the `dispatcharr-tvheadend-relay` folder)
+**IPTV**
 
 | What you see | What to do |
 |---|---|
-| The script stopped part way | Run `./setup.sh` again. It carries on |
+| The relay cannot be set up from here | In the `FetchTVWeb` folder run `./setup.sh`, then `./restart.sh`. A relay installed on its own needs updating, and the same `SETUP_TOKEN` in its `.env` |
 | `Tvheadend refused the login` | Use a Tvheadend user with admin rights |
-| A channel was not added | The script says why. Put that right in Dispatcharr, then run `./setup.sh` again |
-| A channel plays but has no listings | Check that you used the same profile for the listings. Its name on the box must be the guide's, with ` IPTV` at the end. Or pair it on the TV, under **Channel mapping** |
-| Listings, but no channel to watch | That is the other part: do [The video](#the-video) |
+| Channels are not added while recording | Wait until the recording is over |
+| A channel was not added | The page says why. Put that right in Dispatcharr, then add it again |
+| A channel plays but has no listings | Check that the listings address is for the same profile. Or pair it on the TV, under **Channel mapping** |
+| Listings, but no channel to watch | That is the other part: do [Their video](#their-video) |
 
 For anything else, run `docker compose logs --tail=100 fetchtvweb` in the `FetchTVWeb` folder.
 

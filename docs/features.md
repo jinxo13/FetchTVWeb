@@ -10,8 +10,10 @@ allowing:
 - Watching recordings and "live" TV in the browser (no VLC needed), with seeking and casting, or in your own player (VLC, Media Player...)
 - A TV guide that can pick out movies, series, news or sport, or one genre, and watch anything that is on now
 - A password login, separate from the Fetch PIN
-- A **Setup** page (**Connect my box**, or **Settings › Check my setup**) that tests the box, pictures, the guide on the TV
-  and the IPTV parts, shows how far a channel scan or guide build is, and gives a report with no addresses or keys
+- A **Setup** page (**Connect my box**, or **Settings › Check my setup**). You say what you have and want (Phoenix or Fetch,
+  a guide, pictures, IPTV), and it shows only those steps: it takes the TMDB key, sets up the guide, connects Dispatcharr,
+  adds a free Australian source or your own, and adds the channels to a Phoenix box with progress and **Stop**. It tests each
+  part, and gives a report with no addresses or keys
 
 The box card shows each box's serial number and the UI and API versions it reports. The account
 release lists the software and firmware advertised by Fetch at login. The
@@ -187,7 +189,7 @@ Optionally, the recordings (on each show's heading when grouped by show), and th
 show a poster of the show or movie, and what is on the TV (on Home), the guide's search results and a programme's
 own view (opened to record it) a larger one. The pictures come from
 [EPG-Art-Enhancer](https://github.com/jinxo13/epg-art-enhancer), which looks titles up on TMDB: it starts with Docker Compose
-and needs only a TMDB key (see [Turn on pictures](guide.md#3-turn-on-pictures)). To use one you run elsewhere:
+and needs only a TMDB key, given on the Setup page (see [Turn on pictures](guide.md#3-turn-on-pictures)). To use one you run elsewhere:
 
 ```dotenv
 EPG_ART_ENHANCER_URL=http://192.168.1.10:5006
