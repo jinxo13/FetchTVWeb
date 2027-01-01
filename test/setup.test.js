@@ -174,7 +174,7 @@ test('adds one IPTV channel to try, then the rest', async () => {
     page.root.querySelector('#listChannels').click();
     await settle();
     assert.equal(page.root.querySelector('#addRest'), null);
-    assert.match(page.root.querySelector('#channelList').textContent, /no listings/);
+    assert.match(page.root.querySelector('#channelList').textContent, /no listings, or a shared name/);
     job = {running: true, stopping: false, total: 1, done: 0, current: 'Channel a', results: []};
     replies['POST setup/iptv/jobs'] = job;
     replies['POST setup/iptv/stop'] = {...job, stopping: true};

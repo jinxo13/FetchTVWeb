@@ -4,7 +4,7 @@ import {send} from './settings.js';
 const STEPS = 'https://github.com/jinxo13/FetchTVWeb/blob/main/docs/guide.md#5-add-iptv-channels';
 const POLL_MS = 2000;
 const SAID = {added: 'already added', off: 'switched off in Tvheadend', direct: 'in Tvheadend without the relay',
-    no_guide: 'no listings'};
+    no_guide: 'no listings, or a shared name or number'};
 
 export default function iptvSetup() {
     return {iptvSetupElement};
