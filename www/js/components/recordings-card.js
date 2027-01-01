@@ -42,7 +42,7 @@ const SORTS = [
 ];
 // With this few shows left by a search, they open by themselves
 const AUTO_EXPAND = 3;
-// how many are listed as last played
+// how many are listed as in progress
 const LAST_PLAYED = 12;
 
 /** series: has an episode number; specials: a season but no episode; movies: neither */
@@ -131,13 +131,19 @@ const recordingsElement = defineComponent({
             }
             return counts
         },
-        /** Those last played that are still on the box, while nothing narrows the list */
+        /** Those part way through that are still on the box, the latest first, while nothing narrows the list */
         lastPlayed() {
             if (this.searchQuery.trim() || this.filter !== 'all') {
                 return []
             }
-            return state.played.filter((p) => !p.hidden).map((p) => this.available.find((r) =>
-                r.terminal_id === p.terminal_id && String(r.id) === p.recording_id)).filter(Boolean).slice(0, LAST_PLAYED)
+            const found = []
+            for (const p of state.played.filter((entry) => !entry.hidden)) {
+                const r = this.available.find((one) => one.terminal_id === p.terminal_id && String(one.id) === p.recording_id)
+                if (r && watch.howWatched(r, p)?.finished === false) {
+                    found.push(r)
+                }
+            }
+            return found.slice(0, LAST_PLAYED)
         },
         filteredRecordings() {
             let result

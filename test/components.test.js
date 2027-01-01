@@ -1779,16 +1779,18 @@ test('a box in standby shows no programme, though it still reports the last one'
     view.unmount();
 });
 
-test('lists what was last played, with how far each was watched', async () => {
+test('lists what is part way through, leaving out a show that has finished', async () => {
     const recordingsElement = (await import('../www/js/components/recordings-card.js')).default().recordingsElement;
     const stored = (id, name) => ({id, terminal_id: 't', name, size: 1, program_start: 0, record_start: 0, record_end: 1000000,  // ms
         season: '', episode: '', episode_title: '', description: ''});
-    state.recordings = [stored(1, 'Alpha'), stored(2, 'Bravo'), stored(3, 'Charlie')];
+    state.recordings = [stored(1, 'Alpha'), stored(2, 'Bravo'), {...stored(3, 'Charlie'), program_end: 600000}];
     state.recordingsLoaded = true;
     globalThis.localStorage?.clear();  // a filter left from another test would hide the list
     const calls = stubFetch((path) => (path === 'positions' ? {played: [{terminal_id: 't', recording_id: '2', position: 250, duration: 1000},
         {terminal_id: 't', recording_id: 'gone', position: 100, duration: 1000},
-        {terminal_id: 't', recording_id: '1', position: 500}]} : {}));
+        {terminal_id: 't', recording_id: '1', position: 500},
+        // its show ended at 600 s, though the recording runs on
+        {terminal_id: 't', recording_id: '3', position: 550, duration: 1000}]} : {}));
     const page = mount(recordingsElement);
     await new Promise((resolve) => setTimeout(resolve, 20));
     const rows = [...page.root.querySelectorAll('#lastPlayed .last-card')];

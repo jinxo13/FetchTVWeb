@@ -1,4 +1,4 @@
-// What was last played, as a row of cards to scroll through above the recordings: pressing one plays it, and it can be
+// What is part way through being watched, as a row of cards to scroll through above the recordings: pressing one plays it, and it can be
 // taken off the list.
 import store from "../store.js";
 import myUtils from "../utils.js";
@@ -24,17 +24,15 @@ const lastPlayedElement = defineComponent({
         episode(r) {
             return utils.episodeLabel(r.season, r.episode, r.episode_title)
         },
-        details(r) {
-            return [utils.dayLabel(r.record_start) + ', ' + utils.getTime(r.record_start),
-                utils.durationLabel(r.record_end - r.record_start), utils.getFileSize(r.size * 1024)].filter(Boolean).join(' · ')
+        runtime(r) {
+            return utils.durationLabel(r.record_end - r.record_start)
         },
         entry(r) {
             return state.played.find((p) => p.terminal_id === r.terminal_id && p.recording_id === String(r.id))
         },
         watched(r) {
             const found = this.entry(r)
-            const length = found?.duration || (r.record_end - r.record_start) / 1000  // times are in ms
-            return found && length > 0 ? Math.min(100, Math.round(100 * found.position / length)) : 0
+            return found ? watch.howWatched(r, found)?.percent ?? 0 : 0
         },
         play(r) {
             watch.watchRecording(r)
@@ -56,7 +54,7 @@ const lastPlayedElement = defineComponent({
     template: `
     <section id="lastPlayed" class="mb-3" aria-labelledby="lastPlayedTitle">
       <div class="d-flex align-items-center gap-2 mb-1">
-        <h2 class="h6 mb-0 me-auto" id="lastPlayedTitle">Last played</h2>
+        <h2 class="h6 mb-0 me-auto" id="lastPlayedTitle">In progress</h2>
         <template v-if="recordings.length > 1">
           <button type="button" class="btn btn-sm btn-outline-secondary" @click="scroll(-1)" aria-label="Scroll back">
             <i class="bi bi-chevron-left" aria-hidden="true"></i></button>
@@ -66,22 +64,23 @@ const lastPlayedElement = defineComponent({
       </div>
       <div class="carousel-row" ref="row">
         <div v-for="r in recordings" :key="r.terminal_id + ':' + r.id" class="card last-card">
-          <div class="card-body d-flex gap-2 p-2">
+          <div class="last-art rounded-top">
             <program-poster :title="r.name" :picture="r.picture"
                             :episode="{season: r.season, episode: r.episode, subtitle: r.episode_title, description: r.description}"/>
-            <div class="flex-grow-1 min-w-0">
-              <button type="button" class="btn btn-link stretched-link p-0 fw-semibold text-body text-decoration-none text-start text-truncate d-block last-play"
-                      @click="play(r)" :title="'Play ' + r.name">{{ r.name }}</button>
-              <div v-if="episode(r)" class="small text-truncate">{{ episode(r) }}</div>
-              <div class="small text-body-secondary text-truncate">{{ details(r) }}</div>
-              <div class="progress my-1" style="height: 0.35rem;" role="progressbar" aria-label="How far watched"
-                   :aria-valuenow="watched(r)" aria-valuemin="0" aria-valuemax="100">
-                <div class="progress-bar" :style="{width: watched(r) + '%'}"></div>
-              </div>
-            </div>
-            <button type="button" class="btn-close flex-none last-remove" @click="remove(r)"
-                    :aria-label="'Take ' + r.name + ' off Last played'" title="Take off this list"></button>
           </div>
+          <div class="card-body p-2 min-w-0">
+            <button type="button" class="btn btn-link stretched-link p-0 fw-semibold text-body text-decoration-none text-start text-truncate d-block w-100 last-play"
+                    @click="play(r)" :title="'Play ' + r.name">{{ r.name }}</button>
+            <div v-if="episode(r)" class="small text-truncate">{{ episode(r) }}</div>
+            <div class="small text-body-secondary text-truncate">{{ runtime(r) }}</div>
+            <div class="progress mt-1" style="height: 0.35rem;" role="progressbar" aria-label="How far watched"
+                 :aria-valuenow="watched(r)" aria-valuemin="0" aria-valuemax="100">
+              <div class="progress-bar" :style="{width: watched(r) + '%'}"></div>
+            </div>
+          </div>
+          <button type="button" class="btn btn-sm btn-dark last-remove" @click="remove(r)"
+                  :aria-label="'Take ' + r.name + ' off In progress'" title="Take off this list">
+            <i class="bi bi-x-lg" aria-hidden="true"></i></button>
         </div>
       </div>
     </section>

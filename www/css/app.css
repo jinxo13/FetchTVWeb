@@ -176,8 +176,11 @@ a.cast-link:hover .cast-name { text-decoration: underline; }
 .remote .btn { min-width: 2.5rem; }
 /* Last played: cards in a row that is scrolled sideways; the whole card plays, its cross takes it off */
 .carousel-row { display: flex; gap: .75rem; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: .5rem; }
-.last-card { flex: none; width: min(26rem, 88vw); scroll-snap-align: start; }
+/* six across where there is room, and never narrower than the text can be read in */
+.last-card { flex: none; width: clamp(11rem, calc((100% - 3.75rem) / 6), 14rem); scroll-snap-align: start; }
 .last-card:hover { border-color: var(--bs-primary); }
-.last-card .program-poster { width: 5rem; height: 7.5rem; }
-.last-card .program-poster.program-poster-wide { width: 8rem; height: 4.5rem; }
-.last-card .last-remove { position: relative; z-index: 2; font-size: .7rem; }
+.last-art { display: flex; justify-content: center; aspect-ratio: 16 / 9; overflow: hidden; background: var(--bs-secondary-bg); }
+.last-art .program-poster { height: 100%; width: auto; border-radius: 0; }
+.last-art .program-poster.program-poster-wide { width: 100%; height: 100%; }
+.last-card .last-remove { position: absolute; top: .25rem; right: .25rem; z-index: 2; line-height: 1; padding: .3rem .4rem;
+  opacity: .85; }

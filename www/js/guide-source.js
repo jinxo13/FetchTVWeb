@@ -38,6 +38,11 @@ const guideSourceElement = {
         missing() {
             return !this.source.guide;
         },
+        /** The server of the address of their own, if one is in use: an area's guide is not theirs */
+        ownAddress() {
+            const guide = this.source.guide;
+            return guide && !this.source.guides?.includes(guide) ? guide : '';
+        },
         ready() {
             return !this.busy && !!(this.picked === OTHER ? this.url.trim() : this.picked);
         },
@@ -119,10 +124,14 @@ const guideSourceElement = {
         <div class="card card-body shadow-sm mb-4" id="noPictures"><p class="mb-2">Posters, ratings and cast are off until a
           free TMDB key is given.</p><PicturesKey /></div>
       </template>
-      <details :open="open || hidePictures">
-      <summary class="h5">Enhanced TV guide <small class="text-body-secondary fw-normal">{{ source.for_phoenix ? '' : '(optional)' }}</small></summary>
+      <!-- Setup's step is the heading there, and closes it: nothing to fold away -->
+      <component :is="hidePictures ? 'div' : 'details'" :open="!hidePictures && open">
+      <summary class="h5" v-if="!hidePictures">Enhanced TV guide <small class="text-body-secondary fw-normal">{{ source.for_phoenix ? '' : '(optional)' }}</small></summary>
       <form class="card card-body shadow-sm" @submit.prevent="save">
-        <component :is="stage ? 'FlowStep' : 'div'" v-bind="step(1, 'Choose the guide for your area')">
+        <component :is="stage ? 'FlowStep' : 'div'" v-bind="step(1, ownGuide ? 'Your guide' : 'Choose the guide for your area')">
+        <p v-if="ownGuide" class="mb-3" id="ownGuide">{{ ownAddress ? 'Your guide comes from ' + ownAddress + '.' :
+          'Give the address of your XMLTV guide.' }}</p>
+        <template v-else>
         <div v-if="missing" :class="['alert', 'py-2', forPhoenix ? 'alert-warning' : 'alert-light']" id="noGuide">
           {{ forPhoenix ? 'No guide is chosen yet. Choose one for your area to get a guide with pictures on the TV.' :
           'You do not need this for a Fetch box. It makes a guide with pictures for Phoenix or another player.' }}<span v-if="source.suggested" id="guideSuggested">
@@ -130,20 +139,23 @@ const guideSourceElement = {
         <p v-else class="mb-3">In use: <strong>{{ source.guide }}</strong><span v-if="source.picked" id="guidePicked"> · picked from
           your box's channels. Change it if that is not your area.</span></p>
         <p class="form-text mt-0">This is the guide EPG-Art-Enhancer adds pictures to. The guide in this app comes from your box.</p>
+        </template>
         <div v-if="!source.can_change" class="alert alert-info py-2 mb-0" id="noAddress">To have a guide, run
           <code>./setup.sh</code> again on this server and say yes to it. Or set <code>BIND_ADDRESS</code> in <code>.env</code>
           to this server's address, then run <code>./restart.sh</code>.</div>
         <template v-else>
-          <label class="form-label" for="guideName">Guide</label>
-          <select class="form-select mb-3" id="guideName" v-model="picked">
-            <option value="" disabled>Choose a guide</option>
-            <option v-for="name in source.guides" :key="name" :value="name">{{ name }}</option>
-            <option :value="OTHER">Another address…</option>
-          </select>
+          <template v-if="!ownGuide">
+            <label class="form-label" for="guideName">Guide</label>
+            <select class="form-select mb-3" id="guideName" v-model="picked">
+              <option value="" disabled>Choose a guide</option>
+              <option v-for="name in source.guides" :key="name" :value="name">{{ name }}</option>
+              <option :value="OTHER">Another address…</option>
+            </select>
+          </template>
           <template v-if="picked === OTHER">
             <label class="form-label" for="guideUrl">XMLTV address</label>
             <input class="form-control mb-3" id="guideUrl" type="url" v-model="url" autocomplete="off"
-                   :placeholder="source.guide && !source.guides.includes(source.guide) ? 'Now from ' + source.guide : 'http://guide.example.lan/guide.xml'">
+                   :placeholder="ownAddress ? 'Now from ' + ownAddress : 'http://guide.example.lan/guide.xml'">
           </template>
           <div v-if="error" class="alert alert-danger py-2" role="alert">{{ error }}</div>
           <div v-if="message" class="alert alert-success py-2" role="status">{{ message }}</div>
@@ -191,7 +203,7 @@ const guideSourceElement = {
         <p v-else-if="stage" class="form-text mb-0" id="boxFirst">Connect your box first, under Your box.</p>
         </component>
       </form>
-      </details>
+      </component>
     </section>
     `
 };

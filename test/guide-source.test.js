@@ -143,3 +143,21 @@ test('gives the command for the TV, to copy', async () => {
     assert.match(page.find('#copyCommand').textContent, /Selected: press Ctrl\+C/);
     page.unmount();
 });
+
+test('a guide of one\'s own is an address alone, with no area to choose', async () => {
+    const area = {...NONE, guide: 'Australia: Perth', for_phoenix: true};
+    stubFetch(() => area);
+    let page = mount(guideSource().guideSourceElement, {ownGuide: true, hidePictures: true});
+    await settle();
+    assert.equal(page.root.querySelector('#guideName'), null);
+    assert.equal(page.root.querySelector('details'), null);  // the step's title says what it is
+    assert.ok(page.root.querySelector('#guideUrl'));
+    assert.match(page.root.querySelector('#ownGuide').textContent, /Give the address/);
+    assert.doesNotMatch(page.root.textContent, /Perth|for your area/);
+    page.unmount();
+    stubFetch(() => ({...area, guide: 'guide.example.lan'}));
+    page = mount(guideSource().guideSourceElement, {ownGuide: true});
+    await settle();
+    assert.match(page.root.querySelector('#ownGuide').textContent, /comes from guide\.example\.lan/);
+    page.unmount();
+});

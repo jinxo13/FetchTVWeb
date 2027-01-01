@@ -83,12 +83,7 @@ const recordingElement = defineComponent({
         watched() {
             const found = this.type === 'stored' && state.played.find((p) =>
                 p.terminal_id === this.recording.terminal_id && p.recording_id === String(this.recording.id))
-            if (!found) {
-                return null
-            }
-            // one saved by an older version has no length: go by the booked times
-            const length = found.duration || (this.recording.record_end - this.recording.record_start) / 1000  // times are in ms
-            return length > 0 ? Math.min(100, Math.round(100 * found.position / length)) : null
+            return found ? watch.howWatched(this.recording, found)?.percent ?? null : null
         },
         recordingNow() {
             return this.type === 'record' && this.now >= this.recording.record_start && this.now <= this.recording.record_end

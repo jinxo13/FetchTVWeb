@@ -484,7 +484,7 @@ test('says which step is still adding channels, and offers the box its guide bac
 });
 
 test('keeps Artwork listed when they are the standard ones, with nothing to set up', async () => {
-    const pictures = {...step('pictures', 'ok', [check('ok', 'Artwork is what your TV guide provides')]), optional: true};
+    const pictures = {...step('pictures', 'ok', [check('ok', 'Artwork is only what your TV guide provides')]), optional: true};
     const page = await open({...STATUS, have: {...STATUS.have, pictures: 'normal'}, steps: [step('box', 'ok'), pictures]});
     const card = page.root.querySelector('#step-pictures');
     assert.match(card.textContent, /your TV guide provides/);

@@ -9,7 +9,7 @@ allowing:
 - Favourite channels (star them on the Channels tab or in the guide), to show only those in the guide and the channel list
 - Watching recordings and "live" TV in the browser (no VLC needed), with seeking and casting, or in your own player (VLC, Media Player...)
 - A TV guide that can pick out movies, series, news or sport, or one genre, and watch anything that is on now
-- A **Last played** row on the Recordings screen: press a card to play it, or its cross to take it off. Each recording has a bar
+- An **In progress** row on the Recordings screen, of what you are part way through: press a card to play it, or its cross to take it off. Each recording has a bar
   showing how far it has been watched
 - A password login, separate from the Fetch PIN
 - A **Setup** page (**Connect my box**, or the gear at the top). You choose your preferred configuration (Phoenix or Fetch,

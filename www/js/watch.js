@@ -14,6 +14,7 @@ export default function createWatch() {
         closePlayer,
         savePosition,
         loadPlayed,
+        howWatched,
         startAt,
         watchRecording,
         watchLive,
@@ -143,6 +144,22 @@ async function loadPlayed(request = utils.request) {
     } catch (err) {
         console.log('Could not get what has been played: ' + err);
     }
+}
+
+/**
+ * How far through its show a recording has been watched, or null if that cannot be told: {percent, finished}. A
+ * recording runs on past its show, so the show's own end is what counts, where it is known.
+ */
+function howWatched(recording, entry) {
+    // times are in ms, positions in seconds; one saved by an older version has no length
+    const length = entry.duration || (recording.record_end - recording.record_start) / 1000;
+    const aired = (recording.program_end - recording.record_start) / 1000;
+    const end = aired > WATCHED_END_SEC && aired < length ? aired : length;
+    if (!end || end < 0) {
+        return null;
+    }
+    const finished = entry.position >= end - WATCHED_END_SEC;
+    return {finished, percent: finished ? 100 : Math.min(99, Math.round(100 * entry.position / end))};
 }
 
 /** Puts a recording at the head of what has been played, as the server will */

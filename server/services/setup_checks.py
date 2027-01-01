@@ -406,7 +406,7 @@ def _wanted(saved: dict, chosen: dict, have: dict, actual: str, connected: bool)
     else:
         wanted = [('box', 'Your box', [(box, saved)])]
     # with standard pictures there is nothing to set up, but where they come from is still said
-    standard = (result, OK, 'Artwork is what your TV guide provides')
+    standard = (result, OK, 'Artwork is only what your TV guide provides')
     checks = (pictures,) if have['pictures'] == 'enhanced' else standard
     wanted.append(('pictures', 'Artwork', [checks]))
     if path == saved_connection.PHOENIX:
@@ -425,7 +425,8 @@ def _phoenix_steps(saved: dict, chosen: dict, have: dict) -> list:
         if address:  # it may still be reading the guide set up before
             steps.append(('guide', "Your box's own guide", [(restore, address)]))
     elif (have['epg'], have['pictures'], have['iptv']) != ('own', 'normal', 'none'):
-        steps.append(('guide', 'TV Guide', [(guide, address, have['epg'] == 'own')]))
+        title = 'TV Guide (Custom)' if have['epg'] == 'own' else 'TV Guide (Enhanced)'
+        steps.append(('guide', title, [(guide, address, have['epg'] == 'own')]))
     if have['iptv'] == 'build':
         checks = [(dispatcharr, chosen['dispatcharr_url']), (relay, chosen['relay_url']),
                   (imported, saved_connection.of_type(saved, saved_connection.PHOENIX), chosen['relay_url'],
