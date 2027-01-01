@@ -6,7 +6,7 @@ setupBrowser();
 const { default: guideSource } = await import('../www/js/guide-source.js');
 
 const NONE = {available: true, guide: '', chosen: false, setting: '', changing: false, can_change: true,
-    guides: ['Australia: Hobart', 'Australia: Perth']};
+    guides: ['Australia: Darwin', 'Australia: Perth']};
 const settle = async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     await tick();
@@ -35,7 +35,7 @@ test('asks for a guide when there is none, and uses the one picked', async () =>
 });
 
 test('takes another address, and goes back to the setting', async () => {
-    const own = {...NONE, guide: 'guide.example.lan', chosen: true, setting: 'Australia: Hobart'};
+    const own = {...NONE, guide: 'guide.example.lan', chosen: true, setting: 'Australia: Darwin'};
     const page = await open(own, own);
     assert.match(page.find('#guideUrl').placeholder, /Now from guide\.example\.lan/);
     page.vm.url = ' http://other.example.lan/x.xml ';
@@ -49,7 +49,7 @@ test('takes another address, and goes back to the setting', async () => {
 });
 
 test('says when a guide was picked for the user, and suggests one when it is not sure', async () => {
-    let page = await open({...NONE, guide: 'Australia: Hobart', picked: true});
+    let page = await open({...NONE, guide: 'Australia: Darwin', picked: true});
     assert.ok(page.find('#guidePicked'));
     page.unmount();
     page = await open({...NONE, suggested: 'Australia: Perth'});

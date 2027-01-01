@@ -10,7 +10,7 @@ function element(tag, className, text = '') {
 
 function setupLink(className, text) {
     const link = element('a', className, text);
-    link.href = 'setup.html';
+    link.href = 'setup.html#box';
     return link;
 }
 

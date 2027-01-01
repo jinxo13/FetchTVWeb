@@ -12,9 +12,10 @@ allowing:
 - An **In progress** row on the Recordings screen, of what you are part way through: press a card to play it, or its cross to take it off. Each recording has a bar
   showing how far it has been watched
 - A password login, separate from the Fetch PIN
-- A **Setup** page (**Connect my box**, or the gear at the top). You choose your preferred configuration (Phoenix or Fetch,
-  artwork Enhanced or Standard, TV guide Enhanced, Standard or Custom, IPTV None, Dispatcharr or Custom; a Fetch box
-  cannot change the guide or IPTV, and the Standard guide rules out IPTV), and it shows only those steps: it takes the
+- A **Setup** page (**Connect my box**, or the gear at the top), laid out as a settings screen: a summary of what is set
+  up, and a menu of areas (your box, artwork, TV guide, IPTV channels, channel check). Each area has its choice (Phoenix or
+  Fetch, artwork Enhanced or Standard, TV guide Enhanced, Standard or Custom, IPTV None, Dispatcharr or Custom; a Fetch box
+  cannot change the guide or IPTV, and the Standard guide rules out IPTV) and what that needs: it takes the
   TMDB key, sets up the guide, connects Dispatcharr (or, for Custom, reads your own playlist or Xtream login),
   adds a free Australian source or your own, and adds the channels to a Phoenix box with progress and **Stop**. It tests each
   part, and gives a report with no addresses or keys

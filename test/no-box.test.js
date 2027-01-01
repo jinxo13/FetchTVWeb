@@ -15,7 +15,7 @@ test('a new user is welcomed, not warned', () => {
     const panel = show({error: 'MISSING_CONFIGURATION'});
     assert.match(panel.textContent, /Welcome/);
     assert.doesNotMatch(panel.textContent, /MISSING/);
-    assert.equal(panel.querySelector('a.btn').getAttribute('href'), 'setup.html');
+    assert.equal(panel.querySelector('a.btn').getAttribute('href'), 'setup.html#box');
     assert.ok(!panel.classList.contains('alert'));
 });
 

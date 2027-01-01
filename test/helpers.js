@@ -20,7 +20,7 @@ export function setupBrowser() {
     }
     Object.defineProperty(globalThis, 'navigator', { value: window.navigator, configurable: true });
     // In a browser these belong to globalThis (the window)
-    for (const name of ['innerWidth', 'innerHeight', 'localStorage', 'location']) {
+    for (const name of ['innerWidth', 'innerHeight', 'localStorage', 'location', 'history']) {
         Object.defineProperty(globalThis, name, { get: () => window[name], configurable: true });
     }
     for (const name of ['addEventListener', 'removeEventListener', 'dispatchEvent']) {

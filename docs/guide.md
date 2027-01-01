@@ -80,8 +80,9 @@ others. If you stopped part way, run `./setup.sh` again: it asks only for what i
 
 ## 2. Connect your box
 
-Open the address, log in with the password from step 1, and press **Connect my box**. It opens the **Setup** page. First
-choose your preferred configuration; the steps follow from your choices.
+Open the address, log in with the password from step 1, and press **Connect my box**. It opens the **Setup** page, a menu
+of areas down the side: **Your box**, then **Artwork**, **TV guide**, **IPTV channels** and **Channel check** once the box
+is chosen. At the top of each area is its choice, and what is needed for it follows.
 The first of each is chosen to start with, and needs the least setting up:
 
 | Choice | Options |
@@ -95,9 +96,9 @@ With a Fetch box, **TV guide** and **IPTV** are fixed at Standard and None: they
 IPTV channels are not in your box's own guide, so with IPTV the TV guide is **Enhanced** or **Custom**, and needs
 [step 4](#4-put-the-guide-on-the-tv). Later, open the same page with the gear at the top of FetchTVWeb.
 
-![The Setup page: your preferred configuration, then a step for each part](../screenshots/guide_setup_page.png)
+![The Setup page: the menu of areas, and the summary of what is set up](../screenshots/guide_setup_page.png)
 
-Each step says **Done**, **To do** or what is wrong. **Done** means it works, not only that it is set up: the guide is done once your box has read it, or you press **My TV shows it**, and IPTV once channels are on your box and their listings are added. **Skip** leaves out an optional one. The form for your box is under **Your box**, as pictured below.
+**Summary**, the first page, shows what is chosen in each area and how it stands: **Done**, **To do** or what is wrong. **Done** means it works, not only that it is set up: the guide is done once your box has read it, or you press **My TV shows it**, and IPTV once channels are on your box and their listings are added. **Set up** or **Change** there opens the area, and **Skip** on its page leaves out an optional one. The form for your box is under **Your box**, as pictured below.
 
 ![The first page, with the button Connect my box](../screenshots/guide_welcome.png)
 
@@ -105,8 +106,8 @@ Each step says **Done**, **To do** or what is wrong. **Done** means it works, no
 
 ![The Your box form for a Fetch box, numbered as the steps below](../screenshots/guide_connect_fetch.png)
 
-1. Choose **Fetch** for your box, on the left.
-2. Under **Your box**, press **Find my box**. If it is not found, leave the address blank.
+1. Choose **Fetch** for your box, at the top of **Your box**.
+2. Press **Find my box**. If it is not found, leave the address blank.
 3. Enter the activation code. It is on the box, under **Settings › Device Info › Options**.
 4. Enter the box's PIN.
 5. Press **Save**.
@@ -115,8 +116,8 @@ Each step says **Done**, **To do** or what is wrong. **Done** means it works, no
 
 ![The Your box form for a Phoenix box, numbered as the steps below](../screenshots/guide_connect_phoenix.png)
 
-1. Choose **Phoenix** for your box, on the left.
-2. Under **Your box**, press **Find my box**.
+1. Choose **Phoenix** for your box, at the top of **Your box**.
+2. Press **Find my box**.
 3. Enter the Tvheadend username made when Phoenix was installed, usually `admin`.
 4. Enter its password.
 5. Press **Test connection**. Each line should say yes.
@@ -157,7 +158,7 @@ For a wrong one, open the programme and use **Wrong match?**
 
 *Phoenix only, and optional.* This gives the guide on the TV pictures too.
 
-On the Setup page, choose the **Enhanced** TV guide and open **TV Guide**. It is two steps: **Choose the guide for your area**,
+On the Setup page, choose the **Enhanced** TV guide and open **TV guide**. It is two steps: **Choose the guide for your area**,
 then **Show it on your TV**. A finished step can be opened again. If it asks you to run `./setup.sh`, do that and say `y` to the guide.
 
 ![The enhanced TV guide on the Setup page, numbered as the steps below](../screenshots/guide_tv_guide.png)
@@ -314,7 +315,7 @@ Fetch login is still there.
 
 ## If something goes wrong
 
-First open the Setup page (the gear). It tests each part and says what is wrong. **Copy report** there gives a summary
+First open the Setup page (the gear). It tests each part and says what is wrong. **Copy report** on its **Summary** gives a summary
 with no addresses, names or keys, to send with a question.
 
 **Which password?**
