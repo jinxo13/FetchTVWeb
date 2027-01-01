@@ -402,3 +402,14 @@ test('shows a finished step by its colour, keeping the word for screen readers',
     assert.equal(page.root.querySelector('#step-pictures h2 small').classList.contains('visually-hidden'), false);
     page.unmount();
 });
+
+test('marks the guide done when told that the TV shows it', async () => {
+    const waiting = step('guide', 'todo', [{state: 'todo', message: 'Not seen', confirm: 'guide_seen'}]);
+    const page = await open({...STATUS, steps: [waiting]}, {'POST setup/choices': {...STATUS, steps: [step('guide', 'ok')]}});
+    page.root.querySelector('#guideSeen').click();
+    await settle();
+    assert.deepEqual(page.calls.filter((call) => call.body).at(-1).body, {guide_seen: true});
+    assert.ok(page.root.querySelector('#step-guide').classList.contains('bg-success-subtle'));
+    assert.equal(page.root.querySelector('#guideSeen'), null);
+    page.unmount();
+});

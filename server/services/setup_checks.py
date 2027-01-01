@@ -58,7 +58,8 @@ def choices() -> dict:
     return {'skipped': [step for step in OPTIONAL if isinstance(skipped, list) and step in skipped],
             **{name: kept.get(name) if kept.get(name) in allowed else '' for name, allowed in HAVE.items()},
             **{name: str(kept.get(name) or '') for name in ADDRESSES},
-            'iptv_confirmed': kept.get('iptv_confirmed') is True}
+            'iptv_confirmed': kept.get('iptv_confirmed') is True,
+            'guide_seen': str(kept.get('guide_seen') or '')}  # the box whose TV was said to show the guide
 
 
 def origin(value: str) -> str:
@@ -82,6 +83,10 @@ def _chosen(given: dict) -> dict:
         raise ValueError('That is not one of the choices')
     if 'iptv_confirmed' in given:
         found['iptv_confirmed'] = given['iptv_confirmed'] is True
+    if 'guide_seen' in given:
+        saved = saved_connection.load(connections.connection_file())
+        address = saved_connection.of_type(saved, saved_connection.PHOENIX).get('address', '')
+        found['guide_seen'] = address if given['guide_seen'] is True else ''
     if 'skipped' in given:
         if not isinstance(given['skipped'], list):
             raise ValueError('skipped must be a list')
@@ -181,16 +186,20 @@ def _built(found: dict, box_address: str) -> dict:
                       progress={'done': 0, 'total': 0})
     if not box_address:
         return result(TODO, 'The guide is built. Connect your box, so that it can be seen reading it', detail='no box')
-    if not isinstance(found.get('readers'), dict):
-        return result(TODO, 'The guide is built, but whether your box reads it cannot be told. Run ./setup.sh, then '
-                      './restart.sh. If the TV shows it already, you can skip this step', detail='readers unknown')
-    when = _box_read(found['readers'], box_address)
-    if when is None:
-        return result(TODO, 'The guide is built, but your box has not read it yet. To tell your box to use it, '
-                      'copy the command in this step, under Enhanced TV guide, and run it in a terminal on your '
-                      'computer. The box may take a while to read it. If your TV shows this guide already, press Skip',
-                      detail='not read')
-    return result(OK, 'The guide is built. ' + when)
+    readers = found.get('readers')
+    when = _box_read(readers, box_address) if isinstance(readers, dict) else None
+    if when is not None:
+        return result(OK, 'The guide is built. ' + when)
+    if choices()['guide_seen'] == box_address:
+        return result(OK, 'The guide is built, and your TV shows it')
+    if not isinstance(readers, dict):
+        message = ('The guide is built, but whether your box reads it cannot be told. If your TV shows it, press My TV '
+                   'shows it')
+        return {**result(TODO, message, detail='readers unknown'), 'confirm': 'guide_seen'}
+    message = ('The guide is built, but your box has not been seen to read it. If your TV shows it, press My TV shows '
+               'it. If not, copy the command in this step, under Enhanced TV guide, and run it in a terminal on your '
+               'computer')
+    return {**result(TODO, message, detail='not read'), 'confirm': 'guide_seen'}
 
 
 def channel_scan() -> dict:

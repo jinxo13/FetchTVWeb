@@ -241,7 +241,7 @@ class ReadTests(Case):
     def test_the_guide_is_not_done_until_the_box_has_read_it(self):
         guide = self.pictures.guide.return_value
         guide['readers'] = {'192.0.2.30': 5}  # something else has
-        for address, words in (('192.0.2.20', 'has not read it'), ('', 'Connect your box')):
+        for address, words in (('192.0.2.20', 'has not been seen to read it'), ('', 'Connect your box')):
             check = setup_checks.guide(address)
             self.assertEqual(check['state'], 'todo')
             self.assertIn(words, check['message'])
@@ -249,6 +249,17 @@ class ReadTests(Case):
             self.assertEqual(setup_checks.guide('box.example.lan')['state'], 'todo')
         del guide['readers']  # the enhancer does not say
         self.assertIn('cannot be told', setup_checks.guide('192.0.2.20')['message'])
+
+
+    def test_one_who_sees_the_guide_on_the_tv_need_not_wait(self):
+        self.pictures.guide.return_value['readers'] = {}
+        self.assertEqual(setup_checks.guide(PHOENIX['address'])['confirm'], 'guide_seen')
+        self.save(PHOENIX)
+        setup_checks.choose({'guide_seen': True})
+        self.assertEqual(setup_checks.guide(PHOENIX['address'])['state'], 'ok')
+        self.assertEqual(setup_checks.guide('192.0.2.99')['state'], 'todo')  # another box: its TV was not seen
+        setup_checks.choose({'guide_seen': False})
+        self.assertEqual(setup_checks.guide(PHOENIX['address'])['state'], 'todo')
 
 
 class ImportedTests(Case):
@@ -318,7 +329,7 @@ class ChoiceTests(Case):
         setup_checks.choose({'relay_url': '192.0.2.10:5007'})
         self.assertEqual(setup_checks.choices(), {'skipped': ['iptv'], 'box': '', 'epg': '', 'pictures': '', 'iptv': '',
                                                   'dispatcharr_url': '',
-                                                  'relay_url': 'http://192.0.2.10:5007', 'iptv_confirmed': False})
+                                                  'relay_url': 'http://192.0.2.10:5007', 'iptv_confirmed': False, 'guide_seen': ''})
         for bad in ({'skipped': 'iptv'}, {'relay_url': 'ftp://x'}):
             with self.assertRaises(ValueError):
                 setup_checks.choose(bad)

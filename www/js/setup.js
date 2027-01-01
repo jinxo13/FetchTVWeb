@@ -202,6 +202,8 @@ const setupElement = {
                   <div class="progress-bar" :class="{'progress-bar-striped progress-bar-animated': !check.progress.total}"
                        :style="{width: percent(check.progress) + '%'}">{{ check.progress.total ? percent(check.progress) + '%' : '' }}</div>
                 </div>
+                <button v-if="check.confirm === 'guide_seen'" type="button" class="btn btn-sm btn-success mt-2" id="guideSeen"
+                        @click="choose({guide_seen: true})">My TV shows it</button>
                 <p v-if="check.fix" class="small mb-0">Run this on the computer with FetchTVWeb: <code>{{ check.fix }}</code></p>
               </div>
               <p v-if="step.id === 'channels'" class="mb-0"><a href="index.html">Open FetchTVWeb's Channels page</a></p>
