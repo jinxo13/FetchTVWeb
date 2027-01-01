@@ -8,7 +8,7 @@ from flask import Blueprint, request
 import connections
 import replies
 import state
-from backends import discovery, fetch, phoenix, phoenix_page, problems, tvheadend
+from backends import discovery, fetch, phoenix, phoenix_page, problems
 from services import guide_picker
 from storage import saved_connection
 
@@ -24,14 +24,6 @@ def _settings_response(body: dict, status: int = 200):
     response.status_code = status
     response.headers['Cache-Control'] = 'no-store'
     return response
-
-
-def _phoenix_test(settings: dict) -> dict:
-    server = tvheadend.Tvheadend(settings['address'], settings['port'], settings['username'], settings['password'])
-    try:
-        return phoenix.probe(server)
-    finally:
-        server.close()
 
 
 @bp.get("/settings")
@@ -50,7 +42,7 @@ def test_settings():
         if given.get('type') != saved_connection.FETCH:
             found = saved_connection.of_type(saved, saved_connection.PHOENIX)
             settings = saved_connection.phoenix_settings(given, found)
-            return _settings_response(_phoenix_test(settings))
+            return _settings_response(phoenix.probe_settings(settings))
         kept = saved_connection.of_type(saved, saved_connection.FETCH)
         settings = saved_connection.fetch_settings(given, kept)
     except saved_connection.SettingsError as err:
@@ -178,7 +170,7 @@ def save_settings():
         if given['type'] == saved_connection.PHOENIX:
             found = saved_connection.of_type(saved, saved_connection.PHOENIX)
             settings = saved_connection.phoenix_settings(given, found)
-            test = _phoenix_test(settings)
+            test = phoenix.probe_settings(settings)
             if not test['ok']:
                 return _settings_response({'error': test['message'], 'test': test}, 422)
             keep = saved_connection.keep_both(settings, saved)

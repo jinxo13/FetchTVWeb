@@ -1,6 +1,7 @@
 // The Settings page's pictures and enhanced TV guide, both from EPG-Art-Enhancer: what is missing for pictures, and which
 // XMLTV guide it builds on. Only a Phoenix box or another player uses that guide, so others need not choose one.
 import {send} from './settings.js';
+import {copyFrom} from './utils.js';
 
 const STEPS = 'https://github.com/jinxo13/FetchTVWeb/blob/main/docs/guide.md';
 
@@ -11,6 +12,7 @@ export default function guideSource() {
 const OTHER = 'other';
 
 const guideSourceElement = {
+    props: {hidePictures: Boolean},  // the Setup page shows pictures as a step of its own
     data() {
         return {source: null, picked: '', url: '', busy: false, error: '', message: '', OTHER, STEPS, copyLabel: 'Copy'};
     },
@@ -38,9 +40,13 @@ const guideSourceElement = {
             this.url = '';
         },
         async load() {
-            const {ok, answer} = await send('settings/guide');
-            if (ok) {
-                this.use(answer);
+            try {
+                const {ok, answer} = await send('settings/guide');
+                if (ok) {
+                    this.use(answer);
+                }
+            } catch (err) {
+                console.log(err);  // the box's settings above say when the server cannot be reached
             }
         },
         async change(choice) {
@@ -51,6 +57,7 @@ const guideSourceElement = {
                 if (ok) {
                     this.use(answer);
                     this.message = 'Saved. The guide is being rebuilt, which can take several minutes.';
+                    globalThis.dispatchEvent(new Event('guide-saved'));
                 } else {
                     this.error = answer.error || 'The guide was not changed';
                 }
@@ -61,17 +68,8 @@ const guideSourceElement = {
                 this.busy = false;
             }
         },
-        /** Copies the command, or selects it to copy by hand: the clipboard needs https (or localhost) */
         async copy() {
-            const box = this.$refs.command;
-            box.select();
-            try {
-                await navigator.clipboard.writeText(box.value);
-                this.copyLabel = 'Copied';
-            } catch (err) {
-                console.log('Could not copy the command: ' + err);
-                this.copyLabel = 'Selected: press Ctrl+C (⌘C on a Mac)';
-            }
+            this.copyLabel = await copyFrom(this.$refs.command) ? 'Copied' : 'Selected: press Ctrl+C (⌘C on a Mac)';
         },
         save() {
             return this.change(this.picked === OTHER ? {action: 'enter', url: this.url.trim()} :
@@ -80,18 +78,14 @@ const guideSourceElement = {
     },
     async mounted() {
         globalThis.addEventListener('box-saved', this.load);  // the other kind of box may need other things
-        try {
-            await this.load();
-        } catch (err) {
-            console.log(err);  // the box's settings above say when the server cannot be reached
-        }
+        await this.load();
     },
     unmounted() {
         globalThis.removeEventListener('box-saved', this.load);
     },
     template: `
     <section v-if="shown" class="mt-4">
-      <template v-if="source.pictures === false">
+      <template v-if="source.pictures === false && !hidePictures">
         <h2 class="h5">Pictures and show details</h2>
         <div class="card card-body shadow-sm mb-4" id="noPictures"><p class="mb-2">Posters, ratings and cast are off. To turn them
           on, get a free <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">TMDB API key</a>.</p>

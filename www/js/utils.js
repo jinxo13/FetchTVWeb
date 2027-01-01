@@ -160,3 +160,15 @@ function request(path, params, more = {}) {
         return response;
     })
 }
+
+/** Copies what a textarea holds: false when it could only be selected, as the clipboard needs https (or localhost) */
+export async function copyFrom(box) {
+    box.select();
+    try {
+        await navigator.clipboard.writeText(box.value);
+        return true;
+    } catch (err) {
+        console.log('Could not copy: ' + err);
+        return false;
+    }
+}

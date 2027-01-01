@@ -80,7 +80,8 @@ others. If you stopped part way, run `./setup.sh` again: it asks only for what i
 
 ## 2. Connect your box
 
-Open the address, log in with the password from step 1, and press **Connect my box**.
+Open the address, log in with the password from step 1, and press **Connect my box**. It opens the **Setup** page, which
+checks each part and shows the form for your box. The form is the same as in **Settings**, as pictured below.
 
 ![The first page, with the button Connect my box](../screenshots/guide_welcome.png)
 
@@ -287,6 +288,9 @@ That is all you need. If you also want them:
 Fetch login is still there.
 
 ## If something goes wrong
+
+First open **Settings › Check my setup**. It tests each part and says what is wrong. **Copy report** there gives a summary
+with no addresses, names or keys, to send with a question.
 
 **Which password?**
 

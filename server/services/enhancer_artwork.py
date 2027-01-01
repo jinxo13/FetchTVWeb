@@ -158,6 +158,15 @@ class EnhancerArtwork:
             return None
         return found if isinstance(found, dict) else None
 
+    def guide_built(self) -> bool | None:
+        """Whether the TV guide is ready to be read; None when that cannot be told"""
+        try:
+            with self._get(f'{self.base_url}/guide.xml', timeout=TIMEOUT_SEC, stream=True) as answer:
+                return {200: True, 503: False}.get(answer.status_code)  # the guide itself is not read
+        except OSError as err:
+            logger.warning('EPG-Art-Enhancer did not give its guide: %s', err)
+            return None
+
     def has_artwork(self) -> bool | None:
         """Whether the enhancer has a TMDB key, which it needs for pictures; None when it does not answer, or cannot say
         as it has a guide it has yet to build"""

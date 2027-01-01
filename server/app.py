@@ -15,7 +15,7 @@ import security
 import state
 from backends import power
 from release_version import VERSION
-from routes import auth, boxes, channels, guide, playing, recordings, settings
+from routes import auth, boxes, channels, guide, playing, recordings, settings, setup
 from services import enhancer_artwork, guide_picker
 from storage import saved_connection
 
@@ -30,7 +30,7 @@ app.before_request(security.reject_cross_site_actions)
 app.before_request(security.require_user)
 app.before_request(security.require_login)
 app.register_error_handler(Exception, security.failed)
-for part in (auth, boxes, guide, recordings, playing, channels, settings):
+for part in (auth, boxes, guide, recordings, playing, channels, settings, setup):
     app.register_blueprint(part.bp)
 logging.basicConfig(
     level=logging.INFO,

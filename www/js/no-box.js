@@ -8,9 +8,9 @@ function element(tag, className, text = '') {
     return made;
 }
 
-function settingsLink(className, text) {
+function settingsLink(className, text, page = 'settings.html') {
     const link = element('a', className, text);
-    link.href = 'settings.html';
+    link.href = page;
     return link;
 }
 
@@ -20,7 +20,7 @@ function welcome(panel) {
     panel.append(element('h1', 'h4', 'Welcome to FetchTV Web'),
         element('p', 'mb-4', 'Connect your box to see the TV guide, book recordings and watch. You need the activation ' +
             'code and PIN of your Fetch box, or the Tvheadend login of your Phoenix box.'),
-        settingsLink('btn btn-primary align-self-center', 'Connect my box'));
+        settingsLink('btn btn-primary align-self-center', 'Connect my box', 'setup.html'));
 }
 
 /** Fills `panel` from what /health answered */

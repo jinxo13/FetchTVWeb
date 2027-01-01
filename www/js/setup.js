@@ -1,0 +1,173 @@
+// The Setup page: each part as it is now, what is wrong with it, and the forms to put it right.
+import {copyFrom} from './utils.js';
+import guideSource from './guide-source.js';
+import settings, {send} from './settings.js';
+
+const REFRESH_MS = 3000;  // while a scan runs or the guide is built
+const STEPS = 'https://github.com/jinxo13/FetchTVWeb/blob/main/docs/guide.md';
+const LOOK = {
+    ok: {icon: 'bi-check-circle-fill text-success', word: 'Done'},
+    todo: {icon: 'bi-circle text-secondary', word: 'To do'},
+    problem: {icon: 'bi-exclamation-triangle-fill text-danger', word: 'Needs attention'},
+    skipped: {icon: 'bi-dash-circle text-secondary', word: 'Skipped'},
+};
+const FORMS = ['box', 'guide', 'iptv'];  // the steps with something to fill in here
+
+export default function setup() {
+    return {setupElement};
+}
+
+function percent(progress) {
+    return progress.total ? Math.round(100 * progress.done / progress.total) : 100;
+}
+
+const setupElement = {
+    components: {BoxForm: settings().settingsElement, GuideForm: guideSource().guideSourceElement},
+    data() {
+        return {status: null, open: {}, urls: {dispatcharr_url: '', relay_url: ''}, error: '', busy: false,
+            copyLabel: 'Copy report', LOOK, FORMS, STEPS};
+    },
+    computed: {
+        working() {
+            return !!this.status?.steps.some((step) => step.checks.some((check) => check.progress));
+        },
+    },
+    methods: {
+        percent,
+        show(status) {
+            const first = !this.status;
+            this.status = status;
+            this.error = '';
+            if (first) {
+                this.urls = {dispatcharr_url: status.dispatcharr_url, relay_url: status.relay_url};
+            }
+            for (const step of status.steps) {
+                // open what is needed, once: after that it stays as the user left it
+                if (!(step.id in this.open) && FORMS.includes(step.id)) {
+                    this.open[step.id] = step.id !== 'iptv' && !['ok', 'skipped'].includes(step.state);
+                }
+            }
+        },
+        async load() {
+            clearTimeout(this.timer);
+            if (this.busy) {
+                this.stale = true;  // something changed since the one being made was asked for
+                return;
+            }
+            this.busy = true;
+            try {
+                const {ok, answer} = await send('setup/status');
+                if (ok) {
+                    this.show(answer);
+                } else {
+                    this.error = answer.error || 'The setup could not be checked';
+                }
+            } catch (err) {
+                console.log(err);
+                this.error = 'The server could not be reached';
+            } finally {
+                this.busy = false;
+            }
+            if (this.stale) {
+                this.stale = false;
+                await this.load();
+                return;
+            }
+            if (this.working && !this.gone) {
+                this.timer = setTimeout(this.load, REFRESH_MS);
+            }
+        },
+        async choose(choices) {
+            try {
+                const {ok, answer} = await send('setup/choices', choices);
+                if (ok) {
+                    this.show(answer);
+                    this.stale = this.busy;  // a check still running knows nothing of this choice
+                } else {
+                    this.error = answer.error || 'That was not saved';
+                }
+            } catch (err) {
+                console.log(err);
+                this.error = 'The server could not be reached';
+            }
+        },
+        skip(step) {
+            const others = this.status.skipped.filter((id) => id !== step.id);
+            this.open[step.id] = false;
+            return this.choose({skipped: step.state === 'skipped' ? others : [...others, step.id]});
+        },
+        async copyReport() {
+            await this.$nextTick();
+            this.copyLabel = await copyFrom(this.$refs.report) ? 'Copied' : 'Selected: press Ctrl+C (⌘C on a Mac)';
+        },
+    },
+    mounted() {
+        globalThis.addEventListener('box-saved', this.load);
+        globalThis.addEventListener('guide-saved', this.load);
+        return this.load();
+    },
+    unmounted() {
+        this.gone = true;
+        clearTimeout(this.timer);
+        globalThis.removeEventListener('box-saved', this.load);
+        globalThis.removeEventListener('guide-saved', this.load);
+    },
+    template: `
+    <div>
+      <p class="text-body-secondary">Each part is checked as it is now. Only your box is needed: the rest is optional.</p>
+      <div v-if="error" class="alert alert-danger py-2" role="alert">{{ error }}</div>
+      <div v-if="!status && !error" role="status"><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Checking…</div>
+      <template v-if="status">
+        <section v-for="(step, number) in status.steps" :key="step.id" :id="'step-' + step.id" class="card shadow-sm mb-3">
+          <div class="card-body">
+            <h2 class="h5 d-flex align-items-center gap-2">
+              <i :class="['bi', LOOK[step.state].icon]" aria-hidden="true"></i>
+              <span>{{ number + 1 }}. {{ step.title }}</span>
+              <small class="text-body-secondary fw-normal fs-6 ms-auto">{{ LOOK[step.state].word }}{{ step.optional && step.state === 'todo' ? ' · optional' : '' }}</small>
+            </h2>
+            <div v-for="(check, index) in step.checks" :key="index" class="mb-2">
+              <p class="mb-1" :class="{'text-danger': check.state === 'problem'}">{{ check.message }}</p>
+              <div v-if="check.progress" class="progress" role="progressbar" :aria-label="step.title" aria-valuemin="0"
+                   aria-valuemax="100" :aria-valuenow="check.progress.total ? percent(check.progress) : null">
+                <div class="progress-bar" :class="{'progress-bar-striped progress-bar-animated': !check.progress.total}"
+                     :style="{width: percent(check.progress) + '%'}">{{ check.progress.total ? percent(check.progress) + '%' : '' }}</div>
+              </div>
+              <p v-if="check.fix" class="small mb-0">Run this on the computer with FetchTVWeb: <code>{{ check.fix }}</code></p>
+            </div>
+            <p v-if="step.id === 'channels'" class="mb-0"><a href="index.html">Open FetchTVWeb's Channels page</a></p>
+            <div class="d-flex gap-2" v-if="FORMS.includes(step.id) || step.optional">
+              <button v-if="FORMS.includes(step.id)" type="button" class="btn btn-sm btn-outline-primary toggle"
+                      :aria-expanded="!!open[step.id]" @click="open[step.id] = !open[step.id]">{{ open[step.id] ? 'Close' : step.state === 'ok' ? 'Change' : 'Set up' }}</button>
+              <button v-if="step.optional && step.state !== 'ok'" type="button" class="btn btn-sm btn-link skip"
+                      @click="skip(step)">{{ step.state === 'skipped' ? 'Do not skip' : 'Skip' }}</button>
+            </div>
+            <div v-if="open[step.id]" class="mt-3">
+              <BoxForm v-if="step.id === 'box'" />
+              <GuideForm v-else-if="step.id === 'guide'" hide-pictures />
+              <form v-else-if="step.id === 'iptv'" @submit.prevent="choose(urls)">
+                <label class="form-label" for="dispatcharrUrl">Dispatcharr address</label>
+                <input class="form-control mb-2" id="dispatcharrUrl" v-model="urls.dispatcharr_url" autocomplete="off"
+                       placeholder="http://192.168.1.10:9191">
+                <label class="form-label" for="relayUrl">Relay address</label>
+                <input class="form-control mb-2" id="relayUrl" v-model="urls.relay_url" autocomplete="off"
+                       placeholder="http://192.168.1.10:5007">
+                <button type="submit" class="btn btn-sm btn-primary">Check these</button>
+                <a class="ms-2" :href="STEPS + '#5-add-iptv-channels'" target="_blank" rel="noopener">How to add IPTV channels</a>
+              </form>
+            </div>
+          </div>
+        </section>
+        <p v-if="status.path !== 'phoenix'" class="small text-body-secondary" id="needsPhoenix">A guide on the TV and IPTV channels
+          need a Phoenix box. A Fetch box does not use them.</p>
+        <div class="d-flex gap-2">
+          <button type="button" class="btn btn-outline-secondary" id="again" @click="load" :disabled="busy">
+            <span v-if="busy" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Check again</button>
+          <button type="button" class="btn btn-outline-secondary" id="copyReport" @click="copyReport">{{ copyLabel }}</button>
+        </div>
+        <div class="form-text">The report lists versions and results only: no addresses, names or keys.</div>
+        <textarea class="form-control form-control-sm font-monospace mt-2" ref="report" rows="9" readonly
+                  aria-label="Report" :value="status.report"></textarea>
+      </template>
+    </div>
+    `
+};

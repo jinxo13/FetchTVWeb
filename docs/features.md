@@ -10,6 +10,8 @@ allowing:
 - Watching recordings and "live" TV in the browser (no VLC needed), with seeking and casting, or in your own player (VLC, Media Player...)
 - A TV guide that can pick out movies, series, news or sport, or one genre, and watch anything that is on now
 - A password login, separate from the Fetch PIN
+- A **Setup** page (**Connect my box**, or **Settings › Check my setup**) that tests the box, pictures, the guide on the TV
+  and the IPTV parts, shows how far a channel scan or guide build is, and gives a report with no addresses or keys
 
 The box card shows each box's serial number and the UI and API versions it reports. The account
 release lists the software and firmware advertised by Fetch at login. The

@@ -1,0 +1,243 @@
+"""The Setup page's checks and choices."""
+import logging
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import MagicMock, Mock, patch
+
+import requests
+
+import app
+import state
+from backends import phoenix, problems
+from services import enhancer_artwork, setup_checks
+from storage import saved_connection
+
+PHOENIX = {'type': 'phoenix', 'address': '192.0.2.20', 'port': 9981, 'username': 'admin', 'password': 'box-secret'}
+
+
+def setUpModule():
+    logging.disable(logging.CRITICAL)
+
+
+def tearDownModule():
+    logging.disable(logging.NOTSET)
+
+
+def answer(status=200, body=b''):
+    reply = MagicMock(status_code=status)
+    reply.__enter__.return_value = reply
+    reply.iter_content.return_value = iter([body] if body else [])
+    return reply
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        box = SimpleNamespace(dvb_channels={'1': object(), '2': object()})
+        self.backend = Mock(is_connected=True)
+        self.backend.get_boxes.return_value = {'a': box}
+        self.pictures = Mock()
+        self.pictures.has_artwork.return_value = True
+        self.pictures.guide.return_value = {'guide': 'Anywhere', 'can_change': True, 'changing': False}
+        self.pictures.guide_built.return_value = True
+        self.settings = SimpleNamespace(results=[])
+        for name, value in (('DATA_DIR', Path(folder.name)), ('backend', self.backend), ('pictures', self.pictures),
+                            ('scanner', None), ('channel_settings', self.settings), ('switching', False),
+                            ('startup_error', 'DISCONNECTED')):
+            self.enterContext(patch.object(state, name, value))
+
+    def save(self, settings):
+        saved_connection.save(state.DATA_DIR / 'connection.json', settings)
+
+    def steps(self, status=None):
+        return {step['id']: step for step in (status or setup_checks.status())['steps']}
+
+
+class BoxTests(Case):
+    def probe(self, **more):
+        result = {'ok': True, 'error': None, 'message': '', 'version': '4.3', 'channels': 30, **more}
+        return patch.object(phoenix, 'probe_settings', return_value=result)
+
+    def test_a_fetch_box_is_looked_at_without_logging_in_again(self):
+        self.save({'type': 'fetch'})
+        found = setup_checks.status()
+        self.assertEqual(found['path'], 'fetch')
+        self.assertEqual(list(self.steps(found)), ['box', 'pictures', 'channels'])
+        self.assertIn('2 channels', self.steps(found)['box']['checks'][0]['message'])
+
+    def test_a_fetch_login_in_env_counts_too(self):
+        self.assertEqual(setup_checks.status()['path'], 'fetch')
+
+    def test_no_box_yet(self):
+        self.backend.is_connected = False
+        with patch.object(state, 'startup_error', problems.NO_BOX):
+            found = setup_checks.status()
+        self.assertEqual(found['path'], '')
+        self.assertEqual(self.steps(found)['box']['state'], 'todo')
+        self.assertNotIn('channels', self.steps(found))
+
+    def test_fetch_problems(self):
+        self.backend.is_connected = False
+        with patch.object(state, 'startup_error', 'TIMEOUT'):
+            self.assertIn('in time', self.steps()['box']['checks'][0]['message'])
+        self.backend.is_connected = True
+        self.backend.get_boxes.return_value = {}
+        self.assertEqual(self.steps()['box']['state'], 'problem')
+        with patch.object(state, 'switching', True):
+            self.assertEqual(self.steps()['box']['state'], 'todo')
+
+    def test_a_phoenix_box_is_tried_now(self):
+        self.save(PHOENIX)
+        with self.probe():
+            found = setup_checks.status()
+        self.assertEqual(list(self.steps(found)), ['box', 'pictures', 'channels', 'guide', 'iptv'])
+        self.assertEqual(self.steps(found)['box']['state'], 'ok')
+        with self.probe(message='This user can watch but is not allowed to record'):
+            self.assertEqual(self.steps()['box']['state'], 'problem')
+        with self.probe(ok=False, error='WRONG_LOGIN', message='Not that password'):
+            found = setup_checks.status()
+        self.assertEqual(self.steps(found)['box']['state'], 'problem')
+        self.assertIn('box: problem WRONG_LOGIN', found['report'])
+
+    def test_the_report_holds_no_address_name_or_password(self):
+        self.save(PHOENIX)
+        setup_checks.choose({'dispatcharr_url': 'dispatch.example.lan:9191'})
+        with self.probe(), patch.object(requests, 'get', return_value=answer(body=b'{"version": "0.35.0"}')):
+            report = setup_checks.status()['report']
+        self.assertIn('iptv: ok 0.35.0', report)
+        for secret in ('192.0.2.20', 'box-secret', 'admin', 'example', 'Anywhere'):
+            self.assertNotIn(secret, report)
+
+    def test_a_check_that_breaks_does_not_hide_the_others(self):
+        self.pictures.has_artwork.side_effect = RuntimeError('broken')
+        found = self.steps()
+        self.assertEqual(found['pictures']['state'], 'problem')
+        self.assertEqual(found['box']['state'], 'ok')
+
+
+class PartTests(Case):
+    def test_pictures(self):
+        for found, expected in ((True, 'ok'), (False, 'todo'), (None, 'problem')):
+            self.pictures.has_artwork.return_value = found
+            self.assertEqual(setup_checks.pictures()['state'], expected)
+        with patch.object(state, 'pictures', None):
+            self.assertEqual(setup_checks.pictures()['state'], 'todo')
+            self.assertEqual(setup_checks.guide()['state'], 'todo')
+
+    def test_guide(self):
+        self.assertEqual(setup_checks.guide()['state'], 'ok')
+        cases = (({'guide': 'Anywhere', 'can_change': True, 'changing': True}, True, 'todo', True),
+                 ({'guide': 'Anywhere', 'can_change': True}, False, 'todo', True),
+                 ({'guide': 'Anywhere', 'can_change': True}, None, 'problem', False),
+                 ({'guide': '', 'can_change': True}, True, 'todo', False),
+                 ({'can_change': False}, True, 'todo', False), (None, True, 'problem', False))
+        for found, built, expected, building in cases:
+            self.pictures.guide.return_value, self.pictures.guide_built.return_value = found, built
+            with self.subTest(found=found, built=built):
+                check = setup_checks.guide()
+                self.assertEqual(check['state'], expected)
+                self.assertEqual(check['progress'] is not None, building)
+
+    def test_channel_scan(self):
+        self.assertEqual(setup_checks.channel_scan()['state'], 'todo')
+        self.settings.results = [1, 2, 3]
+        self.assertIn('3 channels', setup_checks.channel_scan()['message'])
+        status = {'total': 8, 'index': 3, 'current': {'name': 'News'}, 'waiting': 'Recording now', 'error': ''}
+        scanner = Mock(running=True)
+        scanner.status.return_value = status
+        with patch.object(state, 'scanner', scanner):
+            check = setup_checks.channel_scan()
+            self.assertEqual(check['progress'], {'done': 2, 'total': 8})
+            self.assertEqual(check['message'], 'Testing channel 3 of 8: News. Recording now')
+            status.update(total=0, index=0, current=None, waiting='')
+            self.assertEqual(setup_checks.channel_scan()['message'], 'Starting the scan')
+            scanner.running = False
+            status['error'] = 'no tuner'
+            self.assertEqual(setup_checks.channel_scan()['state'], 'problem')
+
+    def test_dispatcharr_and_relay(self):
+        self.assertEqual(setup_checks.dispatcharr('')['state'], 'todo')
+        self.assertEqual(setup_checks.relay('')['state'], 'todo')
+        address = 'http://192.0.2.10:5007'
+        cases = ((answer(body=b'ok\n'), 'ok'), (answer(404), 'problem'), (answer(body=b'<html>'), 'problem'))
+        for reply, expected in cases:
+            with patch.object(requests, 'get', return_value=reply) as get:
+                self.assertEqual(setup_checks.relay(address)['state'], expected)
+            self.assertFalse(get.call_args.kwargs['allow_redirects'])
+        for body in (b'<html>', b'{"version": "<script>"}', b'[]'):
+            with patch.object(requests, 'get', return_value=answer(body=body)):
+                self.assertEqual(setup_checks.dispatcharr(address)['state'], 'problem')
+        with patch.object(requests, 'get', side_effect=requests.ConnectionError):
+            self.assertEqual(setup_checks.dispatcharr(address)['state'], 'problem')
+
+
+class ChoiceTests(Case):
+    def test_only_the_server_of_an_address_is_kept(self):
+        self.assertEqual(setup_checks.origin(' 192.168.1.10:9191/dashboard?key=1 '), 'http://192.168.1.10:9191')
+        self.assertEqual(setup_checks.origin('https://tv.example.lan/'), 'https://tv.example.lan')
+        self.assertEqual(setup_checks.origin(''), '')
+        for bad in ('ftp://192.0.2.1', 'http://user:secret@192.0.2.1', 'http://192.0.2.1:port', 'http://a b', 'http://'):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                setup_checks.origin(bad)
+
+    def test_choices_are_kept_beside_each_other(self):
+        setup_checks.choose({'skipped': ['iptv', 'box', 'nonsense']})
+        setup_checks.choose({'relay_url': '192.0.2.10:5007'})
+        self.assertEqual(setup_checks.choices(), {'skipped': ['iptv'], 'dispatcharr_url': '',
+                                                  'relay_url': 'http://192.0.2.10:5007'})
+        for bad in ({'skipped': 'iptv'}, {'relay_url': 'ftp://x'}):
+            with self.assertRaises(ValueError):
+                setup_checks.choose(bad)
+
+    def test_a_skipped_step_says_so_until_it_works(self):
+        setup_checks.choose({'skipped': ['pictures']})
+        self.assertEqual(self.steps()['pictures']['state'], 'ok')
+        self.pictures.has_artwork.return_value = False
+        self.assertEqual(self.steps()['pictures']['state'], 'skipped')
+
+
+class RouteTests(Case):
+    def setUp(self):
+        super().setUp()
+        self.http = app.app.test_client()
+        with self.http.session_transaction() as session:
+            session['user'] = True
+
+    def test_status_needs_a_login_and_is_not_shared(self):
+        self.assertEqual(app.app.test_client().get('/setup/status').status_code, 401)
+        reply = self.http.get('/setup/status')
+        self.assertEqual(reply.status_code, 200)
+        self.assertEqual(reply.headers['Cache-Control'], 'no-store')
+        self.assertNotIn('Access-Control-Allow-Origin', reply.headers)
+
+    def test_choices(self):
+        reply = self.http.post('/setup/choices', json={'skipped': ['guide']})
+        self.assertEqual(reply.get_json()['skipped'], ['guide'])
+        self.assertEqual(self.http.post('/setup/choices', data='skipped').status_code, 400)
+        reply = self.http.post('/setup/choices', json={'relay_url': 'ftp://x'})
+        self.assertEqual((reply.status_code, 'address' in reply.get_json()['error']), (400, True))
+
+
+class ProbeSettingsTests(unittest.TestCase):
+    def test_the_client_is_closed_afterwards(self):
+        with patch.object(phoenix.tvheadend, 'Tvheadend') as client, \
+                patch.object(phoenix, 'probe', return_value={'ok': True}):
+            self.assertEqual(phoenix.probe_settings(PHOENIX), {'ok': True})
+        client.return_value.close.assert_called_once()
+
+
+class GuideBuiltTests(unittest.TestCase):
+    def test_says_whether_the_guide_can_be_read(self):
+        for status, expected in ((200, True), (503, False), (404, None)):
+            get = Mock(return_value=answer(status))
+            enhancer = enhancer_artwork.EnhancerArtwork('http://192.0.2.10:8080', get=get)
+            self.assertIs(enhancer.guide_built(), expected)
+        enhancer = enhancer_artwork.EnhancerArtwork('http://192.0.2.10:8080', get=Mock(side_effect=OSError))
+        self.assertIsNone(enhancer.guide_built())
+
+
+if __name__ == '__main__':
+    unittest.main()

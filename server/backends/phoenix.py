@@ -151,6 +151,15 @@ def probe(client: tvheadend.Tvheadend) -> dict:
     return result
 
 
+def probe_settings(settings: dict) -> dict:
+    """probe() of the box these settings are for, with a client of its own"""
+    client = tvheadend.Tvheadend(settings['address'], settings['port'], settings['username'], settings['password'])
+    try:
+        return probe(client)
+    finally:
+        client.close()
+
+
 def tuner_use(stream: str, subscriptions: list) -> dict:
     """What is using the tuner that receives `stream`: {channels, use}"""
     # an input calls it "<multiplex> in <network>"; a subscription's service is
