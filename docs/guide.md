@@ -85,8 +85,8 @@ The first of each is chosen to start with, and needs the least setting up:
 
 | Choice | Options |
 |---|---|
+| Artwork | **Standard**, only what your box gives · **Enhanced**, posters, ratings and cast from TMDB |
 | TV guide | **Standard**, the one your box has already · **Enhanced**, a guide for your area with pictures · **Custom**, your own |
-| Pictures | **Standard**, only what your box gives · **Enhanced**, posters, ratings and cast from TMDB |
 | IPTV | **None** · **Dispatcharr**, build it here with Dispatcharr · **Custom**, you have your own |
 
 With a Fetch box, **TV guide** and **IPTV** are fixed at Standard and None: they need Phoenix.
@@ -145,9 +145,9 @@ This adds posters, ratings and cast to FetchTVWeb in your browser, for either ty
 
 1. Make a free account at [TMDB](https://www.themoviedb.org/signup), then get a key from its
    [API settings](https://www.themoviedb.org/settings/api). Either the **API Key** or the **API Read Access Token** will do.
-2. On the Setup page, choose **Enhanced** pictures, open **Pictures**, paste it and press **Save key**. It is tried before it is saved.
+2. On the Setup page, choose **Enhanced** artwork, open **Artwork**, paste it and press **Save key**. It is tried before it is saved.
 
-To check, search for a well-known film or series. Pictures fill in gradually the first time, and news and sport have none.
+To check, search for a well-known film or series. Artwork fills in gradually the first time, and news and sport have none.
 For a wrong one, open the programme and use **Wrong match?**
 
 **Finish here** if you have a Fetch box, or if you have Phoenix and only want pictures in your browser.
@@ -299,7 +299,7 @@ Keep FetchTVWeb as it is. Its address, password and TMDB key stay the same.
 That is all you need. If you also want them:
 
 - **The remote control:** under **Your box** on the Setup page, press **Show a code on the TV** and type the code.
-- **Pictures on the TV:** in the `FetchTVWeb` folder, run `./setup.sh` and say `y` to the TV guide. Then do
+- **Artwork on the TV:** in the `FetchTVWeb` folder, run `./setup.sh` and say `y` to the TV guide. Then do
   [step 4](#4-put-the-guide-on-the-tv).
 - **IPTV channels:** do [step 5](#5-add-iptv-channels) after that.
 
@@ -327,7 +327,7 @@ with no addresses, names or keys, to send with a question.
 | `Docker does not answer` | Start Docker. On Linux, check that you may use it, as the message says |
 | `FetchTVWeb is already installed` | Use the folder it names |
 | A wrong address or password | Run `./setup.sh change` |
-| A wrong TMDB key | Enter it again under **Setup › Pictures** |
+| A wrong TMDB key | Enter it again under **Setup › Artwork** |
 | `No box found` | Check that the box is on. If it is on another network, type that network and press **Search** |
 | A box of the other type was found | Press the button to use it |
 | `did not accept the login` | Fetch: check the activation code and PIN. Phoenix: use the Tvheadend login, not the one for `root` |

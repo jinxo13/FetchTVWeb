@@ -65,7 +65,7 @@ const picturesKeyElement = {
         </div>
         <div class="form-text">A free key from <a :href="KEYS" target="_blank" rel="noopener">TMDB's API settings</a>: either the
           API Key or the API Read Access Token. It is tried before it is saved.</div>
-        <div v-if="saved" class="alert alert-success py-2 mt-2 mb-0" role="status">TMDB accepts the key. Pictures fill in over
+        <div v-if="saved" class="alert alert-success py-2 mt-2 mb-0" role="status">TMDB accepts the key. Artwork fills in over
           the next while.
           <img v-if="sample" :src="SAMPLE" alt="A sample poster" class="d-block mt-2 rounded" width="92" @error="sample = false"></div>
       </div>

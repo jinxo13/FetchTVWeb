@@ -13,7 +13,7 @@ allowing:
   showing how far it has been watched
 - A password login, separate from the Fetch PIN
 - A **Setup** page (**Connect my box**, or the gear at the top). You choose your preferred configuration (Phoenix or Fetch,
-  TV guide Enhanced, Standard or Custom, pictures Enhanced or Standard, IPTV None, Dispatcharr or Custom; a Fetch box
+  artwork Enhanced or Standard, TV guide Enhanced, Standard or Custom, IPTV None, Dispatcharr or Custom; a Fetch box
   cannot change the guide or IPTV, and the Standard guide rules out IPTV), and it shows only those steps: it takes the
   TMDB key, sets up the guide, connects Dispatcharr (or, for Custom, reads your own playlist or Xtream login),
   adds a free Australian source or your own, and adds the channels to a Phoenix box with progress and **Stop**. It tests each

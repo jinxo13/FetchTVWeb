@@ -115,7 +115,7 @@ const guideSourceElement = {
     template: `
     <section v-if="shown">
       <template v-if="source.pictures === false && !hidePictures">
-        <h2 class="h5">Pictures and show details</h2>
+        <h2 class="h5">Artwork and show details</h2>
         <div class="card card-body shadow-sm mb-4" id="noPictures"><p class="mb-2">Posters, ratings and cast are off until a
           free TMDB key is given.</p><PicturesKey /></div>
       </template>

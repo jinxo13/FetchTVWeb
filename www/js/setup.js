@@ -20,8 +20,8 @@ const OPENED = new Set(['box', 'guide']);  // those opened by themselves when th
 // what the user has and wants: {name, label, options: [value, words]}, and whether only a Phoenix box can change it
 const HAVE = [
     {name: 'box', label: 'Box', options: [['phoenix', 'Phoenix'], ['fetch', 'Fetch']]},
+    {name: 'pictures', label: 'Artwork', options: [['normal', 'Standard'], ['enhanced', 'Enhanced']]},
     {name: 'epg', label: 'TV guide', phoenix: true, options: [['standard', 'Standard'], ['setup', 'Enhanced'], ['own', 'Custom']]},
-    {name: 'pictures', label: 'Pictures', options: [['normal', 'Standard'], ['enhanced', 'Enhanced']]},
     {name: 'iptv', label: 'IPTV', phoenix: true,
         options: [['none', 'None'], ['build', 'Dispatcharr'], ['existing', 'Custom']]},
 ];

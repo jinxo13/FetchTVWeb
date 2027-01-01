@@ -97,7 +97,7 @@ class BoxTests(Case):
         self.save(PHOENIX)
         with self.probe():
             found = setup_checks.status()
-        self.assertEqual(list(self.steps(found)), ['box', 'pictures', 'channels', 'guide'])
+        self.assertEqual(list(self.steps(found)), ['box', 'pictures', 'guide', 'channels'])
         self.assertEqual(self.steps(found)['box']['state'], 'ok')
         with self.probe(message='This user can watch but is not allowed to record'):
             self.assertEqual(self.steps()['box']['state'], 'problem')
@@ -210,9 +210,9 @@ class HaveTests(Case):
             self.assertEqual(have, {'box': 'phoenix', 'epg': 'standard', 'pictures': 'normal', 'iptv': 'none'})
             self.assertEqual(list(self.steps()), ['box', 'pictures', 'channels'])  # the simplest: nothing more to set up
             setup_checks.choose({'epg': 'setup', 'pictures': 'enhanced'})
-            self.assertEqual(list(self.steps()), ['box', 'pictures', 'channels', 'guide'])
+            self.assertEqual(list(self.steps()), ['box', 'pictures', 'guide', 'channels'])
             setup_checks.choose({'pictures': 'normal', 'iptv': 'existing'})
-            self.assertEqual(list(self.steps()), ['box', 'pictures', 'channels', 'guide', 'iptv'])
+            self.assertEqual(list(self.steps()), ['box', 'pictures', 'guide', 'iptv', 'channels'])
             setup_checks.choose({'iptv': 'build'})
             self.assertEqual(len(self.steps()['iptv']['checks']), 4)
             setup_checks.choose({'epg': 'own', 'iptv': 'none'})

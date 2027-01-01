@@ -161,7 +161,7 @@ def pictures() -> dict:
     if not found:
         fix = None if state.pictures.token else SETUP_SCRIPT  # with the token, the key is given on this page
         return result(TODO, 'Add a free TMDB key for posters, ratings and cast', fix, 'no key')
-    return result(OK, 'Pictures and show details are on')
+    return result(OK, 'Additional artwork and show details are retrieved')
 
 
 def _box_read(readers: dict, address: str) -> str | None:
@@ -406,13 +406,13 @@ def _wanted(saved: dict, chosen: dict, have: dict, actual: str, connected: bool)
     else:
         wanted = [('box', 'Your box', [(box, saved)])]
     # with standard pictures there is nothing to set up, but where they come from is still said
-    standard = (result, OK, 'Pictures are the ones your TV guide provides')
+    standard = (result, OK, 'Artwork is what your TV guide provides')
     checks = (pictures,) if have['pictures'] == 'enhanced' else standard
-    wanted.append(('pictures', 'Pictures', [checks]))
-    if connected and path == actual:
-        wanted.append(('channels', 'Channel check', [(channel_scan,)]))
+    wanted.append(('pictures', 'Artwork', [checks]))
     if path == saved_connection.PHOENIX:
         wanted += _phoenix_steps(saved, chosen, have)
+    if connected and path == actual:  # last, so that it covers any channels added above
+        wanted.append(('channels', 'Channel check', [(channel_scan,)]))
     return wanted
 
 
