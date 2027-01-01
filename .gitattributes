@@ -1,1 +1,3 @@
 server/release_version.py export-subst
+# They run on Linux even when checked out on Windows
+*.sh text eol=lf

@@ -27,9 +27,9 @@ A box upgraded to Phoenix no longer answers Fetch's service; it runs
 **Phoenix (Tvheadend)**, and:
 
 1. **Find my box** searches the home network for Tvheadend servers, without sending a login. In Docker the app may
-   not be on that network itself: it searches the one your browser is on, or one you type, such as
-   `192.168.1.0/24`. The address (a private one only) and port (9981) can also be typed in.
-2. Give a Tvheadend username and password. A user of its own, allowed to watch, record and use the web interface,
+   not be on that network itself: it searches the one in `HOME_NETWORK` (set by `setup.sh`), else the one your browser is
+   on, or one you type, such as `192.168.1.0/24`. The address (a private one only) and port (9981) can also be typed in.
+2. Give a Tvheadend username and password. Phoenix's installer makes one, usually `admin` with the password chosen then. A user of its own, allowed to watch, record and use the web interface,
    is enough; it need not be an administrator, though an administrator is told more (free space, what the tuners are
    doing).
 3. **Test connection** shows what that login can do; **Save** switches the app to the box without a restart.

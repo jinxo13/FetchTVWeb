@@ -9,23 +9,20 @@ book recordings, and watch live TV and recordings in your browser.
 
 You need Docker, on the same network as the box.
 
-1. Copy [`.env.example`](.env.example) to `.env`, and set `WEB_PASSWORD` in it to a long passphrase of your own:
+1. Get the code, and run the setup script. It checks Docker, asks for a password and an optional key for pictures,
+   starts FetchTVWeb and looks for your box:
 
    ```sh
-   cp .env.example .env
+   git clone https://github.com/jinxo13/FetchTVWeb.git
+   cd FetchTVWeb
+   ./setup.sh
    ```
 
-2. Build and start it. With Docker Compose:
+2. Open the address it shows, log in, press **Connect my box**, and enter your Fetch activation code and PIN, or choose
+   your Phoenix box.
 
-   ```sh
-   ./restart.sh
-   ```
-
-   Without Compose, use `./start.sh`, which also fetches the latest code first. Run the same script again after
-   updating.
-
-3. Open `http://<docker-host>:5002/`, log in, press the gear (**Settings**) and enter your Fetch activation code and
-   PIN, or choose your Phoenix box.
+After updating the code, run `./restart.sh`. To set it up by hand, or without Compose, see
+[Setting up](docs/setup.md).
 
 Keep it on your home network: it controls your box, so do not forward the port to the internet.
 
@@ -34,17 +31,18 @@ Keep it on your home network: it controls your box, so do not forward the port t
 ![A search result without and with EPG-Art-Enhancer: the poster, rating and cast appear](screenshots/enhancer_compare.png)
 
 [EPG-Art-Enhancer](https://github.com/jinxo13/epg-art-enhancer) starts with FetchTVWeb. Add a free
-[TMDB API key](https://www.themoviedb.org/settings/api) to `.env`, then run `./restart.sh`:
+[TMDB API key](https://www.themoviedb.org/settings/api) by running `./setup.sh` again, or put it in `.env` and run
+`./restart.sh`:
 
 ```dotenv
 TMDB_API_KEY=your-key
 ```
 
-It can also make a TV guide with pictures for Phoenix or another player. It needs a guide for your
-area:
+That is all a Fetch box needs. It can also make a TV guide with pictures for Phoenix or another player, from a guide for
+your area:
 
-1. Add this computer's address to `.env` (change `192.168.1.10`), so that your player can reach the guide and its
-   pictures. Then run `./restart.sh`:
+1. Say yes to it in `./setup.sh`, or add this computer's address to `.env` yourself (change `192.168.1.10`), so that your
+   player can reach the guide and its pictures, and run `./restart.sh`:
 
    ```dotenv
    BIND_ADDRESS=192.168.1.10

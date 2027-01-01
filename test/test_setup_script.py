@@ -1,0 +1,109 @@
+"""setup.sh, run with stand-ins for docker, curl and ip, in a folder of its own"""
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DOCKER = """case "$*" in
+  info*) exit "${DOCKER_OFF:-0}" ;;
+  "container inspect"*) echo "$INSTALLED"; [ -n "$INSTALLED" ] ;;  # a blank line when there is none, as docker does
+  "compose ps"*) echo "$RUNNING" ;;
+  *backends.discovery*) echo "Found a Fetch box"; echo "searched $*" ;;
+esac"""
+# nothing answers on a port unless it is in $BUSY; TMDB knows one key; the login page opens
+CURL = """case "$*" in
+  *"-K -"*) grep -q goodkey && printf 200 || printf 401 ;;
+  */login*) exit 0 ;;
+  *:"$BUSY"/*) exit 0 ;;
+  *) exit 7 ;;
+esac"""
+IP = 'echo "1.1.1.1 via 192.168.1.1 dev eth0 src 192.168.1.10 uid 1000"'
+
+
+@unittest.skipUnless(shutil.which('sh') and os.name == 'posix', 'needs a POSIX shell')
+class SetupScriptTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        for name in ('setup.sh', '.env.example'):
+            shutil.copy(ROOT / name, self.folder)
+        self.program('restart.sh', 'echo started > started')
+        for name, body in (('docker', DOCKER), ('curl', CURL), ('ip', IP), ('grep', self.real_grep())):
+            self.program('bin/' + name, body)
+
+    def program(self, name, body):
+        path = self.folder / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(f'#!/bin/sh\n{body}\n')
+        path.chmod(0o755)
+
+    @staticmethod
+    def real_grep():
+        """Not on Windows, whatever computer the tests run on"""
+        return f'case "$*" in *microsoft*) exit 1 ;; esac\nexec {shutil.which("grep")} "$@"'
+
+    def run_it(self, *answers, **env):
+        done = subprocess.run(['sh', 'setup.sh'], cwd=self.folder, input=''.join(a + '\n' for a in answers), text=True,
+                              capture_output=True, timeout=30, check=False,
+                              env={'PATH': f"{self.folder / 'bin'}:{os.environ['PATH']}", 'BUSY': 'none', **env})
+        return done.returncode, done.stdout + done.stderr
+
+    def settings(self):
+        lines = (self.folder / '.env').read_text().splitlines()
+        return dict(line.split('=', 1) for line in lines if line and not line.startswith('#'))
+
+    def test_a_new_user_with_a_fetch_box(self):
+        status, said = self.run_it('a long passphrase', 'badkey', 'goodkey', '', '')
+        self.assertEqual(status, 0, said)
+        found = self.settings()
+        self.assertEqual(len(found.pop('SECRET_KEY')), 48)
+        self.assertEqual(found, {'WEB_PASSWORD': 'a long passphrase', 'TMDB_API_KEY': 'goodkey', 'HOME_NETWORK': '192.168.1.0/24'})
+        for text in ('does not accept that key', 'Found a Fetch box', 'discovery 192.168.1.0/24', 'http://192.168.1.10:5002/'):
+            self.assertIn(text, said)
+        self.assertNotIn('a long passphrase', said)
+        self.assertEqual((self.folder / '.env').stat().st_mode & 0o777, 0o600)
+        self.assertTrue((self.folder / 'started').exists())
+
+        before = (self.folder / '.env').read_text()
+        status, said = self.run_it('', 'n')  # again: it asks only for what is missing
+        self.assertEqual((status, (self.folder / '.env').read_text()), (0, before), said)
+
+    def test_a_made_password_and_the_guide_for_phoenix(self):
+        status, said = self.run_it('', '', '192.168.5.9', 'y', BUSY='5002')
+        self.assertEqual(status, 0, said)
+        found = self.settings()
+        self.assertRegex(found['WEB_PASSWORD'], r'^[a-z2-9]{5}(-[a-z2-9]{5}){2}$')
+        self.assertIn('Your password is: ' + found['WEB_PASSWORD'], said)
+        self.assertEqual((found['BIND_ADDRESS'], found['HOME_NETWORK'], found['FETCHTVWEB_PORT'], found['TMDB_API_KEY']),
+                         ('192.168.5.9', '192.168.5.0/24', '5003', ''))
+        self.assertIn('http://192.168.5.9:5003/', said)
+
+    def test_the_guide_added_later_at_an_address_given_before(self):
+        self.assertEqual(self.run_it('', '', '192.168.5.9', 'n')[0], 0)
+        status, said = self.run_it('', 'y', '192.168.5.9', RUNNING='yes', BUSY='5006')
+        self.assertEqual(status, 0, said)
+        found = self.settings()
+        self.assertEqual((found['BIND_ADDRESS'], found['EPG_PORT'], found.get('FETCHTVWEB_PORT')), ('192.168.5.9', '5007', None))
+
+    def test_passwords_that_cannot_be_used_are_asked_for_again(self):
+        status, said = self.run_it('short', 'with a $dollar sign', ' starts with a space', 'good enough now', '', '', '')
+        self.assertEqual((status, self.settings()['WEB_PASSWORD']), (0, 'good enough now'), said)
+
+    def test_stops_before_changing_anything(self):
+        for env, text in (({'DOCKER_OFF': '1'}, 'does not answer'), ({'INSTALLED': '/elsewhere'}, 'already installed')):
+            status, said = self.run_it(**env)
+            self.assertEqual(status, 1)
+            self.assertIn(text, said)
+            self.assertFalse((self.folder / '.env').exists())
+
+    def test_shows_why_it_did_not_start(self):
+        self.program('restart.sh', 'echo the build failed; exit 1')
+        status, said = self.run_it('', '', '', '')
+        self.assertEqual(status, 1)
+        self.assertIn('the build failed', said)
+
+
+if __name__ == '__main__':
+    unittest.main()

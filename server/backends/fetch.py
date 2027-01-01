@@ -6,7 +6,7 @@ import os
 import time
 from pathlib import Path
 
-from backends import discovery
+from backends import discovery, problems
 from backends.base import Backend
 from scanning import channel_scan
 from storage import saved_connection
@@ -42,7 +42,7 @@ class FetchBackend(Backend):
             self.address = (settings['address'], settings['port'])
         code, pin = login_of(settings)
         if not code or not pin:
-            return 'MISSING_CONFIGURATION'
+            return problems.NO_BOX
         if self.client.login(code, pin):
             return 'DISCONNECTED'
         return self.client.login_error or 'LOGIN_FAILED'
@@ -147,7 +147,7 @@ def _try_login(login: list, in_use: list, current, create_client, result: dict) 
     try:
         result['ok'] = result['steps']['login'] = connected or bool(all(login) and client.login(*login))
         if not result['ok']:
-            result['message'] = f'Fetch login failed: {client.login_error or "MISSING_CONFIGURATION"}'
+            result['message'] = problems.explain(client.login_error if all(login) else problems.NO_LOGIN)
             return []
         boxes = _wait_for_channels(client)
         result['channels'] = max((len(box.dvb_channels) for box in boxes), default=0)

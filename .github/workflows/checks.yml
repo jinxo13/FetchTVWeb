@@ -45,3 +45,19 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+
+  # as a new user does, from a copy with only what Git has
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: sh -n setup.sh && sh -n restart.sh && sh -n start.sh
+      - run: cp .env.example .env
+      - run: docker compose build
+      - name: Start it, and wait for the login page
+        run: |
+          docker compose up -d
+          timeout 60 sh -c 'until curl -sf http://127.0.0.1:5002/login >/dev/null; do sleep 2; done'

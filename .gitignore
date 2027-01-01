@@ -21,4 +21,5 @@ node_modules/
 # The channel scan's results and settings when run outside Docker
 /data/
 .venv
-local-wheels/
+/setup.log
+/.env.new

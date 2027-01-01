@@ -72,6 +72,14 @@ class SettingTests(unittest.TestCase):
         self.assertEqual(EnhancerArtwork.from_setting(f' {ENHANCER}/ ').base_url, ENHANCER)
 
 
+class HasArtworkTests(unittest.TestCase):
+    def test_whether_it_has_a_key(self):
+        enhancer = FakeEnhancer(FakeAnswer(body=b'{"artwork_titles": 0}'), FakeAnswer(503, b'{"healthy": false}'),
+                                FakeAnswer(body=b'[]'), FakeAnswer(body=b'text'), requests.ConnectionError())
+        artwork = EnhancerArtwork(ENHANCER, get=enhancer)
+        self.assertEqual([artwork.has_artwork() for _ in range(5)], [True, False, None, None, None])
+
+
 class GuideTests(unittest.TestCase):
     def test_which_guide_is_used(self):
         get = FakeEnhancer(FakeAnswer(body=b'{"guide": ""}'), FakeAnswer(404), FakeAnswer(body=b'[]'),

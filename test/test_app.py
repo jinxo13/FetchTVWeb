@@ -182,6 +182,7 @@ class StartupTests(unittest.TestCase):
         connections.start_client(FetchBackend(self.client))
         self.client.login.assert_not_called()
         self.assertEqual(self.http.get("/health").json["error"], "MISSING_CONFIGURATION")
+        self.assertEqual(self.http.get("/health").json["message"], "No box is set up yet")
 
     def test_login_failure_without_a_reason(self):
         self.client.login_error = None
@@ -235,7 +236,10 @@ class ArtworkTests(AppTestCase):
         pictures = self.use_pictures(None)
         self.enterContext(patch.object(state, "backend", None))
         pictures.guide.return_value = {"guide": "", "guides": ["Area"]}
-        self.assertEqual(self.get("/settings/guide").json, {"available": True, "guide": "", "guides": ["Area"], "picked": False, "suggested": ""})
+        pictures.has_artwork.return_value = False
+        self.assertEqual(self.get("/settings/guide").json, {
+            "available": True, "guide": "", "guides": ["Area"], "picked": False, "suggested": "", "pictures": False,
+            "for_phoenix": False})
         pictures.guide.return_value = None
         self.assertEqual(self.get("/settings/guide").json, {"available": False})
         post = self.http.post
@@ -1972,7 +1976,7 @@ class SettingsTests(unittest.TestCase):
         self.http.post("/settings", json=self.phoenix_form())
         with patch.object(connections, "create_client", return_value=self.fetch_client(False)):
             response = self.http.post("/settings", json={"type": "fetch", "activation_code": "code", "pin": "1"})
-        self.assertEqual((response.status_code, response.json["error"]), (422, "Fetch login failed: ERR_SUSPENDED"))
+        self.assertEqual((response.status_code, response.json["error"]), (422, "Fetch did not accept the login. Check the activation code and PIN (ERR_SUSPENDED)"))
         self.assertIsInstance(state.backend, phoenix.PhoenixClient)
         self.assertTrue(state.backend.is_connected)
 

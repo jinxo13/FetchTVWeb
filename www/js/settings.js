@@ -34,6 +34,7 @@ const settingsElement = {
             message: '',
             code: '',
             codeShown: false,
+            connected: false,
         };
     },
     watch: {
@@ -107,6 +108,7 @@ const settingsElement = {
             this.busy = label;
             this.error = '';
             this.message = '';
+            this.connected = false;
             try {
                 await work();
             } catch (err) {
@@ -188,6 +190,8 @@ const settingsElement = {
                 this.saved = answer;
                 this.form.password = this.form.pin = this.form.activation_code = '';
                 this.message = 'Saved. The app is now using this box.';
+                this.connected = true;
+                globalThis.dispatchEvent(new Event('box-saved'));
             });
         },
     },
@@ -218,8 +222,10 @@ const settingsElement = {
                     :key="server.address" :class="{active: server.address === chosen}" @click="choose(server)">
               <strong>{{ server.address }}</strong> · {{ form.type === 'fetch' ? server.name : server.name + ' server ' + server.version }}</button>
           </div>
-          <div v-else class="small text-body-secondary">No box found{{ searched ? ' on ' + searched : '' }}.
-            Type its address, or the network to search.</div>
+          <div v-else-if="searched" class="small text-body-secondary">No box found on {{ searched }}. Check that it is on,
+            or type its address, or another network to search.</div>
+          <div v-else class="small text-body-secondary" id="whichNetwork">Your home network is not known here. Type it below:
+            the start of this computer's address, then 0/24, such as 192.168.1.0/24.</div>
           <div class="input-group input-group-sm mt-2">
             <span class="input-group-text">Network</span>
             <input class="form-control" id="network" v-model="network" placeholder="192.168.1.0/24" autocomplete="off">
@@ -244,8 +250,9 @@ const settingsElement = {
         <input class="form-control mb-3" id="code" v-model="form.activation_code" :placeholder="fetchHint" autocomplete="off">
         <label class="form-label" for="pin">PIN</label>
         <input class="form-control mb-3" id="pin" type="password" v-model="form.pin" :placeholder="fetchHint" autocomplete="off">
-        <div class="form-text mb-3">Leave the address blank to use the one Fetch's service gives. One given here is used
-          instead to play recordings.</div>
+        <div class="form-text mb-3"><p class="mb-1" id="whereCode">The activation code is on the box, under Settings › Device Info ›
+          Options, and in the message you got when you ordered it. The PIN is the box's own.</p>
+          Leave the address blank to use the one Fetch's service gives. One given here is used instead to play recordings.</div>
       </template>
 
       <template v-else>
@@ -254,6 +261,8 @@ const settingsElement = {
         <label class="form-label" for="password">Tvheadend password</label>
         <input class="form-control mb-3" id="password" type="password" v-model="form.password" :placeholder="passwordHint"
                autocomplete="new-password">
+        <div class="form-text mb-3" id="whichLogin">The login made when Phoenix was installed: the username is usually
+          <code>admin</code>, with the password chosen then.</div>
         <div v-if="canPair" class="pairing mb-3">
           <div class="form-label">Remote control and Phoenix version{{ saved.paired ? ' · paired' : '' }}</div>
           <button type="button" class="btn btn-outline-secondary btn-sm" id="showCode" @click="showCode" :disabled="!!busy">
@@ -277,7 +286,8 @@ const settingsElement = {
         <li v-if="test.message" class="small mt-1">{{ test.message }}</li>
       </ul>
       <div v-if="error" class="alert alert-danger py-2" role="alert">{{ error }}</div>
-      <div v-if="message" class="alert alert-success py-2" role="status">{{ message }}</div>
+      <div v-if="message" class="alert alert-success py-2" role="status">{{ message }}
+        <a v-if="connected" href="index.html" class="alert-link" id="openApp">Open the TV guide and recordings</a></div>
 
       <div class="d-flex gap-2">
         <button type="button" class="btn btn-outline-secondary" id="test" @click="runTest"

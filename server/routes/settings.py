@@ -7,7 +7,7 @@ from flask import Blueprint, request
 import connections
 import replies
 import state
-from backends import discovery, fetch, phoenix, phoenix_page, tvheadend
+from backends import discovery, fetch, phoenix, phoenix_page, problems, tvheadend
 from services import guide_picker
 from storage import saved_connection
 
@@ -70,7 +70,10 @@ def get_guide_source():
     if found is None:
         return _settings_response({'available': False})
     guides, guide = found.get('guides') or [], found.get('guide')
-    return _settings_response({**found, 'available': True, 'picked': bool(guide) and guide == guide_picker.picked(),
+    saved = saved_connection.load(connections.connection_file())
+    return _settings_response({**found, 'available': True, 'pictures': state.pictures.has_artwork(),
+                               'for_phoenix': saved.get('type') == saved_connection.PHOENIX,
+                               'picked': bool(guide) and guide == guide_picker.picked(),
                                'suggested': '' if guide else guide_picker.suggest(guides)[0]})
 
 
@@ -93,17 +96,15 @@ def set_guide_source():
 @bp.post("/settings/find")
 def find_box():
     """Looks for boxes of the type given (Tvheadend servers unless it is fetch): the Fetch box's last address, then
-    the network given, or else the one the browser is on"""
+    the network given, or else the home network"""
     given = replies.posted()
     if given is None:
         return _settings_response({'error': 'Send the request as JSON'}, 400)
     asked = given.get('network') or ''
     try:
-        network = discovery.network_of(asked or request.remote_addr or '')
+        network = discovery.network_of(asked) if asked else discovery.home_network(request.remote_addr or '')
     except discovery.SearchError as err:
-        if asked:
-            return _settings_response({'error': str(err)}, 400)
-        network = None
+        return _settings_response({'error': str(err)}, 400)
     last = saved_connection.last_box(connections.last_box_file())
     addresses = [last] if last and not asked else []
     addresses += [str(host) for host in network.hosts()] if network else []
@@ -149,9 +150,9 @@ def save_settings():
             state.switching = True
             connections.connect(settings)
             if not state.backend.is_connected:
-                error = state.startup_error
+                error = state.startup_error if state.startup_error != problems.NO_BOX else problems.NO_LOGIN
                 connections.connect(saved)
-                return _settings_response({'error': 'Fetch login failed: ' + error}, 422)
+                return _settings_response({'error': problems.explain(error)}, 422)
             keep = saved_connection.keep_both(settings, saved)
             saved_connection.save(connections.connection_file(), keep)
         seen = saved_connection.last_box(connections.last_box_file())

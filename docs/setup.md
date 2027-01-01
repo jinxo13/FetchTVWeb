@@ -2,7 +2,11 @@
 
 ## Running the web client
 
-Run these commands from the repository root. Copy [.env.example](../.env.example) to `.env`
+[`./setup.sh`](../setup.sh) does all of this for Docker Compose, on Linux, a Mac or Windows with WSL. It checks Docker, asks
+for what is missing from `.env`, builds and starts the app, and looks for your box. It keeps what is set already, so run it
+again to add something, such as a TMDB key.
+
+To do it by hand, run these commands from the repository root. Copy [.env.example](../.env.example) to `.env`
 and set a password for the web client in it; the rest of the file is optional. Keep `.env` out of version control.
 
 ```dotenv

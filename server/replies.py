@@ -4,6 +4,7 @@ from flask import request
 
 import config
 import state
+from backends import problems
 from release_version import VERSION
 
 MAX_FILENAME = 255
@@ -76,4 +77,4 @@ def health():
     if not state.switching and state.backend and state.backend.is_connected:
         return {"status": "authenticated", "version": VERSION}
     error = "SWITCHING" if state.switching else state.startup_error
-    return {"status": "unavailable", "error": error, "version": VERSION}, 503
+    return {"status": "unavailable", "error": error, "message": problems.explain(error), "version": VERSION}, 503

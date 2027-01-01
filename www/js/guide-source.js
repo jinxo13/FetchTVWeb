@@ -1,4 +1,5 @@
-// The Settings page's TV guide: which XMLTV guide EPG-Art-Enhancer adds pictures to. It asks for one when there is none.
+// The Settings page's pictures and enhanced TV guide, both from EPG-Art-Enhancer: what is missing for pictures, and which
+// XMLTV guide it builds on. Only a Phoenix box or another player uses that guide, so others need not choose one.
 import {send} from './settings.js';
 
 export default function guideSource() {
@@ -14,6 +15,10 @@ const guideSourceElement = {
     computed: {
         shown() {
             return !!this.source?.available;
+        },
+        /** Open when it matters: for a Phoenix box, or once there is a guide */
+        open() {
+            return !!(this.source.for_phoenix || this.source.guide);
         },
         missing() {
             return !this.source.guide;
@@ -60,24 +65,38 @@ const guideSourceElement = {
         },
     },
     async mounted() {
+        globalThis.addEventListener('box-saved', this.load);  // the other kind of box may need other things
         try {
             await this.load();
         } catch (err) {
             console.log(err);  // the box's settings above say when the server cannot be reached
         }
     },
+    unmounted() {
+        globalThis.removeEventListener('box-saved', this.load);
+    },
     template: `
     <section v-if="shown" class="mt-4">
-      <h2 class="h5">Enhanced TV guide</h2>
+      <template v-if="source.pictures === false">
+        <h2 class="h5">Pictures and show details</h2>
+        <div class="card card-body shadow-sm mb-4" id="noPictures"><p class="mb-2">Posters, ratings and cast are off. To turn them
+          on, get a free <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">TMDB API key</a>.</p>
+          <p class="mb-0">Then run <code>./setup.sh</code> again on this server, or put the key in <code>.env</code> as
+          <code>TMDB_API_KEY</code> and run <code>./restart.sh</code>.</p></div>
+      </template>
+      <details :open="open">
+      <summary class="h5">Enhanced TV guide <small class="text-body-secondary fw-normal">{{ source.for_phoenix ? '' : '(optional)' }}</small></summary>
       <form class="card card-body shadow-sm" @submit.prevent="save">
-        <div v-if="missing" class="alert alert-warning py-2" id="noGuide">No guide is chosen yet. Choose one for your area
-          to get a guide with pictures, for Phoenix or another player.<span v-if="source.suggested" id="guideSuggested">
+        <div v-if="missing" :class="['alert', 'py-2', source.for_phoenix ? 'alert-warning' : 'alert-light']" id="noGuide">
+          {{ source.for_phoenix ? 'No guide is chosen yet. Choose one for your area to get a guide with pictures on the TV.' :
+          'You do not need this for a Fetch box. It makes a guide with pictures for Phoenix or another player.' }}<span v-if="source.suggested" id="guideSuggested">
           Your box's channels suggest {{ source.suggested }}.</span></div>
         <p v-else class="mb-3">In use: <strong>{{ source.guide }}</strong><span v-if="source.picked" id="guidePicked"> · picked from
           your box's channels. Change it if that is not your area.</span></p>
         <p class="form-text mt-0">This is the guide EPG-Art-Enhancer adds pictures to. The guide in this app comes from your box.</p>
-        <div v-if="!source.can_change" class="alert alert-info py-2 mb-0" id="noAddress">To have a guide, first set
-          <code>BIND_ADDRESS</code> in <code>.env</code> to this server's address, then restart.</div>
+        <div v-if="!source.can_change" class="alert alert-info py-2 mb-0" id="noAddress">To have a guide, run
+          <code>./setup.sh</code> again on this server and say yes to it. Or set <code>BIND_ADDRESS</code> in <code>.env</code>
+          to this server's address, then run <code>./restart.sh</code>.</div>
         <template v-else>
           <label class="form-label" for="guideName">Guide</label>
           <select class="form-select mb-3" id="guideName" v-model="picked">
@@ -99,7 +118,11 @@ const guideSourceElement = {
                     :disabled="busy" @click="change({action: 'setting'})">Back to {{ source.setting }} (.env)</button>
           </div>
         </template>
+        <div v-if="source.for_phoenix && !missing" class="form-text mt-3" id="usePhoenix">Next,
+          <a href="https://github.com/jinxo13/FetchTVWeb/blob/main/docs/phoenix.md" target="_blank" rel="noopener">have your
+          Phoenix box use this guide</a>.</div>
       </form>
+      </details>
     </section>
     `
 };

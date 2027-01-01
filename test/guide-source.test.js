@@ -80,3 +80,34 @@ test('says what to set first, and shows nothing without an enhancer', async () =
     assert.equal(page.find('section'), null);
     page.unmount();
 });
+
+test('a Fetch box needs no guide: it is folded away, without a warning', async () => {
+    let page = await open({...NONE, for_phoenix: false});
+    assert.equal(page.find('details').open, false);
+    assert.equal(page.find('.alert-warning'), null);
+    page.unmount();
+    page = await open({...NONE, for_phoenix: true});
+    assert.equal(page.find('details').open, true);
+    assert.ok(page.find('#noGuide.alert-warning'));
+    assert.equal(page.find('#usePhoenix'), null);
+    page.unmount();
+    page = await open({...NONE, for_phoenix: true, guide: 'Australia: Perth'});
+    assert.ok(page.find('#usePhoenix'));
+    page.unmount();
+});
+
+test('says how to turn on pictures only when they are known to be off', async () => {
+    for (const [pictures, shown] of [[false, true], [true, false], [null, false]]) {
+        const page = await open({...NONE, pictures});
+        assert.equal(!!page.find('#noPictures'), shown);
+        page.unmount();
+    }
+});
+
+test('looks again when a box is saved', async () => {
+    const page = await open(NONE);
+    globalThis.dispatchEvent(new Event('box-saved'));
+    await settle();
+    assert.equal(page.calls.length, 2);
+    page.unmount();
+});

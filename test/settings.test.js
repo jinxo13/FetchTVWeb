@@ -91,7 +91,7 @@ test('says why something failed', async () => {
 });
 
 test('a Fetch box asks for its own login', async () => {
-    const page = await open({'GET settings': {...SAVED, type: 'fetch'}});
+    const page = await open({'GET settings': {...SAVED, type: 'fetch', fetch_address: '', fetch_port: 49152}});
     assert.ok(page.root.querySelector('#code'));
     assert.equal(page.root.querySelector('#username'), null);
     assert.equal(page.root.querySelector('#address').required, false);
@@ -158,5 +158,28 @@ test('says why the box was not paired', async () => {
     assert.equal(page.vm.codeShown, false);
     await page.vm.pair();
     assert.equal(page.vm.error, 'That code is not right.');
+    page.unmount();
+});
+
+test('asks for the network when the home network is not known', async () => {
+    const page = await open({'POST settings/find': {found: [], network: ''}});
+    await page.vm.find();
+    await tick();
+    assert.ok(page.root.querySelector('#whichNetwork'));
+    page.unmount();
+});
+
+test('says where each login comes from, and leads to the app once saved', async () => {
+    const replies = {'POST settings': SAVED, 'GET settings': {...SAVED, fetch_address: '', fetch_port: 49152}};
+    const page = await open(replies);
+    replies['GET settings'] = {...SAVED, type: 'fetch', fetch_address: '', fetch_port: 49152};
+    assert.match(page.root.querySelector('#whichLogin').textContent, /admin/);
+    page.vm.form.type = 'fetch';
+    await tick();
+    assert.match(page.root.querySelector('#whereCode').textContent, /Device Info/);
+    assert.equal(page.root.querySelector('#openApp'), null);
+    await page.vm.save();
+    await tick();
+    assert.equal(page.root.querySelector('#openApp').getAttribute('href'), 'index.html');
     page.unmount();
 });
