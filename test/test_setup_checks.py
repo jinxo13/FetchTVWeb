@@ -424,7 +424,7 @@ class ChoiceTests(Case):
                                                   'dispatcharr_url': '',
                                                   'relay_url': 'http://192.0.2.10:5007', 'iptv_confirmed': False, 'guide_seen': '',
                                                   'guide_restored': '', 'iptv_no_listings': False,
-                                                  'iptv_verified': 0, 'listings_for': '', 'profile': '', 'name_ending': ''})
+                                                  'iptv_verified': 0, 'listings_for': '', 'profile': '', 'name_ending': '', 'iptv_unlisted': 0})
         for bad in ({'skipped': 'iptv'}, {'relay_url': 'ftp://x'}):
             with self.assertRaises(ValueError):
                 setup_checks.choose(bad)
@@ -552,6 +552,7 @@ class LinkedTests(Case):
         found = self.asked(2)
         self.assertEqual(found['state'], 'ok')
         self.assertIn('1 have no guide', found['message'])
+        self.assertTrue(found['note'])  # shown on the IPTV page too, beside steps that all look finished
         for found in (self.asked(3), self.asked(0, guided=False)):
             self.assertEqual((found['state'], found['message']), ('ok', '3 IPTV channels are on your box'))
 
@@ -583,6 +584,22 @@ class VerifyTests(Case):
         self.assertIn('1 IPTV channel was', found['message'])
         with self.box(error=tvheadend.NotAllowed('no')):  # the one to try is not done until it is seen to work
             self.assertEqual(setup_checks.imported(PHOENIX, self.RELAY, verified=1)['state'], 'todo')
+
+    def test_an_admin_look_keeps_what_the_box_has_yet_to_link(self):
+        uuid = '00000000-0000-4000-8000-00000000000'
+        grids = {'mpegts/mux/grid': [{'uuid': f'm{n}', 'num_chn': 1, 'iptv_url': f'{self.RELAY}/{uuid}{n}'} for n in range(2)],
+                 'mpegts/service/grid': [{'uuid': f's{n}', 'multiplex_uuid': f'm{n}'} for n in range(2)],
+                 'channel/grid': [{'services': [f's{n}'], 'epggrab': []} for n in range(2)]}
+        client = Mock()
+        client.get.side_effect = lambda name, **_: {'entries': grids[name]}
+        with patch.object(tvheadend, 'Tvheadend', return_value=client):
+            setup_checks.verify('root', 'made-up-admin')
+        with self.box(error=tvheadend.NotAllowed('no')):
+            found = setup_checks.imported(PHOENIX, self.RELAY, True, verified=2, guided=True)
+            self.assertEqual((found['state'], found['confirm']), ('todo', 'verify'))
+            self.assertIn('no guide for any of them', found['message'])
+            found = setup_checks.imported(PHOENIX, self.RELAY, True, verified=2)  # video only, as chosen
+        self.assertEqual(found['state'], 'ok')
 
     def test_a_login_that_cannot_look_either(self):
         for error, words in ((tvheadend.NotAllowed('no'), 'admin'), (tvheadend.Unreachable('no answer'), 'could not')):

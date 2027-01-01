@@ -9,6 +9,7 @@ import requests
 
 import app
 import state
+from backends.phoenix import PhoenixClient, channel_json
 from services import channel_logos, setup_checks
 
 DISPATCHARR = 'http://192.0.2.10:9191'
@@ -97,6 +98,15 @@ class LogoTests(unittest.TestCase):
         moved.headers = {'location': 'http://1.1.1.1/x'}
         self.get.side_effect = [moved, public]
         self.assertEqual(channel_logos.find('A'), (PNG, 'image/png'))
+
+    def test_a_channel_the_box_has_no_icon_for_is_given_one_to_ask_for(self):
+        self.assertIs(PhoenixClient.logo_elsewhere('Harbour News IPTV'), True)  # as app.py wired it
+        self.assertFalse(PhoenixClient.logo_elsewhere('Nobody'))
+        for icon, elsewhere, expected in (('', False, ''), ('', True, 'logo?channel_id=5'),
+                                          ('imagecache/1', False, 'logo?channel_id=5')):
+            with self.subTest(icon=icon, elsewhere=elsewhere):
+                found = channel_json(5, {'icon_public_url': icon}, False, elsewhere)
+                self.assertEqual(found['image'], expected)
 
     def test_the_logo_route_falls_back_to_it(self):
         backend = Mock()

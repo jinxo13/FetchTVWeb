@@ -66,6 +66,7 @@ def choices() -> dict:
             'iptv_no_listings': kept.get('iptv_no_listings') is True,  # carrying on without listings was chosen
             'iptv_verified': _count(kept.get('iptv_verified')),  # channels an admin login last saw on the box
             'listings_for': str(kept.get('listings_for') or ''),
+            'iptv_unlisted': _count(kept.get('iptv_unlisted')),  # of those, the ones with no guide linked then
             'name_ending': str(kept.get('name_ending') or ''),  # what was added to the IPTV channels' names
             'profile': str(kept.get('profile') or ''),  # the Dispatcharr channel profile to take, if not all channels
             'guide_seen': str(kept.get('guide_seen') or ''),  # the box whose TV was said to show the guide
@@ -132,8 +133,9 @@ def _said_of_the_guide(given: dict, epg: str | None) -> dict:
 def _said_of_iptv(given: dict) -> dict:
     """What was said of the IPTV source, and what was last seen of it"""
     said = {name: given[name] is True for name in ('iptv_confirmed', 'iptv_no_listings') if name in given}
-    if 'iptv_verified' in given:
-        said['iptv_verified'] = _count(given['iptv_verified'])
+    for name in ('iptv_verified', 'iptv_unlisted'):
+        if name in given:
+            said[name] = _count(given[name])
     for name in ('listings_for', 'profile', 'name_ending'):
         if name in given:
             said[name] = str(given[name] or '').strip()
@@ -354,7 +356,7 @@ def imported(settings: dict, relay_url: str, confirmed: bool = False, only: set 
         ours = _on_box(client, relay_url, only)
         unlisted = _unlisted(client, ours) if guided and ours else 0
     except tvheadend.NotAllowed:
-        return _unverified(verified, confirmed)
+        return _unverified(verified, confirmed, unlisted=choices()['iptv_unlisted'] if guided else 0)
     except tvheadend.TvheadendError as error:
         return result(PROBLEM, f'Your box could not be asked for its IPTV channels: {error}', detail=error.code)
     finally:
@@ -388,6 +390,7 @@ def _linked(found: dict, count: int, unlisted: int) -> dict:
     """Says what the box has yet to do with the listings of channels that are on it"""
     if not unlisted or found['state'] != OK:
         return found
+    found = {**found, 'note': True, 'unlisted': unlisted}  # said on the IPTV page too: no numbered step covers it
     if unlisted >= count:
         message = (f"{found['message']}, but the box has no guide for any of them yet. It picks up listings every "
                    '12 hours, once it has been given the guide')
@@ -396,14 +399,15 @@ def _linked(found: dict, count: int, unlisted: int) -> dict:
                                 'every 12 hours, and some channels have none'}
 
 
-def _unverified(verified: int, confirmed: bool) -> dict:
+def _unverified(verified: int, confirmed: bool, unlisted: int) -> dict:
     """For a saved login that cannot look: what an admin one saw, if it has been asked"""
     if verified:
         found = _counted(verified, confirmed)  # one alone still has to be seen to work
         if found['state'] != OK:
             return found
         words = '1 IPTV channel was' if verified == 1 else f'{verified} IPTV channels were'
-        return {**found, 'message': f'{words} on your box when last checked with an admin login', 'confirm': 'verify'}
+        found = {**found, 'message': f'{words} on your box when last checked with an admin login', 'confirm': 'verify'}
+        return _linked(found, verified, unlisted)
     message = ('Whether your IPTV channels are on the box cannot be checked with the saved login. That does not mean '
                'adding them failed. Check once with an admin login')
     return {**result(TODO, message, detail='NOT_ALLOWED'), 'confirm': 'verify'}
@@ -415,20 +419,22 @@ def verify(user: str, password: str) -> None:
     saved = saved_connection.load(connections.connection_file())
     settings = {**saved_connection.of_type(saved, saved_connection.PHOENIX), 'username': user, 'password': password}
     only = None
-    if _have(chosen, saved.get('type') or '')['iptv'] == 'existing':
+    mode = _have(chosen, saved.get('type') or '')['iptv']
+    if mode == 'existing':
         from services import relay_setup  # it reads this module's choices
         try:
             only = set(relay_setup.call('/setup/playlist')['ids'])
         except (relay_setup.Refused, KeyError, TypeError) as err:
             raise ValueError("The relay could not say which channels are your source's") from err
-    found = imported(settings, chosen['relay_url'], True, only)
+    guided = not chosen['iptv_no_listings'] and not _omitted(mode)
+    found = imported(settings, chosen['relay_url'], True, only, guided=guided)
     if found.get('confirm') == 'verify':
         raise ValueError('That login cannot list the channels either: use an admin one')
     if found['state'] == PROBLEM:
         raise ValueError(found['message'])
     if not found.get('count'):
         raise ValueError('No IPTV channels of this source are on your box yet')
-    choose({'iptv_verified': found['count']})
+    choose({'iptv_verified': found['count'], 'iptv_unlisted': found.get('unlisted', 0)})
 
 
 def _counted(count: int, confirmed: bool) -> dict:

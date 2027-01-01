@@ -14,9 +14,10 @@ import connections
 import security
 import state
 from backends import power
+from backends.phoenix import PhoenixClient
 from release_version import VERSION
 from routes import auth, boxes, channels, guide, playing, recordings, settings, setup
-from services import enhancer_artwork, guide_picker
+from services import channel_logos, enhancer_artwork, guide_picker
 from storage import saved_connection
 
 app = Flask(__name__)
@@ -32,6 +33,8 @@ app.before_request(security.require_login)
 app.register_error_handler(Exception, security.failed)
 for part in (auth, boxes, guide, recordings, playing, channels, settings, setup):
     app.register_blueprint(part.bp)
+# an IPTV channel the box has no icon for can have one in Dispatcharr
+PhoenixClient.logo_elsewhere = staticmethod(channel_logos.has)
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s.%(msecs)03d %(levelname)s %(module)s - %(funcName)s: %(message)s',

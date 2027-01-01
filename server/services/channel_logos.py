@@ -98,23 +98,32 @@ def _logos(address: str) -> dict:
         return _list['logos']
 
 
-def find(channel_name: str) -> tuple | None:
-    """(picture, type) of the logo Dispatcharr has for a channel of that name, or None"""
+def _url(channel_name: str) -> tuple:
+    """(Dispatcharr's address, the address of the logo it has for a channel of that name), '' where there is none"""
     chosen = setup_checks.choices()
     address = chosen['dispatcharr_url']
     if not address:
-        return None
+        return '', ''
     name = channel_name.strip().casefold()
     logos = _logos(address)
     # the name as it is on the box, then without what Setup added to it
     endings = (ENDING, ' ' + chosen['name_ending'].casefold())
     names = (name, *(name.removesuffix(ending) for ending in endings))
     url = next((logos[each] for each in names if each in logos), '')
-    if not url:
-        return None
     try:
-        url = urljoin(address + '/', url)
+        return address, urljoin(address + '/', url) if url else ''
     except ValueError:
+        return address, ''
+
+
+def has(channel_name: str) -> bool:
+    return bool(_url(channel_name)[1])
+
+
+def find(channel_name: str) -> tuple | None:
+    """(picture, type) of the logo Dispatcharr has for a channel of that name, or None"""
+    address, url = _url(channel_name)
+    if not url:
         return None
     picture, until = _pictures.get(url, (None, 0.0))
     if time.monotonic() >= until:

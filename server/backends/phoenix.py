@@ -288,9 +288,10 @@ class PhoenixRecording(Recording):
         return self._picture
 
 
-def channel_json(key: int, channel: dict, radio: bool) -> dict:
+def channel_json(key: int, channel: dict, radio: bool, elsewhere: bool = False) -> dict:
+    logo = f'logo?channel_id={key}' if channel.get('icon_public_url') or elsewhere else ''
     return {'id': str(key), 'epg_id': key, 'name': channel.get('name', ''), 'number': channel.get('number') or 0,
-            'image': f'logo?channel_id={key}' if channel.get('icon_public_url') else '', 'isRecordable': True,
+            'image': logo, 'isRecordable': True,
             'isAudio': radio, 'isVideo': not radio}
 
 
@@ -452,6 +453,11 @@ class PhoenixBox(SetTopBox):
 
 class PhoenixClient(Backend):
     """A Phoenix box, through its Tvheadend (and its own web page once paired): see backends/base.py"""
+
+    @staticmethod
+    def logo_elsewhere(_name: str) -> bool:
+        """Whether there is a logo for a channel the box reports no icon for: app.py says where to look"""
+        return False
 
     def __init__(self, address: str, port: int, username: str, password: str, interval: float = CHECK_SEC,
                  web_token: str = '', reception_file: Path | None = None):
@@ -666,7 +672,8 @@ class PhoenixClient(Backend):
         boxes, guide = {}, {}
         for key, channel in channels.items():
             is_radio = bool(radio.intersection(channel.get('tags') or []))
-            item = channel_json(key, channel, is_radio)
+            elsewhere = not channel.get('icon_public_url') and self.logo_elsewhere(channel.get('name', ''))
+            item = channel_json(key, channel, is_radio, elsewhere)
             boxes[item['id']] = Channel(item)
             guide[item['id']] = PhoenixGuideChannel(
                 {'epg_id': key, 'name': item['name'], 'regions': [], 'flags': 4 if is_radio else 0}, item['image'])
