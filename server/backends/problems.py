@@ -6,6 +6,7 @@ NO_LOGIN = 'NO_LOGIN'  # the activation code or PIN was left out
 _KNOWN = {
     NO_BOX: 'No box is set up yet',
     NO_LOGIN: 'Give both the activation code and the PIN',
+    'DISCONNECTED': 'The connection to the box was lost. Try again in a moment',  # it had worked
     'NOT_STARTED': 'The app is still starting. Try again in a moment',
     'TVHEADEND_ERROR': 'The Phoenix box could not be used',
     'UNREACHABLE': 'The Phoenix box does not answer. Check that it is on, and its address',

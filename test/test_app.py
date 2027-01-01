@@ -245,7 +245,9 @@ class ArtworkTests(AppTestCase):
         post = self.http.post
         pictures.choose_guide.return_value = {"guide": "Area"}
         chosen = {"action": "select", "guide": "Area"}
-        self.assertEqual(post("/settings/guide", json=chosen).json["guide"], "Area")
+        answer = post("/settings/guide", json=chosen).json
+        self.assertEqual(answer["guide"], "Area")
+        self.assertEqual(answer.keys() - {"guides"}, {"available", "guide", "picked", "suggested", "pictures", "for_phoenix"})
         pictures.choose_guide.assert_called_with({"action": "select", "guide": "Area", "url": ""})
         pictures.choose_guide.return_value = {"error": "No"}
         refused = post("/settings/guide", json=chosen)

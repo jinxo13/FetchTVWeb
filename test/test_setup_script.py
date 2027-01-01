@@ -11,13 +11,14 @@ DOCKER = """case "$*" in
   info*) exit "${DOCKER_OFF:-0}" ;;
   "container inspect"*) echo "$INSTALLED"; [ -n "$INSTALLED" ] ;;  # a blank line when there is none, as docker does
   "compose ps"*) echo "$RUNNING" ;;
+  "compose port"*) [ -n "$PROXIED" ] || echo "0.0.0.0:$(sed -n 's/^FETCHTVWEB_PORT=//p' .env | grep . || echo 5002)" ;;
   *backends.discovery*) echo "Found a Fetch box"; echo "searched $*" ;;
 esac"""
-# nothing answers on a port unless it is in $BUSY; TMDB knows one key; the login page opens
+# nothing answers on a port unless it is in $BUSY; TMDB knows one key
 CURL = """case "$*" in
   *"-K -"*) grep -q goodkey && printf 200 || printf 401 ;;
-  */login*) exit 0 ;;
   *:"$BUSY"/*) exit 0 ;;
+  *://192.168.9.9:*) exit 28 ;;
   *) exit 7 ;;
 esac"""
 IP = 'echo "1.1.1.1 via 192.168.1.1 dev eth0 src 192.168.1.10 uid 1000"'
@@ -103,6 +104,21 @@ class SetupScriptTests(unittest.TestCase):
         status, said = self.run_it('', '', '', '')
         self.assertEqual(status, 1)
         self.assertIn('the build failed', said)
+
+    def test_a_guide_address_that_does_not_start_is_asked_for_again(self):
+        self.program('restart.sh', 'echo cannot assign requested address; exit 1')
+        status, said = self.run_it('', '', '192.168.9.9', 'y')
+        self.assertEqual(status, 1)
+        self.assertIn('may not be this computer', said)
+        self.assertFalse({'BIND_ADDRESS', 'EPG_PORT'} & self.settings().keys())
+        self.program('restart.sh', 'true')
+        self.assertEqual(self.run_it('', 'y', '192.168.1.10')[0], 0)
+        self.assertEqual(self.settings()['BIND_ADDRESS'], '192.168.1.10')
+
+    def test_behind_a_reverse_proxy_there_is_no_port_to_open(self):
+        status, said = self.run_it('', '', '', '', PROXIED='yes')
+        self.assertEqual(status, 0, said)
+        self.assertIn('your reverse proxy', said)
 
 
 if __name__ == '__main__':

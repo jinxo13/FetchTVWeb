@@ -74,10 +74,11 @@ class SettingTests(unittest.TestCase):
 
 class HasArtworkTests(unittest.TestCase):
     def test_whether_it_has_a_key(self):
-        enhancer = FakeEnhancer(FakeAnswer(body=b'{"artwork_titles": 0}'), FakeAnswer(503, b'{"healthy": false}'),
+        enhancer = FakeEnhancer(FakeAnswer(body=b'{"artwork_titles": 0}'), FakeAnswer(body=b'{"guide": false}'),
+                                FakeAnswer(body=b'{"built": 1}'), FakeAnswer(503, b'{"healthy": false}'),  # a guide not built yet
                                 FakeAnswer(body=b'[]'), FakeAnswer(body=b'text'), requests.ConnectionError())
         artwork = EnhancerArtwork(ENHANCER, get=enhancer)
-        self.assertEqual([artwork.has_artwork() for _ in range(5)], [True, False, None, None, None])
+        self.assertEqual([artwork.has_artwork() for _ in range(7)], [True, False, False, None, None, None, None])
 
 
 class GuideTests(unittest.TestCase):

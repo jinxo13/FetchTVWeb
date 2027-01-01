@@ -9,6 +9,7 @@ class ProblemTests(unittest.TestCase):
                            ('WRONG_LOGIN', 'Phoenix box did not accept'), (None, '(LOGIN_FAILED)'),
                            ('NETWORK_ERROR', 'internet connection')):
             self.assertIn(said, problems.explain(code))
+        self.assertNotIn('activation code', problems.explain('DISCONNECTED'), 'the login had worked')
         for code in (problems.NO_BOX, problems.NO_LOGIN):
             self.assertNotIn(code, problems.explain(code))
 

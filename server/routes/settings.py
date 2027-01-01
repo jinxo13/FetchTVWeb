@@ -69,6 +69,11 @@ def get_guide_source():
     found = state.pictures.guide() if state.pictures else None
     if found is None:
         return _settings_response({'available': False})
+    return _guide_response(found)
+
+
+def _guide_response(found: dict):
+    """What the page shows of the enhancer: its guide, where that came from, and whether it has pictures"""
     guides, guide = found.get('guides') or [], found.get('guide')
     saved = saved_connection.load(connections.connection_file())
     return _settings_response({**found, 'available': True, 'pictures': state.pictures.has_artwork(),
@@ -90,7 +95,7 @@ def set_guide_source():
     if found.get('error'):
         return _settings_response({'error': str(found['error'])}, 422)
     guide_picker.picked_file().unlink(missing_ok=True)  # it is the user's own choice now
-    return _settings_response({**found, 'available': True, 'picked': False, 'suggested': ''})
+    return _guide_response(found)
 
 
 @bp.post("/settings/find")

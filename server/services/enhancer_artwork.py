@@ -159,14 +159,19 @@ class EnhancerArtwork:
         return found if isinstance(found, dict) else None
 
     def has_artwork(self) -> bool | None:
-        """Whether the enhancer has a TMDB key, which it needs for pictures; None when it does not answer"""
+        """Whether the enhancer has a TMDB key, which it needs for pictures; None when it does not answer, or cannot say
+        as it has a guide it has yet to build"""
         try:
             with self._get(f'{self.base_url}/health', timeout=TIMEOUT_SEC, stream=True) as answer:
                 found = json.loads(self._read(answer, MAX_DETAILS_BYTES) or b'null')
         except (OSError, ValueError) as err:
             logger.warning('EPG-Art-Enhancer could not say whether it has pictures: %s', err)
             return None
-        return 'artwork_titles' in found if isinstance(found, dict) else None
+        if not isinstance(found, dict):
+            return None
+        if 'artwork_titles' in found:
+            return True
+        return False if 'built' in found or found.get('guide') is False else None
 
     def choose_guide(self, choice: dict) -> dict:
         """Has the enhancer build on another guide. Gives what guide() does, or why not as 'error'."""

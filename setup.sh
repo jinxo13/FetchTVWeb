@@ -35,6 +35,13 @@ keep() {
     rm -f .env.new
 }
 
+# forget NAME: takes it out of .env
+forget() {
+    sed "/^$1=/d" .env > .env.new
+    cat .env.new > .env
+    rm -f .env.new
+}
+
 random_text() { LC_ALL=C tr -dc 'a-hjkmnp-z2-9' < /dev/urandom | dd bs=1 count="$1" 2>/dev/null; }
 
 is_home_address() {
@@ -69,7 +76,7 @@ free_port() {
     while :; do
         code=0
         curl -s -o /dev/null --max-time 2 "http://$on:$port/" || code=$?
-        if [ "$code" = 7 ]; then break; fi  # 7: nothing there
+        case $code in 7 | 28) break ;; esac  # nothing there, or no answer at all: an address that is not in use
         port=$((port + 1))
     done
     say "$port"
@@ -195,12 +202,20 @@ if [ -n "$to_check" ]; then
 fi
 say
 say "Building and starting. The first time takes a few minutes…"
-./restart.sh > setup.log 2>&1 || { tail -n 20 setup.log >&2; stop "It did not start. All of what was said is in setup.log"; }
+if ! ./restart.sh > setup.log 2>&1; then
+    tail -n 20 setup.log >&2
+    if [ -n "$new_guide" ]; then
+        bad=$(setting BIND_ADDRESS)
+        forget BIND_ADDRESS  # so that it is asked for again
+        say "If that is about $bad, it may not be this computer's address. Run this again to give another."
+    fi
+    stop "It did not start. All of what was said is in setup.log"
+fi
 
-port=$(setting FETCHTVWEB_PORT)
-port=${port:-5002}
+# asked from inside, as behind a reverse proxy it has no port of its own on this computer
 tries=0
-until curl -sf -o /dev/null --max-time 3 "http://127.0.0.1:$port/login"; do
+until docker compose exec -T fetchtvweb python -c \
+    "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5001/login', timeout=3)" 2>/dev/null; do
     tries=$((tries + 1))
     [ "$tries" -lt 30 ] || stop "It started, but its page does not open. See: docker compose logs fetchtvweb"
     sleep 2
@@ -218,6 +233,11 @@ fi
 bound=$(setting BIND_ADDRESS)
 address=${bound:-$address}
 say
-say "FetchTVWeb is ready: http://${address:-localhost}:$port/"
+port=$(docker compose port fetchtvweb 5001 2>/dev/null | sed -n 's/.*:\([1-9][0-9]*\)$/\1/p' | head -n 1)
+if [ -n "$port" ]; then
+    say "FetchTVWeb is ready: http://${address:-localhost}:$port/"
+else
+    say "FetchTVWeb is ready, at the address your reverse proxy gives it."
+fi
 [ -z "$made" ] || say "Your password is: $made   (kept in .env as WEB_PASSWORD)"
 say "Log in, then press Connect my box."
