@@ -630,3 +630,28 @@ test('follows the progress of work that a changed choice starts', async (t) => {
     assert.ok(looks() > before);
     page.unmount();
 });
+
+test('notes what is on the box with the admin login given, for when the page is opened again', async () => {
+    const replies = {'GET setup/iptv': {settings: {source: IPTV.settings.source, relay: IPTV.settings.relay}, job: IPTV.job},
+        'POST setup/iptv/channels': {ok: false, status: 422, json: {error: 'Tvheadend refused the login.'}},
+        'POST setup/iptv/verify': STATUS};
+    const status = {...FLOW, dispatcharr_url: IPTV.settings.source, relay_url: IPTV.settings.relay,
+        iptv: {on_box: 1, listings: true, confirmed: false}};
+    replies['GET setup/dispatcharr'] = DP;
+    const page = await open(status, replies);
+    await pressed(page, '#step-iptv .toggle');
+    const type = async (css, value) => {
+        const field = page.root.querySelector(css);
+        field.value = value;
+        field.dispatchEvent(new Event('input'));
+        await tick();
+    };
+    await type('#adminLogin input[placeholder="Tvheadend admin user"]', 'admin');
+    await type('#adminLogin input[type="password"]', 'made-up');
+    assert.equal(page.calls.filter((call) => call.path === 'setup/iptv/verify').length, 0);
+    replies['POST setup/iptv/channels'] = {channels: [channel('a', 'added'), channel('b', 'ready')]};
+    Object.assign(page.calls, []);
+    await pressed(page, '#listChannels');
+    assert.deepEqual(page.calls.find((call) => call.path === 'setup/iptv/verify').body, {user: 'admin', password: 'made-up'});
+    page.unmount();
+});

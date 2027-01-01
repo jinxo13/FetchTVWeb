@@ -181,6 +181,22 @@ const iptvSetupElement = {
                 const all = this.waiting.length <= MANY;
                 this.chosen = Object.fromEntries(this.waiting.map(
                     (channel) => [channel.uuid, this.chosen[channel.uuid] ?? (all && !channel.on_box)]));
+                await this.remember();
+            }
+        },
+        /** With an admin login given for this only, the saved one cannot look at the box: what is there is noted with it,
+         * so that the page still knows when it is opened again */
+        async remember() {
+            if (!this.askLogin || !this.user || !this.onBox.length) {
+                return;
+            }
+            try {
+                const {ok} = await send('setup/iptv/verify', {user: this.user, password: this.password});
+                if (ok) {
+                    this.$emit('changed');
+                }
+            } catch (err) {
+                console.log(err);
             }
         },
         async add(channels) {
