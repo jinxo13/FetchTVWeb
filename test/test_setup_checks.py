@@ -11,6 +11,7 @@ import requests
 import app
 import state
 from backends import phoenix, problems
+from scanning import channels
 from services import enhancer_artwork, setup_checks
 from storage import saved_connection
 
@@ -36,7 +37,7 @@ class Case(unittest.TestCase):
     def setUp(self):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        box = SimpleNamespace(dvb_channels={'1': object(), '2': object()})
+        box = SimpleNamespace(dvb_channels={str(i): SimpleNamespace(id=i) for i in (1, 2)})
         self.backend = Mock(is_connected=True)
         self.backend.get_boxes.return_value = {'a': box}
         self.pictures = Mock()
@@ -44,6 +45,7 @@ class Case(unittest.TestCase):
         self.pictures.guide.return_value = {'guide': 'Anywhere', 'can_change': True, 'changing': False}
         self.pictures.guide_built.return_value = True
         self.settings = SimpleNamespace(results=[])
+        self.enterContext(patch.object(channels, 'candidates', lambda found: list(found.values())))
         for name, value in (('DATA_DIR', Path(folder.name)), ('backend', self.backend), ('pictures', self.pictures),
                             ('scanner', None), ('channel_settings', self.settings), ('switching', False),
                             ('startup_error', 'DISCONNECTED')):
@@ -143,8 +145,10 @@ class PartTests(Case):
 
     def test_channel_scan(self):
         self.assertEqual(setup_checks.channel_scan()['state'], 'todo')
-        self.settings.results = [1, 2, 3]
-        self.assertIn('3 channels', setup_checks.channel_scan()['message'])
+        self.settings.results = [SimpleNamespace(channel_id=str(i)) for i in (1, 9)]  # 9 is no longer on the box
+        self.assertEqual(setup_checks.channel_scan()['message'], '1 of 2 channels have been tested')
+        self.settings.results.append(SimpleNamespace(channel_id='2'))
+        self.assertEqual(setup_checks.channel_scan()['message'], 'All 2 channels have been tested')
         status = {'total': 8, 'index': 3, 'current': {'name': 'News'}, 'waiting': 'Recording now', 'error': ''}
         scanner = Mock(running=True)
         scanner.status.return_value = status

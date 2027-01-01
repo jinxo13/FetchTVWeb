@@ -142,7 +142,7 @@ For a wrong one, open the programme and use **Wrong match?**
 
 *Phoenix only, and optional.* This gives the guide on the TV pictures too.
 
-In FetchTVWeb, open **Settings** and go to **Enhanced TV guide**. If it asks you to run `./setup.sh`, do that and say `y` to
+In FetchTVWeb, open **Settings**, choose the **Pictures and TV guide** tab and go to **Enhanced TV guide**. If it asks you to run `./setup.sh`, do that and say `y` to
 the guide.
 
 ![The enhanced TV guide in Settings, numbered as the steps below](../screenshots/guide_tv_guide.png)
@@ -203,7 +203,7 @@ Listings alone do not give you a channel to watch.
 
 ### The listings
 
-In FetchTVWeb, open **Settings › Enhanced TV guide** and press **Add their listings** (number 4 in the picture of step 4).
+In FetchTVWeb, open **Settings › Pictures and TV guide** and press **Add their listings** (number 4 in the picture of step 4).
 
 ![Adding the listings of IPTV channels, numbered as the steps below](../screenshots/guide_iptv_listings.png)
 

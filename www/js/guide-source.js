@@ -12,7 +12,8 @@ export default function guideSource() {
 const OTHER = 'other';
 
 const guideSourceElement = {
-    props: {hidePictures: Boolean},  // the Setup page shows pictures as a step of its own
+    // the Setup page shows pictures as a step of its own; a tab of its own must not be left empty
+    props: {hidePictures: Boolean, explainMissing: Boolean},
     data() {
         return {source: null, picked: '', url: '', busy: false, error: '', message: '', OTHER, STEPS, copyLabel: 'Copy'};
     },
@@ -84,7 +85,9 @@ const guideSourceElement = {
         globalThis.removeEventListener('box-saved', this.load);
     },
     template: `
-    <section v-if="shown" class="mt-4">
+    <p v-if="explainMissing && source && !shown" class="text-body-secondary" id="noEnhancer">Pictures and an enhanced TV guide
+      come from EPG-Art-Enhancer, which is not answering. Run <code>./setup.sh</code> on this server, or try again shortly.</p>
+    <section v-if="shown">
       <template v-if="source.pictures === false && !hidePictures">
         <h2 class="h5">Pictures and show details</h2>
         <div class="card card-body shadow-sm mb-4" id="noPictures"><p class="mb-2">Posters, ratings and cast are off. To turn them

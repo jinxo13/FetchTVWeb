@@ -20,7 +20,7 @@ import connections
 import state
 from backends import phoenix, problems
 from release_version import VERSION
-from scanning import for_box
+from scanning import channels, for_box
 from storage import saved_connection
 
 logger = logging.getLogger(__name__)
@@ -159,11 +159,14 @@ def channel_scan() -> dict:
                       progress={'done': max(index - 1, 0), 'total': total})
     if scanner is not None and scanner.status()['error']:
         return result(PROBLEM, 'The channel scan failed: ' + scanner.status()['error'], detail='failed')
-    tested = len(for_box.channel_settings().results)
+    # only those the box offers now: the results of channels it has dropped, or of another box, are kept too
+    offered = {str(c.id) for box_ in state.backend.get_boxes().values() for c in channels.candidates(box_.dvb_channels)}
+    tested = len(offered & {r.channel_id for r in for_box.channel_settings().results})
     if not tested:
         return result(TODO, 'A scan finds which of your channels work. Start it from the Channels page',
                       detail='not run')
-    return result(OK, f'{tested} channels have been tested', detail=f'{tested} tested')
+    count = f'All {tested}' if tested == len(offered) else f'{tested} of {len(offered)}'
+    return result(OK, f'{count} channels have been tested', detail=f'{tested} of {len(offered)} tested')
 
 
 def _ask(address: str) -> bytes | None:
