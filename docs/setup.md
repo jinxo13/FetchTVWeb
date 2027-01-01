@@ -67,6 +67,7 @@ forward the port to the internet.
 - View logs with `docker compose logs --tail=100 fetchtvweb`.
 - After editing `.env`, run `docker compose up -d --force-recreate fetchtvweb`.
 - After updating the code, run [`./restart.sh`](../restart.sh) to rebuild the image, take the Compose project down and start it again.
+- Updating from 2.2 or earlier, run [`./setup.sh`](../setup.sh) once instead: the Setup page needs a key it makes.
 - Without Compose, [`./start.sh`](../start.sh) pulls the latest code, rebuilds and replaces the container. It keeps the
   saved settings in its own `fetchtvweb-data` volume. Use one script or the other, as both use port 5002.
 - Stop and remove the container with `docker compose down`.

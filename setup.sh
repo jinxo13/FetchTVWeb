@@ -89,7 +89,6 @@ free_port() {
         esac  # a connection taken is a port taken, whether or not anything is said on it
         port=$((port + 1))
         [ "$port" -lt $(($1 + 50)) ] || stop "No free port was found from $1 to $port at $on. Set one in .env, then run this again."
-
     done
     say "$port"
 }

@@ -383,3 +383,6 @@ git pull
 ```
 
 Your settings are kept.
+
+**From 2.2 or earlier,** run `./setup.sh` in place of `./restart.sh`, once. It keeps your settings, makes the key that lets
+the Setup page set up the other parts, and starts the IPTV relay.
