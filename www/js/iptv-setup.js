@@ -30,8 +30,26 @@ export default function iptvSetup() {
     return {iptvSetupElement};
 }
 
+/** Asked for when the saved box login cannot see or add channels: in the step that needs it */
+const adminLogin = {
+    props: {user: String, password: String},
+    emits: ['update:user', 'update:password'],
+    template: `
+    <div class="alert alert-info py-2" id="adminLogin">
+        <p class="small mb-2">Your saved box login cannot see or add channels. Give an admin one, then try again. It is used
+          for this only, and not saved.</p>
+        <div class="row g-2">
+          <div class="col"><input class="form-control form-control-sm" :value="user" @input="$emit('update:user', $event.target.value)"
+              placeholder="Tvheadend admin user" aria-label="Tvheadend admin user" autocomplete="off"></div>
+          <div class="col"><input class="form-control form-control-sm" :value="password" @input="$emit('update:password', $event.target.value)"
+              type="password" placeholder="Password" aria-label="Password" autocomplete="off"></div>
+        </div>
+      </div>
+    `
+};
+
 const iptvSetupElement = {
-    components: {FlowStep: flowStep, JobProgress: jobProgress},
+    components: {FlowStep: flowStep, JobProgress: jobProgress, AdminLogin: adminLogin},
     // steps 5 to 8 of the IPTV path, which says which is to be done now
     props: {custom: Boolean, dispatcharrUrl: String, relayUrl: String, usual: String, current: Number, done: Object,
         confirmed: Boolean, noListings: Boolean, profile: String},
@@ -132,6 +150,10 @@ const iptvSetupElement = {
                 }
                 this.error = answer.error || 'That did not work';
                 this.askLogin ||= /login|admin/i.test(this.error);
+                // none given yet: the fields say what is wanted, and it is not a fault
+                if (!this.user && /Tvheadend.*(login|admin)/i.test(this.error)) {
+                    this.error = '';
+                }
             } catch (err) {
                 console.log(err);
                 this.error = 'The server could not be reached';
@@ -255,12 +277,8 @@ const iptvSetupElement = {
         <div v-if="ready" class="small text-success mt-1">The relay answers, and can read Dispatcharr.</div>
       </FlowStep>
       <div v-if="error" class="alert alert-danger py-2 mt-2" role="alert">{{ error }}</div>
-      <div v-if="askLogin" class="row g-2 mb-2" id="adminLogin">
-        <div class="col"><input class="form-control form-control-sm" v-model="user" placeholder="Tvheadend admin user" autocomplete="off"></div>
-        <div class="col"><input class="form-control form-control-sm" v-model="password" type="password" placeholder="Password" autocomplete="off"></div>
-        <div class="form-text">Used for this only, and not saved.</div>
-      </div>
       <FlowStep :number="6" :label="custom ? 3 : 6" title="Add one channel" :done="done[6]" :current="current">
+        <AdminLogin v-if="askLogin && current !== 8" v-model:user="user" v-model:password="password" />
         <div class="row g-2 align-items-end mb-2">
           <div class="col-auto"><label class="form-label small mb-0" for="ending">Add to channel names</label>
             <input class="form-control form-control-sm" id="ending" v-model="ending"></div>
@@ -298,6 +316,11 @@ const iptvSetupElement = {
       </FlowStep>
       <FlowStep :number="8" :label="custom ? 5 : 8" title="Add the rest" :done="done[8]" :current="current">
         <JobProgress v-if="current === 8" :job="job" :failed="failed" @stop="stop" />
+        <template v-if="askLogin && current === 8">
+          <AdminLogin v-model:user="user" v-model:password="password" />
+          <button v-if="!channels" type="button" class="btn btn-outline-primary btn-sm mb-2" id="listRest" :disabled="!!busy"
+                  @click="list">Show channels</button>
+        </template>
         <!-- once they are being added, unticking would do nothing: the list waits until it has finished -->
         <template v-if="job?.running"></template>
         <template v-else-if="channels">
@@ -320,7 +343,7 @@ const iptvSetupElement = {
           <button v-if="onBox.length" type="button" class="btn btn-primary btn-sm" id="addRest" :disabled="!!busy || job?.running || !picked.length"
                   @click="add(picked)">Add {{ picked.length }} channels</button>
         </template>
-        <p v-else class="small mb-0">Show the channels in step {{ custom ? 3 : 6 }} to choose from them.</p>
+        <p v-else-if="!askLogin || current !== 8" class="small mb-0">Show the channels in step {{ custom ? 3 : 6 }} to choose from them.</p>
       </FlowStep>
       <JobProgress v-if="current > 8" :job="job" :failed="failed" @stop="stop" />
     </div>

@@ -82,6 +82,7 @@ class SetupScriptTests(unittest.TestCase):
         self.assertEqual((found['BIND_ADDRESS'], found['HOME_NETWORK'], found['FETCHTVWEB_PORT']),
                          ('192.168.5.9', '192.168.5.0/24', '5003'))
         self.assertNotIn('COMPOSE_PROFILES', found)
+        self.assertEqual(found['PHOENIX_GUIDE'], 'yes')
         self.assertIn('http://192.168.5.9:5003/', said)
         self.assertIn('http://192.168.5.9:5006/guide.xml', said)
 

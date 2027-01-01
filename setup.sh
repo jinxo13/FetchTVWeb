@@ -130,7 +130,7 @@ if [ "$*" = change ]; then
     trap 'exit 130' INT TERM
     say
     change "the password" WEB_PASSWORD
-    change "this computer's address, or the TV guide for Phoenix" HOME_NETWORK BIND_ADDRESS
+    change "this computer's address, or the TV guide for Phoenix" HOME_NETWORK BIND_ADDRESS PHOENIX_GUIDE
     change "IPTV channels" COMPOSE_PROFILES IPTV_SOURCE
 fi
 
@@ -186,6 +186,7 @@ if [ -z "$(setting BIND_ADDRESS)" ]; then
             fi
             if [ -n "$address" ]; then 
                 keep BIND_ADDRESS "$address"
+                keep PHOENIX_GUIDE yes  # the Setup page starts from it
                 [ "$address" = "$old_bound" ] || new_guide=yes  # its port is its own already, at the same address
             fi
             ;;
@@ -273,6 +274,7 @@ if ! ./restart.sh > setup.log 2>&1; then
     if [ -n "$new_guide" ]; then
         bad=$(setting BIND_ADDRESS)
         forget BIND_ADDRESS  # so that it is asked for again
+        forget PHOENIX_GUIDE
         say "If that is about $bad, it may not be this computer's address. Run this again to give another."
     fi
     stop "It did not start. All of what was said is in setup.log"

@@ -548,7 +548,8 @@ def _have(chosen: dict, actual: str) -> dict:
     # what setup.sh was told goes first: saving the relay's address for a playlist does not make it Dispatcharr's
     iptv = chosen['iptv'] or INSTALLED.get(os.getenv('IPTV_SOURCE', '').strip()) or ('build' if addresses else 'none')
     # one who has set IPTV up and said nothing of the guide has it in one that holds those channels
-    have = {'box': box_type, 'epg': chosen['epg'] or ('standard' if iptv == 'none' else 'setup'),
+    wanted = iptv != 'none' or os.getenv('PHOENIX_GUIDE', '').strip() == 'yes'  # as setup.sh was told
+    have = {'box': box_type, 'epg': chosen['epg'] or ('setup' if wanted else 'standard'),
             'pictures': chosen['pictures'] or _pictures_now(), 'iptv': iptv}
     if box_type == saved_connection.FETCH:  # only Phoenix can have another guide or IPTV: the choices are kept for it
         have.update(epg='standard', iptv='none')

@@ -671,3 +671,21 @@ test("offers no guide to choose for the box's own guide", async () => {
     assert.ok(page.root.querySelector('#restoreCommand'));
     page.unmount();
 });
+
+test('asks for an admin login inside the step that needs it, without calling it a fault', async () => {
+    const status = {...FLOW, dispatcharr_url: IPTV.settings.source, relay_url: IPTV.settings.relay,
+        iptv: {on_box: 2, listings: true, confirmed: true}};
+    const replies = {'GET setup/dispatcharr': DP, 'GET setup/iptv': {settings: {source: IPTV.settings.source,
+        relay: IPTV.settings.relay}, job: IPTV.job},
+        'POST setup/iptv/channels': {ok: false, status: 422, json: {error: 'Tvheadend refused the login.'}}};
+    const page = await open({...status, iptv: {on_box: 1, listings: true, confirmed: true}}, replies);
+    await pressed(page, '#step-iptv .toggle');
+    assert.equal(path(page).current, '8');
+    assert.ok(page.root.querySelector('#iptv-step-8 #adminLogin'));
+    assert.equal(page.root.querySelectorAll('#adminLogin').length, 1);
+    assert.equal(page.root.querySelector('#step-iptv .alert-danger'), null);
+    replies['POST setup/iptv/channels'] = {channels: [channel('b', 'ready')]};
+    await pressed(page, '#listRest');
+    assert.equal(page.root.querySelector('#listRest'), null);
+    page.unmount();
+});

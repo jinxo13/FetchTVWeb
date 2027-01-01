@@ -470,6 +470,13 @@ class InstalledTests(Case):
             self.assertEqual(setup_checks._have(setup_checks.choices(), 'phoenix')['iptv'], 'build')
 
 
+class GuideWantedTests(Case):
+    def test_the_guide_asked_for_in_setup_is_the_one_started_from(self):
+        for told, expected in (('', 'standard'), ('yes', 'setup')):
+            with self.subTest(told), patch.dict('os.environ', {'PHOENIX_GUIDE': told, 'IPTV_SOURCE': ''}):
+                self.assertEqual(setup_checks._have(setup_checks.choices(), 'phoenix')['epg'], expected)
+
+
 class TurnedOffTests(Case):
     def test_turning_iptv_off_leaves_the_guide_as_it_was(self):
         setup_checks.choose({'relay_url': 'http://192.0.2.10:5007'})  # IPTV set up, nothing said of the guide

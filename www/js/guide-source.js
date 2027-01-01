@@ -187,7 +187,7 @@ const guideSourceElement = {
         </component>
         <component :is="stage ? 'FlowStep' : 'div'" v-bind="step(2, 'Show it on your TV')">
         <div v-if="source.for_phoenix && !missing" class="form-text mt-3" id="usePhoenix">
-          <p class="mb-1" v-if="source.address" id="guideAddress">Address of the enhanced guide: <a :href="source.address + '/guide.xml'" target="_blank"
+          <p class="mb-1" v-if="source.address" id="guideAddress">{{ ownGuide ? 'Address of the guide for your TV' : 'Address of the enhanced guide' }}: <a :href="source.address + '/guide.xml'" target="_blank"
             rel="noopener">{{ source.address }}/guide.xml</a></p>
           <div v-if="source.phoenix_command" class="mb-3" id="phoenixCommand">
             <label class="form-label mb-1" for="command">To show this guide on the TV, run this in a terminal on your computer. It asks for the
