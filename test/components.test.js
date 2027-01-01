@@ -1564,7 +1564,14 @@ test('a Phoenix box’s channels are scanned like a Fetch box’s, by opening th
     await settle();
     const asked = calls.find((c) => c.path === 'start_channel_scan');
     assert.equal(asked.params.untested, 'true');
-    assert.match(view.root.querySelector('.test-rest').textContent, /Test the 2 not yet tested/);
+    assert.match(view.root.querySelector('.test-rest').textContent, /Test 2 not tested or not answering/);
+    const words = async (untested, silent) => {
+        state.bestChannels = {...best, untested, not_working: silent};
+        await tick();
+        return view.root.querySelector('.test-rest').textContent.trim();
+    };
+    assert.equal(await words([], best.not_working), 'Retry the 1 that did not answer');
+    assert.equal(await words(['4'], []), 'Test the 1 not yet tested');
     state.bestChannels = null;
     state.boxes[box.terminal_id].capabilities = undefined;
     view.unmount();

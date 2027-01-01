@@ -59,6 +59,15 @@ const channelsElement = defineComponent({
             const silent = (this.best.not_working || []).filter((channel) => channel.status === 'no answer');
             return (this.best.untested?.length || 0) + silent.length;
         },
+        /** The button's words: one that got no answer has been tested, and is only tried again */
+        testWords() {
+            const untested = this.best?.untested?.length || 0;
+            const silent = this.leftToTest - untested;
+            if (!silent) {
+                return `Test the ${untested} not yet tested`;
+            }
+            return untested ? `Test ${this.leftToTest} not tested or not answering` : `Retry the ${silent} that did not answer`;
+        },
         canWatch() {
             return Object.values(state.boxes).some((box) => store.can(box, 'live'));
         },
@@ -394,7 +403,7 @@ const channelsElement = defineComponent({
                   <i v-else class="bi bi-broadcast me-1" aria-hidden="true"></i>{{ best.scan ? 'Scan again' : 'Scan channels' }}
                 </button>
                 <button v-if="leftToTest" type="button" class="btn btn-outline-primary test-rest" @click="testTheRest()"
-                        :disabled="!!ui.busy['channels:scan']">Test the {{ leftToTest }} not yet tested</button>
+                        :disabled="!!ui.busy['channels:scan']">{{ testWords }}</button>
                 <button v-if="best.scan" type="button" class="btn btn-outline-secondary" @click="forgetScan()"
                         :disabled="!!ui.busy['channels:forget']">Forget the scan</button>
               </div>
