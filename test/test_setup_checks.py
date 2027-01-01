@@ -12,7 +12,7 @@ import app
 import state
 from backends import phoenix, problems, tvheadend
 from scanning import channels
-from services import relay_setup, enhancer_artwork, setup_checks
+from services import enhancer_artwork, relay_setup, setup_checks
 from storage import saved_connection
 
 PHOENIX = {'type': 'phoenix', 'address': '192.0.2.20', 'port': 9981, 'username': 'admin', 'password': 'box-secret'}
