@@ -432,8 +432,8 @@ const guideElement = defineComponent({
         <div v-for="channel in filteredChannels" :key="channel.channel.id" class="guide-row">
           <div class="channel">
             <img loading="lazy" v-if="boxLogos[channel.channel.id]" class="channel-logo channel-logo-md" :src="boxLogos[channel.channel.id]"
-                 :alt="channel.channel.description || channel.channel.name" :title="channelTitle(channel.channel)"/>
-            <img loading="lazy" v-else class="channel-logo channel-logo-md channel-logo-plain" :src="channel.channel.image_url" :alt="channel.channel.description || channel.channel.name"
+                 :alt="channelTitle(channel.channel)" :title="channelTitle(channel.channel)"/>
+            <img loading="lazy" v-else class="channel-logo channel-logo-md channel-logo-plain" :src="channel.channel.image_url" :alt="channelTitle(channel.channel)"
                  :title="channelTitle(channel.channel)"/>
             <span class="d-flex flex-column ms-1">
               <button type="button" class="btn btn-sm btn-link p-0 favourite" :aria-pressed="favourites.has(String(channel.channel.id))"

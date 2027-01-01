@@ -13,6 +13,7 @@ import config
 import replies
 import security
 import state
+from services import channel_logos
 from storage import positions
 from streaming import box_reader, ffmpeg, keyframes
 from streaming.box_reader import BoxReadError
@@ -212,9 +213,10 @@ def stream():
 
 @bp.get("/logo")
 def logo():
-    """A Phoenix box's channel logo: the box asks for a login, so it comes through the app"""
+    """A Phoenix box's channel logo: the box asks for a login, so it comes through the app. Dispatcharr's is used for
+    a channel the box has none of."""
     channel_id = replies.int_arg('channel_id')
-    picture = state.backend.logo(channel_id)
+    picture = state.backend.logo(channel_id) or channel_logos.find(state.backend.channel_name(channel_id))
     if not picture:
         return Response(status=404, headers={'Cache-Control': 'no-store'})
     return Response(picture[0], mimetype=picture[1], headers={

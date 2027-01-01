@@ -11,7 +11,9 @@ body { min-height: 100vh; }
 }
 
 /* Channel logos are white on transparent, so they sit on a dark tile in both themes */
-.channel-logo { background: #111; border-radius: .375rem; object-fit: contain; padding: .15rem; flex: none; }
+.channel-logo { background: #111; border-radius: .375rem; object-fit: contain; padding: .15rem; flex: none;
+  /* where no logo loads, the name shows in its place: small, and broken to fit */
+  color: #fff; font-size: .625rem; line-height: 1.1; text-align: center; overflow: hidden; overflow-wrap: anywhere; }
 .channel-logo-sm { width: 2.75rem; height: 1.75rem; }
 .channel-logo-md { width: 4rem; height: 2.5rem; }
 /* as wide as the logo itself, so its left edge lines up with the play button above */
