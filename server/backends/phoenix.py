@@ -570,8 +570,13 @@ class PhoenixClient(Backend):
 
     def about(self, box) -> dict:
         """What the pages show of the box, and may offer for it"""
+        page = {'url': phoenix_page.page_url(box.ip_address), 'title': "Open the box's Phoenix page"}
         return {'kind': 'phoenix', 'capabilities': self.capabilities,
-                'link': {'url': box.web_url, 'title': "Open the box's Tvheadend page"},
+                'link': page,
+                'links': [
+                    {**page, 'label': 'Phoenix UI', 'icon': 'bi-fire'},
+                    {'url': box.web_url, 'label': 'Tvheadend UI', 'icon': 'bi-broadcast',
+                     'title': "Open the box's Tvheadend page"}],
                 'about': f'Tvheadend on {box.ip_address}'}
 
     @staticmethod

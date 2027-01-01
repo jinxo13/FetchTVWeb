@@ -26,15 +26,20 @@ class NotPaired(PageError):
     """The box does not know the token: never paired, or forgotten since"""
 
 
+def page_url(ip: str) -> str:
+    """The page at an IP address, for the app to ask or a browser to open"""
+    host = f'[{ip}]' if ':' in ip else ip
+    return f'http://{host}:{PORT}/'
+
+
 def _ask(address: str, method: str, path: str, token: str = '', body: dict | None = None) -> tuple[dict, str]:
     """The page's answer, and the token it gave, if any"""
     try:
-        ip = tvheadend.resolve_home(address)
-        host = f'[{ip}]' if ':' in ip else ip
+        url = page_url(tvheadend.resolve_home(address))
         with requests.Session() as session:
             session.trust_env = False  # never through a proxy
             # the page takes changes only with this header
-            response = session.request(method, f'http://{host}:{PORT}/api/{path}', json=body, timeout=TIMEOUT,
+            response = session.request(method, f'{url}api/{path}', json=body, timeout=TIMEOUT,
                                        headers={'X-Phoenix': '1'}, cookies={COOKIE: token} if token else None,
                                        allow_redirects=False)
         if response.status_code == 401:

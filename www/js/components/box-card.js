@@ -335,6 +335,11 @@ const { defineComponent } = Vue;
             <a :href="box.latest_release.url" target="_blank" rel="noopener noreferrer">{{ box.latest_release.version }}</a></div>
         </div>
 
+        <div v-if="box?.links?.length" class="box-links d-flex flex-wrap gap-2 mt-2">
+          <a v-for="link in box.links" :key="link.url" class="btn btn-sm btn-outline-secondary" :href="link.url" :title="link.title"
+             target="_blank" rel="noopener noreferrer"><i :class="['bi', 'me-1', link.icon]" aria-hidden="true"></i>{{ link.label }}</a>
+        </div>
+
         <div v-if="tuners && isAlive" class="box-tuners mt-3">
           <div class="d-flex justify-content-between small text-body-secondary mb-1">
             <span><i class="bi bi-broadcast-pin me-1" aria-hidden="true"></i>Aerial tuners</span>

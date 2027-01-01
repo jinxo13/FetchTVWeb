@@ -1103,10 +1103,10 @@ test('each box shows which kind it is', () => {
     assert.equal(fetchBox.root.querySelector('.box-link').getAttribute('href'), 'https://www.fetchtv.com.au/');
     fetchBox.unmount();
     const phoenixBox = mount(boxElement, { box: addBox({ hardware: { name: 'Phoenix', type: 'Tvheadend' },
-        kind: 'phoenix', capabilities: PHOENIX_CAN, link: { url: 'http://192.0.2.10:9981/', title: 'Tvheadend' }, tuners: { total: 3, in_use: 1, busy: [{ channels: ['Example One'], use: 'Recording' }] }, web_url: 'http://192.0.2.10:9981/',
+        kind: 'phoenix', capabilities: PHOENIX_CAN, link: { url: 'http://192.0.2.10:80/', title: 'Phoenix' }, tuners: { total: 3, in_use: 1, busy: [{ channels: ['Example One'], use: 'Recording' }] }, web_url: 'http://192.0.2.10:9981/',
         phoenix_version: '2026.01.30 build 6',
         latest_release: { version: '2026.01.31 build 7', url: 'https://example.com/releases' } }) });
-    assert.equal(phoenixBox.root.querySelector('.box-link').getAttribute('href'), 'http://192.0.2.10:9981/');
+    assert.equal(phoenixBox.root.querySelector('.box-link').getAttribute('href'), 'http://192.0.2.10:80/');
     assert.match(text(phoenixBox.root), /2 of 3 free/);
     const slots = [...phoenixBox.root.querySelectorAll('.tuner')].map((slot) => slot.getAttribute('title'));
     assert.deepEqual(slots, ['Recording: Example One', 'Free', 'Free']);
@@ -1611,6 +1611,19 @@ test('the versions of a Phoenix box are under its name', () => {
     const versions = view.root.querySelector('.box-versions');
     assert.equal(text(versions).trim(), 'Tvheadend 4.3-1');
     assert.ok(versions.compareDocumentPosition(view.root.querySelector('.box-tuners')) & 4, 'before the tuners');
+});
+
+test('a box card links to the pages the box has, and has no row for them when there are none', () => {
+    view = mount(boxElement, { box: addBox({ capabilities: PHOENIX_CAN, links: [
+        { url: 'http://192.0.2.10:80/', label: 'Phoenix UI', icon: 'bi-fire', title: 'Open Phoenix' },
+        { url: 'http://192.0.2.10:9981/', label: 'Tvheadend UI', icon: 'bi-broadcast', title: 'Open Tvheadend' }] }) });
+    const links = [...view.root.querySelectorAll('.box-links a')];
+    assert.deepEqual(links.map((link) => [text(link).trim(), link.getAttribute('href'), link.target]), [
+        ['Phoenix UI', 'http://192.0.2.10:80/', '_blank'],
+        ['Tvheadend UI', 'http://192.0.2.10:9981/', '_blank']]);
+    view.unmount();
+    view = mount(boxElement, { box: addBox() });
+    assert.equal(view.root.querySelector('.box-links'), null);
 });
 
 test('a Phoenix box says whether a newer version is out', () => {

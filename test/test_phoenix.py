@@ -398,7 +398,10 @@ class LibraryTests(PhoenixTestCase):
 
     def test_the_box_says_what_it_offers(self):
         about = self.box_client.about(self.box)
-        self.assertEqual((about['kind'], about['link']['url']), ('phoenix', self.box.web_url))
+        self.assertEqual((about['kind'], about['link']['url']), ('phoenix', phoenix_page.page_url(self.box.ip_address)))
+        self.assertEqual([(link['label'], link['url']) for link in about['links']], [
+            ('Phoenix UI', phoenix_page.page_url(self.box.ip_address)),
+            ('Tvheadend UI', self.box.web_url)])
         self.assertEqual((about['capabilities']['live'], about['capabilities']['remote']), (True, False))
         self.assertIn(self.box.ip_address, about['about'])
 

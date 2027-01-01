@@ -46,6 +46,8 @@ box. What differs:
 - A [channel scan](#channels) opens each channel for a few seconds instead of making test recordings, so it takes
   minutes. A channel that does not answer is listed, and still offered.
 - The box card shows the tuners in use and the latest Phoenix release (once paired, whether the box is up to date).
+  It links to Phoenix's own page (Phoenix build 62 or later), as the flame does, and to Tvheadend's own pages, which
+  ask for the Tvheadend login.
 - The remote control, standby, "Now on the TV", the version installed, each tuner by itself (with the one the box
   keeps for its own screen) and the signal and quality on the Channels tab need the app to be paired once with the box's own web page (port 80, Phoenix build 62 or later): on the Settings page, press **Show a code on the TV** and type the
   code. Everything else works without it, and the card then has a channel to choose and watch in the browser instead.

@@ -20,6 +20,11 @@ class PageTests(unittest.TestCase):
         self.assertEqual(phoenix_page.status(ADDRESS, token),
                          {'version': '2026.01.31 build 7', 'tv': {'standby': False, 'playing': None}, 'tuners': []})
 
+    def test_the_link_to_the_page(self):
+        with patch.object(phoenix_page, 'PORT', 80):
+            self.assertEqual(phoenix_page.page_url('192.0.2.10'), 'http://192.0.2.10:80/')
+            self.assertEqual(phoenix_page.page_url('fd00::10'), 'http://[fd00::10]:80/')
+
     def test_the_remote(self):
         self.fake.tokens.add('token')
         phoenix_page.press(ADDRESS, 'token', 'OK')
