@@ -217,7 +217,7 @@ const setupElement = {
                         @click="skip(step)">{{ step.state === 'skipped' ? 'Do not skip' : 'Skip' }}</button>
               </div>
               <div v-if="open[step.id] && hasForm(step)" class="mt-3">
-                <BoxForm v-if="step.id === 'box'" :key="status.have.box" :box-type="status.have.box" />
+                <BoxForm v-if="step.id === 'box'" :box-type="status.have.box" @box-type="choose({box: $event})" />
                 <PicturesKey v-else-if="step.id === 'pictures'" />
                 <GuideForm v-else-if="step.id === 'guide'" :key="status.have.epg" :own-guide="status.have.epg === 'own'" hide-pictures
                             :dispatcharr-url="status.have.iptv === 'build' ? '' : status.dispatcharr_url"

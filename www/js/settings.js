@@ -20,7 +20,8 @@ export async function send(path, body) {
 }
 
 const settingsElement = {
-    props: {boxType: String},  // the type the Setup page has been told of, shown in place of the saved one
+    props: {boxType: String},  // the type chosen on the Setup page, which is then not asked again here
+    emits: ['box-type'],
     data() {
         return {
             form: {type: 'fetch', address: '', port: 9981, username: '', password: '', activation_code: '', pin: '',
@@ -40,6 +41,11 @@ const settingsElement = {
         };
     },
     watch: {
+        boxType(type) {
+            if (type) {
+                this.form.type = type;
+            }
+        },
         'form.type'() {
             this.found = null;  // those found were boxes of the other type
             this.others = [];
@@ -143,6 +149,7 @@ const settingsElement = {
         /** Changes to the other type of box, and to the one found of it */
         async useOther(server) {
             this.form.type = this.form.type === 'fetch' ? 'phoenix' : 'fetch';
+            this.$emit('box-type', this.form.type);  // the Setup page's own choice follows
             await Vue.nextTick();  // the change of type clears what was found
             this.found = [server];
             this.choose(server);
@@ -216,7 +223,7 @@ const settingsElement = {
       <!-- the box and where it is, beside how to get into it, where there is room for two columns -->
       <div class="row g-4">
       <div class="col-lg-6">
-      <fieldset class="mb-3">
+      <fieldset v-if="!boxType" class="mb-3">
         <legend class="form-label fs-6">Box type</legend>
         <div class="form-check form-check-inline">
           <input class="form-check-input" type="radio" id="typeFetch" value="fetch" v-model="form.type">

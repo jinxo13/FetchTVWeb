@@ -434,3 +434,15 @@ test('removes the IPTV channels only after saying how many', async () => {
         [true, true, false]);
     page.unmount();
 });
+
+test('asks for the box type in one place only', async () => {
+    const page = await open({...STATUS, steps: [step('box', 'todo')]},
+        {'GET settings': {type: 'phoenix', address: '', port: 9981, username: ''}});
+    if (!page.root.querySelector('#step-box form')) {
+        page.root.querySelector('#step-box .toggle').click();
+        await settle();
+    }
+    assert.ok(page.root.querySelector('#step-box form'));
+    assert.equal(page.root.querySelector('#typeFetch'), null);
+    page.unmount();
+});

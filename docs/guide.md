@@ -101,8 +101,8 @@ Each step says **Done**, **To do** or what is wrong. **Done** means it works, no
 
 ![The Your box form for a Fetch box, numbered as the steps below](../screenshots/guide_connect_fetch.png)
 
-1. Choose **Fetch**.
-2. Press **Find my box**. If it is not found, leave the address blank.
+1. Choose **Fetch** for your box, on the left.
+2. Under **Your box**, press **Find my box**. If it is not found, leave the address blank.
 3. Enter the activation code. It is on the box, under **Settings › Device Info › Options**.
 4. Enter the box's PIN.
 5. Press **Save**.
@@ -111,8 +111,8 @@ Each step says **Done**, **To do** or what is wrong. **Done** means it works, no
 
 ![The Your box form for a Phoenix box, numbered as the steps below](../screenshots/guide_connect_phoenix.png)
 
-1. Choose **Phoenix (Tvheadend)**.
-2. Press **Find my box**.
+1. Choose **Phoenix** for your box, on the left.
+2. Under **Your box**, press **Find my box**.
 3. Enter the Tvheadend username made when Phoenix was installed, usually `admin`.
 4. Enter its password.
 5. Press **Test connection**. Each line should say yes.
