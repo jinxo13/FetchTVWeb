@@ -64,6 +64,7 @@ class BoxTests(Case):
         return patch.object(phoenix, 'probe_settings', return_value=result)
 
     def test_a_fetch_box_is_looked_at_without_logging_in_again(self):
+        setup_checks.choose({'epg': 'setup', 'pictures': 'enhanced'})
         self.save({'type': 'fetch'})
         found = setup_checks.status()
         self.assertEqual(found['path'], 'fetch')
@@ -92,6 +93,7 @@ class BoxTests(Case):
             self.assertEqual(self.steps()['box']['state'], 'todo')
 
     def test_a_phoenix_box_is_tried_now(self):
+        setup_checks.choose({'epg': 'setup', 'pictures': 'enhanced'})
         self.save(PHOENIX)
         with self.probe():
             found = setup_checks.status()
@@ -114,6 +116,7 @@ class BoxTests(Case):
             self.assertNotIn(secret, report)
 
     def test_a_check_that_breaks_does_not_hide_the_others(self):
+        setup_checks.choose({'epg': 'setup', 'pictures': 'enhanced'})
         self.pictures.has_artwork.side_effect = RuntimeError('broken')
         found = self.steps()
         self.assertEqual(found['pictures']['state'], 'problem')
@@ -185,7 +188,10 @@ class HaveTests(Case):
         probe = patch.object(phoenix, 'probe_settings', return_value={'ok': True, 'message': '', 'channels': 3, 'version': '4'})
         with probe:
             have = setup_checks.status()['have']
-            self.assertEqual(have, {'box': 'phoenix', 'epg': 'setup', 'pictures': 'enhanced', 'iptv': 'none'})
+            self.assertEqual(have, {'box': 'phoenix', 'epg': 'standard', 'pictures': 'normal', 'iptv': 'none'})
+            self.assertEqual(list(self.steps()), ['box', 'channels'])  # the simplest: nothing more to set up
+            setup_checks.choose({'epg': 'setup', 'pictures': 'enhanced'})
+            self.assertEqual(list(self.steps()), ['box', 'pictures', 'channels', 'guide'])
             setup_checks.choose({'pictures': 'normal', 'iptv': 'existing'})
             self.assertEqual(list(self.steps()), ['box', 'channels', 'guide', 'iptv'])
             setup_checks.choose({'iptv': 'build'})
@@ -318,6 +324,7 @@ class ChoiceTests(Case):
                 setup_checks.choose(bad)
 
     def test_a_skipped_step_says_so_until_it_works(self):
+        setup_checks.choose({'epg': 'setup', 'pictures': 'enhanced'})
         setup_checks.choose({'skipped': ['pictures']})
         self.assertEqual(self.steps()['pictures']['state'], 'ok')
         self.pictures.has_artwork.return_value = False

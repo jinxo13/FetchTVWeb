@@ -186,9 +186,9 @@ def _built(found: dict, box_address: str) -> dict:
                       './restart.sh. If the TV shows it already, you can skip this step', detail='readers unknown')
     when = _box_read(found['readers'], box_address)
     if when is None:
-        return result(TODO, 'The guide is built, but your box has not read it yet. Use the command under Set up, then '
-                      'check again: the box may take a while. If the TV shows it already, you can skip this step',
-                      detail='not read')
+        return result(TODO, 'The guide is built, but your box has not read it yet. Press Set up, copy the command shown '
+                      'and run it in a terminal on your computer: it tells your box to use this guide. The box may take a '
+                      'while to read it. If your TV shows this guide already, press Skip', detail='not read')
     return result(OK, 'The guide is built. ' + when)
 
 
@@ -270,10 +270,10 @@ def imported(settings: dict, relay_url: str, confirmed: bool = False) -> dict:
 
 def _counted(count: int, confirmed: bool) -> dict:
     if not count:
-        return result(TODO, 'No IPTV channels are on your box yet. Under Set up, add one to try, then the rest',
+        return result(TODO, 'No IPTV channels are on your box yet. Press Set up to add one to try, then the rest',
                       detail='0 channels')
     if count == 1 and not confirmed:  # the one to try: has it been seen to work?
-        found = result(TODO, '1 IPTV channel is on your box. Play it on the TV, then say under Set up whether it works',
+        found = result(TODO, '1 IPTV channel is on your box. Play it on the TV, then press Set up and say whether it works',
                        detail='1 channels')
     else:
         words = '1 IPTV channel is' if count == 1 else f'{count} IPTV channels are'
@@ -310,7 +310,7 @@ def listings(built_here: bool = False) -> dict:
     if 'iptv' not in found:
         return result(TODO, "Add your IPTV listings on EPG-Art-Enhancer's Guide page", detail='old enhancer')
     if not found['iptv']:
-        where = ('Under Set up, step 4 adds them' if built_here
+        where = ('Press Set up: step 4 adds them' if built_here
                  else 'Add the address of their listings under Guide on the TV')
         return result(TODO, f'The listings of your IPTV channels are not added yet. {where}', detail='no listings')
     return result(OK, f"The listings of your IPTV channels come from {found['iptv']}", detail='listings set')
@@ -335,8 +335,8 @@ def _step(step_id: str, title: str, checks: list, skipped: list) -> dict:
 def _have(chosen: dict, actual: str) -> dict:
     """What the user has and wants: what they said, or else what is most likely"""
     addresses = any(chosen[name] for name in ADDRESSES)
-    return {'box': chosen['box'] or actual, 'epg': chosen['epg'] or 'setup',
-            'pictures': chosen['pictures'] or 'enhanced', 'iptv': chosen['iptv'] or ('build' if addresses else 'none')}
+    return {'box': chosen['box'] or actual, 'epg': chosen['epg'] or 'standard',
+            'pictures': chosen['pictures'] or 'normal', 'iptv': chosen['iptv'] or ('build' if addresses else 'none')}
 
 
 def _wanted(saved: dict, chosen: dict, have: dict, actual: str, connected: bool) -> list:

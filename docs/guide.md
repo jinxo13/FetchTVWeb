@@ -81,8 +81,15 @@ others. If you stopped part way, run `./setup.sh` again: it asks only for what i
 
 Open the address, log in with the password from step 1, and press **Connect my box**. It opens the **Setup** page. First
 choose your preferred configuration; the steps follow from your choices.
-For the TV guide, **Enhanced** is a guide for your area with pictures, **Standard** is the one your box has already, and
-**Custom** is your own. With IPTV channels, Standard still asks for their listings, as your box has none for them. Later it is under **Settings › Check my setup**.
+The first of each is chosen to start with, and needs the least setting up:
+
+| Choice | Options |
+|---|---|
+| TV guide | **Standard**, the one your box has already · **Enhanced**, a guide for your area with pictures · **Custom**, your own |
+| Pictures | **Standard**, as your box gives them · **Enhanced**, posters, ratings and cast |
+| IPTV | **None** · **Setup**, build it here · **Custom**, you have your own |
+
+With IPTV channels, the Standard guide still asks for their listings, as your box has none for them. Later it is under **Settings › Check my setup**.
 
 ![The Setup page: your preferred configuration, then a step for each part](../screenshots/guide_setup_page.png)
 
@@ -136,7 +143,7 @@ This adds posters, ratings and cast to FetchTVWeb in your browser, for either ty
 
 1. Make a free account at [TMDB](https://www.themoviedb.org/signup), then get a key from its
    [API settings](https://www.themoviedb.org/settings/api). Either the **API Key** or the **API Read Access Token** will do.
-2. On the Setup page, open **Pictures**, paste it and press **Save key**. It is tried before it is saved.
+2. On the Setup page, choose **Enhanced** pictures, open **Pictures**, paste it and press **Save key**. It is tried before it is saved.
 
 To check, search for a well-known film or series. Pictures fill in gradually the first time, and news and sport have none.
 For a wrong one, open the programme and use **Wrong match?**
@@ -147,7 +154,7 @@ For a wrong one, open the programme and use **Wrong match?**
 
 *Phoenix only, and optional.* This gives the guide on the TV pictures too.
 
-On the Setup page, open **Guide on the TV**. The same is in **Settings**, on the **Pictures and TV guide** tab, under
+On the Setup page, choose the **Enhanced** TV guide and open **Guide on the TV**. The same is in **Settings**, on the **Pictures and TV guide** tab, under
 **Enhanced TV guide**. If it asks you to run `./setup.sh`, do that and say `y` to the guide.
 
 ![The enhanced TV guide in Settings, numbered as the steps below](../screenshots/guide_tv_guide.png)
