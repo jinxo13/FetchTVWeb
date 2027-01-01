@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
 
 PROBLEM = 'Phoenix --> %s'
 NOT_AVAILABLE = 'Not available on a Phoenix box'
-FORGOTTEN = 'The box has forgotten this app: pair it again on the Settings page'
+FORGOTTEN = 'The box has forgotten this app: pair it again on the Setup page'
 TERMINAL_ID = 'phoenix'
 CHECK_SEC = 30
 RECEPTION_SEC = 10 * 60  # how long a reading of a frequency stands before the same one is taken again

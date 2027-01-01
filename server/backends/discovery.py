@@ -166,7 +166,7 @@ def report(text: str) -> str:
     lines = [f"Found a Fetch box at {box['address']}: {box['name']}"
              for box in find_type(addresses, 'fetch')]
     lines += [f"Found a Phoenix box (Tvheadend) at {box['address']}" for box in find_type(addresses, 'phoenix')]
-    return '\n'.join(lines) or ('No box was found. Check that it is on. In Settings you can look again, '
+    return '\n'.join(lines) or ('No box was found. Check that it is on. In Setup you can look again, '
                                'or type its address.')
 
 

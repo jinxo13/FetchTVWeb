@@ -5,6 +5,7 @@ import flask
 from flask import Blueprint
 
 import replies
+import state
 from services import dispatcharr, relay_setup, setup_checks
 
 bp = Blueprint('setup', __name__)
@@ -96,6 +97,21 @@ def iptv_add():
         if isinstance(uuids, list) and len(uuids) == 1:
             setup_checks.choose({'iptv_confirmed': False})  # another one to try: not seen to work yet
         return relay_setup.call('/setup/jobs', body)
+
+    return _relay(work)
+
+
+@bp.post('/setup/iptv/remove')
+def iptv_remove():
+    def work():
+        given = _given()
+        preview = given.get('preview') is not False
+        found = relay_setup.call('/setup/remove', {**relay_setup.box(given), 'preview': preview})
+        if not preview:
+            setup_checks.choose({'iptv_confirmed': False})
+            if not found.get('kept') and state.pictures is not None:  # their listings have nothing left to be for
+                state.pictures.choose_guide({'action': 'iptv-none'})
+        return found
 
     return _relay(work)
 

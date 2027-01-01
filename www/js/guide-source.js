@@ -14,9 +14,10 @@ const OTHER = 'other';
 
 const guideSourceElement = {
     components: {PicturesKey: picturesKey().picturesKeyElement},
-    // the Setup page shows pictures as a step of its own; a tab of its own must not be left empty
-    props: {hidePictures: Boolean, explainMissing: Boolean, ownGuide: Boolean, dispatcharrUrl: String,
-        hideIptv: Boolean},  // the IPTV path adds their listings itself
+    // pictures are a step of their own on the Setup page
+    props: {hidePictures: Boolean, ownGuide: Boolean, dispatcharrUrl: String,
+        hideIptv: Boolean,  // the IPTV path adds their listings itself
+        otherPlayer: Boolean},  // a Fetch box: the guide is not for its TV
     data() {
         return {source: null, picked: '', url: '', iptvUrl: '', busy: false, error: '', message: '', OTHER, STEPS, copyLabel: 'Copy'};
     },
@@ -30,7 +31,7 @@ const guideSourceElement = {
         },
         /** The Setup page shows this only for a Phoenix box, which may not be connected yet */
         forPhoenix() {
-            return !!this.source?.for_phoenix || this.hidePictures;
+            return !this.otherPlayer && (!!this.source?.for_phoenix || this.hidePictures);
         },
         missing() {
             return !this.source.guide;
@@ -101,8 +102,6 @@ const guideSourceElement = {
         globalThis.removeEventListener('box-saved', this.load);
     },
     template: `
-    <p v-if="explainMissing && source && !shown" class="text-body-secondary" id="noEnhancer">Pictures and an enhanced TV guide
-      come from EPG-Art-Enhancer, which is not answering. Run <code>./setup.sh</code> on this server, or try again shortly.</p>
     <section v-if="shown">
       <template v-if="source.pictures === false && !hidePictures">
         <h2 class="h5">Pictures and show details</h2>

@@ -10,7 +10,7 @@ allowing:
 - Watching recordings and "live" TV in the browser (no VLC needed), with seeking and casting, or in your own player (VLC, Media Player...)
 - A TV guide that can pick out movies, series, news or sport, or one genre, and watch anything that is on now
 - A password login, separate from the Fetch PIN
-- A **Setup** page (**Connect my box**, or **Settings › Check my setup**). You choose your preferred configuration (Phoenix or Fetch,
+- A **Setup** page (**Connect my box**, or the gear at the top). You choose your preferred configuration (Phoenix or Fetch,
   TV guide Enhanced, Standard or Custom, pictures Enhanced or Standard, IPTV None, Setup or Custom), and it shows only those steps: it takes the
   TMDB key, sets up the guide, connects Dispatcharr,
   adds a free Australian source or your own, and adds the channels to a Phoenix box with progress and **Stop**. It tests each
@@ -28,7 +28,7 @@ what it is recording and what the TV shows, as the box says only how many it has
 goes to its author; FetchTVWeb is a separate project that connects to it. See the PhoenixDVR repository to install it.
 
 A box upgraded to Phoenix no longer answers Fetch's service; it runs
-[Tvheadend](https://tvheadend.org/) on the home network instead. Press the gear in the top bar (**Settings**), choose
+[Tvheadend](https://tvheadend.org/) on the home network instead. Press the gear in the top bar (**Setup**), choose
 **Phoenix (Tvheadend)**, and:
 
 1. **Find my box** searches the home network for Tvheadend servers, without sending a login. In Docker the app may
@@ -54,7 +54,7 @@ box. What differs:
   It links to Phoenix's own page (Phoenix build 62 or later), as the flame does, and to Tvheadend's own pages, which
   ask for the Tvheadend login.
 - The remote control, standby, "Now on the TV", the version installed, each tuner by itself (with the one the box
-  keeps for its own screen) and the signal and quality on the Channels tab need the app to be paired once with the box's own web page (port 80, Phoenix build 62 or later): on the Settings page, press **Show a code on the TV** and type the
+  keeps for its own screen) and the signal and quality on the Channels tab need the app to be paired once with the box's own web page (port 80, Phoenix build 62 or later): on the Setup page, press **Show a code on the TV** and type the
   code. Everything else works without it, and the card then has a channel to choose and watch in the browser instead.
   The box gives the signal and quality of tuners in use only, so channels get theirs as they, or others on the same
   frequency, are watched, recorded or scanned. The box's page cannot pause a recording the TV is playing, only stop it. The

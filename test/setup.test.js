@@ -414,3 +414,23 @@ test('marks the guide done when told that the TV shows it', async () => {
     assert.equal(page.root.querySelector('#guideSeen'), null);
     page.unmount();
 });
+
+test('removes the IPTV channels only after saying how many', async () => {
+    const kept = {...STATUS, have: {...HAVE, iptv: 'none'}, iptv: {on_box: 3}, steps: [step('iptv', 'todo')]};
+    const replies = {'POST setup/iptv/remove': {channels: 3, kept: 1, removed: false}};
+    const page = await open(kept, replies);
+    const press = async (id) => {
+        page.root.querySelector(id).click();
+        await settle();
+    };
+    await press('#removeAll');
+    assert.match(page.root.querySelector('#removeAsk').textContent, /Remove 3 IPTV channels.*1 with a recording booked/s);
+    await press('#removeNo');
+    assert.equal(page.root.querySelector('#removeAsk'), null);
+    await press('#removeAll');
+    replies['POST setup/iptv/remove'] = {channels: 3, kept: 1, removed: true};
+    await press('#removeYes');
+    assert.deepEqual(page.calls.filter((call) => call.path === 'setup/iptv/remove').map((call) => call.body.preview),
+        [true, true, false]);
+    page.unmount();
+});

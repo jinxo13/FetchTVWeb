@@ -2,13 +2,14 @@
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'server'))
 
 import app
+import state
 from services import relay_setup, setup_checks
 
 RELAY = 'http://192.168.1.10:5007'
@@ -85,6 +86,17 @@ class RouteTests(Case):
             choose.assert_not_called()
             self.http.post('/setup/iptv/jobs', json={'uuids': ['a']})
         choose.assert_called_once_with({'iptv_confirmed': False})
+
+    def test_removes_the_channels_only_when_agreed(self):
+        pictures = MagicMock()
+        with patch.object(relay_setup, 'call', return_value={'channels': 2, 'kept': 0}) as call, \
+                patch.object(setup_checks, 'choose') as choose, patch.object(state, 'pictures', pictures):
+            self.http.post('/setup/iptv/remove', json={})  # nothing said: only the count
+            self.assertIs(call.call_args.args[1]['preview'], True)
+            choose.assert_not_called()
+            self.http.post('/setup/iptv/remove', json={'preview': False})
+            self.assertIs(call.call_args.args[1]['preview'], False)
+        pictures.choose_guide.assert_called_once_with({'action': 'iptv-none'})
 
     def test_passes_the_requests_on(self):
         with patch.object(relay_setup, 'call', return_value={'done': 1}) as call:

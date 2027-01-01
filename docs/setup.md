@@ -15,18 +15,18 @@ and set a password for the web client in it; the rest of the file is optional. K
 WEB_PASSWORD=a long passphrase of your own
 ```
 
-Then start the app, log in, press the gear (**Settings**), and give your Fetch activation code and PIN, or choose a
+Then start the app, log in, press the gear (**Setup**), and give your Fetch activation code and PIN, or choose a
 [Phoenix box](features.md#phoenix-boxes). They are kept in the app's data folder, so they need not be in `.env`. Until a box is
 saved, `/health` answers 503 and Docker shows the container as unhealthy.
 
-To set a Fetch login without the Settings page, add it to `.env` instead, keeping any leading zeroes:
+To set a Fetch login without the Setup page, add it to `.env` instead, keeping any leading zeroes:
 
 ```dotenv
 ACTIVATION_CODE=your_activation_code
 PIN=your_pin
 ```
 
-A login saved on the Settings page is used in place of this one.
+A login saved on the Setup page is used in place of this one.
 
 The startup log and `/health` show the checked-out release (for example,
 `v2.1.3` becomes `2.1.3`). Between releases Git adds the commit count and
@@ -177,7 +177,7 @@ BIND_ADDRESS=192.168.1.10
 
 Run `./restart.sh`, then follow [Put the guide on the TV](guide.md#4-put-the-guide-on-the-tv), and for IPTV channels
 [Add IPTV channels](guide.md#5-add-iptv-channels). The port is 5006, unless `EPG_PORT` in `.env` says otherwise: `setup.sh`
-sets that when 5006 is in use. **Settings** shows the address.
+sets that when 5006 is in use. The Setup page shows the address.
 
 If players reach EPG-Art-Enhancer some other way than `BIND_ADDRESS`, such as through a reverse proxy, set `PUBLIC_URL`
 to that address: the guide's picture links start with it.

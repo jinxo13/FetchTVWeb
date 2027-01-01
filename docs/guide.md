@@ -89,18 +89,17 @@ The first of each is chosen to start with, and needs the least setting up:
 | Pictures | **Standard**, as your box gives them · **Enhanced**, posters, ratings and cast |
 | IPTV | **None** · **Setup**, build it here · **Custom**, you have your own |
 
-With IPTV channels, the Standard guide still asks for their listings, as your box has none for them. Later it is under **Settings › Check my setup**.
+With IPTV channels, the Standard guide still asks for their listings, as your box has none for them. Later, open the same page with the gear at the top of FetchTVWeb.
 
 ![The Setup page: your preferred configuration, then a step for each part](../screenshots/guide_setup_page.png)
 
-Each step says **Done**, **To do** or what is wrong. **Done** means it works, not only that it is set up: the guide is done once your box has read it, or you press **My TV shows it**, and IPTV once channels are on your box and their listings are added. **Skip** leaves out an optional one. The form for your box is the same as
-in **Settings**, as pictured below.
+Each step says **Done**, **To do** or what is wrong. **Done** means it works, not only that it is set up: the guide is done once your box has read it, or you press **My TV shows it**, and IPTV once channels are on your box and their listings are added. **Skip** leaves out an optional one. The form for your box is under **Your box**, as pictured below.
 
 ![The first page, with the button Connect my box](../screenshots/guide_welcome.png)
 
 ### A Fetch box
 
-![Settings for a Fetch box, numbered as the steps below](../screenshots/guide_connect_fetch.png)
+![The Your box form for a Fetch box, numbered as the steps below](../screenshots/guide_connect_fetch.png)
 
 1. Choose **Fetch**.
 2. Press **Find my box**. If it is not found, leave the address blank.
@@ -110,7 +109,7 @@ in **Settings**, as pictured below.
 
 ### A Phoenix box
 
-![Settings for a Phoenix box, numbered as the steps below](../screenshots/guide_connect_phoenix.png)
+![The Your box form for a Phoenix box, numbered as the steps below](../screenshots/guide_connect_phoenix.png)
 
 1. Choose **Phoenix (Tvheadend)**.
 2. Press **Find my box**.
@@ -124,7 +123,7 @@ doing. It needs Phoenix build 62 or later.
 
 ### Check that it works
 
-If something is wrong, Settings says what, and your earlier settings stay. When it is saved, try these:
+If something is wrong, the page says what, and your earlier settings stay. When it is saved, try these:
 
 - **Guide** shows your channels.
 - **Recordings** lists your recordings, and one plays.
@@ -154,16 +153,15 @@ For a wrong one, open the programme and use **Wrong match?**
 
 *Phoenix only, and optional.* This gives the guide on the TV pictures too.
 
-On the Setup page, choose the **Enhanced** TV guide and open **Guide on the TV**. The same is in **Settings**, on the **Pictures and TV guide** tab, under
-**Enhanced TV guide**. If it asks you to run `./setup.sh`, do that and say `y` to the guide.
+On the Setup page, choose the **Enhanced** TV guide and open **Guide on the TV**. If it asks you to run `./setup.sh`, do that and say `y` to the guide.
 
-![The enhanced TV guide in Settings, numbered as the steps below](../screenshots/guide_tv_guide.png)
+![The enhanced TV guide on the Setup page, numbered as the steps below](../screenshots/guide_tv_guide.png)
 
 1. Check the area. It is picked for you when your channels make it clear. If it is wrong or empty, choose yours and press
    **Use this guide**.
 2. Open the address of the guide. It can take several minutes to be ready the first time.
 3. Press **Copy**, and Ctrl+C if it says so, then paste the command in a terminal. Phoenix's TV menu only offers built-in guides, so this is how it gets
-   yours. Settings has filled in both addresses.
+   yours. The page has filled in both addresses.
    - The first time, it asks whether to trust the box. Check that the address is your box's, and type `yes`.
    - The password is the one for Phoenix's `root` user, chosen when you set up Phoenix. What you type is not shown.
    - It says `Guide saved` when it worked.
@@ -235,6 +233,9 @@ step can be opened again.
 8. **Add the rest.** Those your box has by aerial, and those with no listings, are not ticked. Each takes about 10
    seconds, so 100 take about 17 minutes. You can **Stop**, and carry on later: those already there are left alone.
 
+To take them off your box again, press **Remove IPTV channels** under **IPTV channels**. It says how many first. Those
+with a recording booked stay, as do recordings already made, and nothing in Dispatcharr changes.
+
 The free list is run by a volunteer, not by the broadcasters, and channels in it can stop working. Check that you may use it.
 Nothing you have in Dispatcharr is changed or removed.
 
@@ -265,24 +266,24 @@ Keep FetchTVWeb as it is. Its address, password and TMDB key stay the same.
 **After**
 
 1. Check that Phoenix works on the TV.
-2. Open FetchTVWeb at the same address, and go to **Settings › Check my setup**.
+2. Open FetchTVWeb at the same address, and press the gear for the Setup page.
 3. Choose **Phoenix**, open **Your box** and press **Find my box**.
 4. Enter the Tvheadend username, usually `admin`, and its password. Press **Test connection**, then **Save**.
 5. Check that a channel plays, then book your recordings and series and choose your favourites again.
 
 That is all you need. If you also want them:
 
-- **The remote control:** in Settings, press **Show a code on the TV** and type the code.
+- **The remote control:** under **Your box** on the Setup page, press **Show a code on the TV** and type the code.
 - **Pictures on the TV:** in the `FetchTVWeb` folder, run `./setup.sh` and say `y` to the TV guide. Then do
   [step 4](#4-put-the-guide-on-the-tv).
 - **IPTV channels:** do [step 5](#5-add-iptv-channels) after that.
 
-**To go back,** remove the Phoenix USB stick and restart the box. Then choose **Fetch** in **Settings** and press **Save**: your
+**To go back,** remove the Phoenix USB stick and restart the box. Then choose **Fetch** on the Setup page and press **Save** under **Your box**: your
 Fetch login is still there.
 
 ## If something goes wrong
 
-First open **Settings › Check my setup**. It tests each part and says what is wrong. **Copy report** there gives a summary
+First open the Setup page (the gear). It tests each part and says what is wrong. **Copy report** there gives a summary
 with no addresses, names or keys, to send with a question.
 
 **Which password?**
@@ -290,7 +291,7 @@ with no addresses, names or keys, to send with a question.
 | It asks for | Use |
 |---|---|
 | FetchTVWeb's login page | The one from step 1. It is `WEB_PASSWORD` in the file `.env`. To change it, run `./setup.sh change` |
-| Tvheadend, in Settings or when adding channels | The Tvheadend login made when Phoenix was installed |
+| Tvheadend, on the Setup page or when adding channels | The Tvheadend login made when Phoenix was installed |
 | `root@192.168.1.20's password` | The one for Phoenix's `root` user, chosen when you set up Phoenix |
 | PIN | The Fetch box's own |
 
@@ -305,10 +306,10 @@ with no addresses, names or keys, to send with a question.
 | `No box found` | Check that the box is on. If it is on another network, type that network and press **Search** |
 | A box of the other type was found | Press the button to use it |
 | `did not accept the login` | Fetch: check the activation code and PIN. Phoenix: use the Tvheadend login, not the one for `root` |
-| No pictures | See **Settings**: it says so if the TMDB key is missing. Behind a reverse proxy, check that FetchTVWeb is on [both networks](setup.md#behind-a-reverse-proxy) |
-| The guide's address does not open | Wait a few minutes. Then use the address in **Settings**: its port is not 5006 if that was in use |
+| No pictures | See the Setup page: it says so if the TMDB key is missing. Behind a reverse proxy, check that FetchTVWeb is on [both networks](setup.md#behind-a-reverse-proxy) |
+| The guide's address does not open | Wait a few minutes. Then use the address under **Guide on the TV** on the Setup page: its port is not 5006 if that was in use |
 | The command for the TV says `Permission denied` | It is the password for Phoenix's `root` user |
-| The command for the TV says something else | Copy it again from **Settings**, all of it. If it still fails, your Phoenix may be too new for it |
+| The command for the TV says something else | Copy it again from the Setup page, all of it. If it still fails, your Phoenix may be too new for it |
 
 **IPTV**
 

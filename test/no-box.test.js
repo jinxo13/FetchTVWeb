@@ -20,7 +20,7 @@ test('a new user is welcomed, not warned', () => {
 });
 
 test('says what went wrong, in words', () => {
-    assert.match(show({error: 'TIMEOUT', message: 'Fetch did not answer in time (TIMEOUT)'}).textContent, /in time.*Open Settings/);
+    assert.match(show({error: 'TIMEOUT', message: 'Fetch did not answer in time (TIMEOUT)'}).textContent, /in time.*Open Setup/);
     assert.match(show({error: 'OTHER'}).textContent, /not available \(OTHER\)/);
 });
 

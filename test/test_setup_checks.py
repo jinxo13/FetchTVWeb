@@ -68,7 +68,7 @@ class BoxTests(Case):
         self.save({'type': 'fetch'})
         found = setup_checks.status()
         self.assertEqual(found['path'], 'fetch')
-        self.assertEqual(list(self.steps(found)), ['box', 'pictures', 'channels'])
+        self.assertEqual(list(self.steps(found)), ['box', 'pictures', 'channels', 'guide'])
         self.assertIn('2 channels', self.steps(found)['box']['checks'][0]['message'])
 
     def test_a_fetch_login_in_env_counts_too(self):
@@ -206,6 +206,9 @@ class HaveTests(Case):
             found = setup_checks.status()
         self.assertEqual(list(self.steps(found)), ['box', 'pictures'])
         self.assertEqual(self.steps(found)['box']['checks'][0]['message'], 'Connect your Fetch box')
+        with probe:
+            setup_checks.choose({'epg': 'setup'})  # a Fetch owner may want a guide for another player
+            self.assertEqual(self.steps()['guide']['title'], 'Guide for another player')
         for bad in ({'box': 'other'}, {'iptv': 5}):
             with self.assertRaises(ValueError):
                 setup_checks.choose(bad)
@@ -303,6 +306,21 @@ class ImportedTests(Case):
         self.assertEqual(setup_checks.imported({}, self.RELAY)['state'], 'todo')
         self.assertIn('admin login', self.asked(error=tvheadend.NotAllowed('no'))['message'])
         self.assertEqual(self.asked(error=tvheadend.Unreachable('no answer'))['state'], 'problem')
+
+
+class LeftoverTests(Case):
+    def test_channels_left_on_the_box_are_offered_for_removal(self):
+        self.save(PHOENIX)
+        setup_checks.choose({'relay_url': 'http://192.0.2.10:5007', 'iptv': 'none'})
+        mux = {'num_chn': 1, 'iptv_url': 'http://192.0.2.10:5007/00000000-0000-4000-8000-000000000001'}
+        probe = patch.object(phoenix, 'probe_settings', return_value={'ok': True, 'message': '', 'channels': 3, 'version': '4'})
+        with probe, patch.object(tvheadend, 'Tvheadend') as made:
+            made.return_value.get.return_value = {'entries': [mux]}
+            found = {step['id']: step for step in setup_checks.status()['steps']}
+            self.assertEqual(found['iptv']['title'], 'IPTV channels still on your box')
+            self.assertIn('Remove them below', found['iptv']['checks'][0]['message'])
+            made.return_value.get.return_value = {'entries': []}
+            self.assertNotIn('iptv', [step['id'] for step in setup_checks.status()['steps']])
 
 
 class DefaultsTests(Case):

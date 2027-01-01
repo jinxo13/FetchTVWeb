@@ -2,6 +2,7 @@
 import {copyFrom} from './utils.js';
 import guideSource from './guide-source.js';
 import iptvFlow from './iptv-flow.js';
+import removeIptv from './remove-iptv.js';
 import picturesKey from './pictures-key.js';
 import settings, {send} from './settings.js';
 
@@ -19,7 +20,7 @@ const OPENED = new Set(['box', 'guide']);  // those opened by themselves when th
 // what the user has and wants: {name, label, options: [value, words]}, and whether only a Phoenix box can use it
 const HAVE = [
     {name: 'box', label: 'Box', options: [['phoenix', 'Phoenix'], ['fetch', 'Fetch']]},
-    {name: 'epg', label: 'TV guide', phoenix: true, options: [['standard', 'Standard'], ['setup', 'Enhanced'], ['own', 'Custom']]},
+    {name: 'epg', label: 'TV guide', options: [['standard', 'Standard'], ['setup', 'Enhanced'], ['own', 'Custom']]},
     {name: 'pictures', label: 'Pictures', options: [['normal', 'Standard'], ['enhanced', 'Enhanced']]},
     {name: 'iptv', label: 'IPTV', phoenix: true,
         options: [['none', 'None'], ['build', 'Setup'], ['existing', 'Custom']]},
@@ -36,7 +37,8 @@ function percent(progress) {
 const setupElement = {
     components: {BoxForm: settings().settingsElement, GuideForm: guideSource().guideSourceElement,
         PicturesKey: picturesKey().picturesKeyElement,
-        IptvFlow: iptvFlow().iptvFlowElement},
+        IptvFlow: iptvFlow().iptvFlowElement,
+        RemoveIptv: removeIptv().removeIptvElement},
     data() {
         return {status: null, open: {}, error: '', busy: false,
             copyLabel: 'Copy report', LOOK, STEPS};
@@ -206,6 +208,7 @@ const setupElement = {
                         @click="choose({guide_seen: true})">My TV shows it</button>
                 <p v-if="check.fix" class="small mb-0">Run this on the computer with FetchTVWeb: <code>{{ check.fix }}</code></p>
               </div>
+              <RemoveIptv v-if="step.id === 'iptv' && status.iptv?.on_box" class="mb-2" @changed="load" />
               <p v-if="step.id === 'channels'" class="mb-0"><a href="index.html#channels">Open FetchTVWeb's Channels page</a></p>
               <div class="d-flex gap-2" v-if="hasForm(step) || step.optional">
                 <button v-if="hasForm(step)" type="button" class="btn btn-sm btn-outline-primary toggle"
@@ -218,14 +221,14 @@ const setupElement = {
                 <PicturesKey v-else-if="step.id === 'pictures'" />
                 <GuideForm v-else-if="step.id === 'guide'" :key="status.have.epg" :own-guide="status.have.epg === 'own'" hide-pictures
                             :dispatcharr-url="status.have.iptv === 'build' ? '' : status.dispatcharr_url"
-                            :hide-iptv="status.have.iptv === 'build'" />
+                            :hide-iptv="status.have.iptv === 'build'" :other-player="status.have.box === 'fetch'" />
                 <IptvFlow v-else-if="step.id === 'iptv'" :status="status" :usual-dispatcharr="address('dispatcharr')"
                           :usual-relay="address('relay')" @changed="load" />
               </div>
             </div>
           </section>
           <p v-if="status.path === 'fetch'" class="small text-body-secondary" id="needsPhoenix">A guide on the TV and IPTV channels
-            need a Phoenix box. A Fetch box does not use them.</p>
+            need a Phoenix box. With a Fetch box, a guide can still be built for another player.</p>
         </div>
       </div>
     </div>

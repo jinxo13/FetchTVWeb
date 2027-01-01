@@ -8,9 +8,9 @@ function element(tag, className, text = '') {
     return made;
 }
 
-function settingsLink(className, text, page = 'settings.html') {
+function setupLink(className, text) {
     const link = element('a', className, text);
-    link.href = page;
+    link.href = 'setup.html';
     return link;
 }
 
@@ -20,7 +20,7 @@ function welcome(panel) {
     panel.append(element('h1', 'h4', 'Welcome to FetchTV Web'),
         element('p', 'mb-4', 'Connect your box to see the TV guide, book recordings and watch. You need the activation ' +
             'code and PIN of your Fetch box, or the Tvheadend login of your Phoenix box.'),
-        settingsLink('btn btn-primary align-self-center', 'Connect my box', 'setup.html'));
+        setupLink('btn btn-primary align-self-center', 'Connect my box'));
 }
 
 /** Fills `panel` from what /health answered */
@@ -35,9 +35,9 @@ export default function noBox(panel, status, reload = () => globalThis.location.
     if (status.error === 'SWITCHING') {
         setTimeout(reload, WAIT_MS);
         panel.append('The box is being changed. This page opens by itself when it is ready, or see the ',
-            settingsLink('alert-link', 'settings'), '.');
+            setupLink('alert-link', 'Setup page'), '.');
         return;
     }
     panel.append((status.message || 'The box is not available (' + status.error + ')') + '. ',
-        settingsLink('alert-link', 'Open Settings'));
+        setupLink('alert-link', 'Open Setup'));
 }

@@ -56,4 +56,4 @@ def start_client(client: Backend, settings: dict | None = None):
     state.backend = client
     state.startup_error = state.backend.connect(settings)
     if state.startup_error != "DISCONNECTED":
-        config.logger.error("Box unavailable (%s). Check the Settings page or .env.", state.startup_error)
+        config.logger.error("Box unavailable (%s). Check the Setup page or .env.", state.startup_error)

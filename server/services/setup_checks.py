@@ -163,7 +163,8 @@ def _box_read(readers: dict, address: str) -> str | None:
     return f'Your box last read it {minutes} minutes ago' if minutes >= 2 else 'Your box last read it just now'
 
 
-def guide(box_address: str = '', own: bool = False) -> dict:
+def guide(box_address: str | None = '', own: bool = False) -> dict:
+    """box_address None: the guide is for another player, so no box has to read it"""
     found = state.pictures.guide() if state.pictures else None
     if found is None:
         return result(TODO if state.pictures is None else PROBLEM,
@@ -176,7 +177,7 @@ def guide(box_address: str = '', own: bool = False) -> dict:
     return _built(found, box_address)
 
 
-def _built(found: dict, box_address: str) -> dict:
+def _built(found: dict, box_address: str | None) -> dict:
     """The state of the guide that has been chosen"""
     built = state.pictures.guide_built()
     if built is None:
@@ -184,6 +185,8 @@ def _built(found: dict, box_address: str) -> dict:
     if found.get('changing') or not built:
         return result(TODO, 'The guide is being built. This can take several minutes', detail='building',
                       progress={'done': 0, 'total': 0})
+    if box_address is None:
+        return result(OK, 'The guide is built')
     if not box_address:
         return result(TODO, 'The guide is built. Connect your box, so that it can be seen reading it', detail='no box')
     readers = found.get('readers')
@@ -362,6 +365,8 @@ def _wanted(saved: dict, chosen: dict, have: dict, actual: str, connected: bool)
         wanted.append(('channels', 'Channel check', [(channel_scan,)]))
     if path == saved_connection.PHOENIX:
         wanted += _phoenix_steps(saved, chosen, have)
+    elif path == saved_connection.FETCH and have['epg'] != 'standard':  # a guide for another player
+        wanted.append(('guide', 'Guide for another player', [(guide, None, have['epg'] == 'own')]))
     return wanted
 
 
@@ -383,7 +388,19 @@ def _phoenix_steps(saved: dict, chosen: dict, have: dict) -> list:
         steps.append(('iptv', 'IPTV channels', checks))
     elif have['iptv'] == 'existing':
         steps.append(('iptv', 'IPTV channels', [(listings,)]))
+    elif chosen['relay_url']:  # IPTV was set up before: its channels may still be on the box
+        steps.append(('iptv', 'IPTV channels still on your box',
+                      [(leftover, saved_connection.of_type(saved, saved_connection.PHOENIX), chosen['relay_url'])]))
     return steps
+
+
+def leftover(settings: dict, relay_url: str) -> dict:
+    """For one who no longer wants IPTV: the channels still on the box, if any"""
+    found = imported(settings, relay_url, True)
+    if 'count' not in found:
+        return found
+    return {**result(TODO, f"{found['message']}. Remove them below, or press Skip to keep them", detail=found['detail']),
+            'count': found['count']}
 
 
 def _iptv_progress(steps: list, chosen: dict) -> dict:
@@ -408,6 +425,8 @@ def status() -> dict:
                    for step_id, title, checks in wanted]
         steps = [_step(step_id, title, [future.result() for future in futures], chosen['skipped'])
                  for step_id, title, futures in running]
+    if have['iptv'] == 'none':  # only there while there are channels to remove
+        steps = [step for step in steps if step['id'] != 'iptv' or any('count' in check for check in step['checks'])]
     report = [f'FetchTVWeb {VERSION}', f"Box type: {path or 'not chosen'}",
               f"Wanted: {have['epg']} guide, {have['pictures']} pictures, {have['iptv']} IPTV"]
     for step in steps:

@@ -480,6 +480,7 @@ POST /setup/dispatcharr/source 401 no 403 yes
 GET /setup/iptv 401 no yes yes
 POST /setup/iptv/channels 401 no 403 yes
 POST /setup/iptv/jobs 401 no 403 yes
+POST /setup/iptv/remove 401 no 403 yes
 POST /setup/iptv/settings 401 no 403 yes
 POST /setup/iptv/stop 401 no 403 yes
 GET /setup/status 401 no yes yes

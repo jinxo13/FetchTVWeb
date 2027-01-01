@@ -179,7 +179,7 @@ const SPACE_MSEC = 30000;
 
       <div v-if="Object.values(state.boxes).length == 0" class="text-body-secondary py-4" role="status">
         <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Looking for FetchTV boxes…
-        <div v-if="slow" class="mt-2">Upgraded the box to Phoenix? <a href="settings.html">Connect to it in Settings</a>.</div>
+        <div v-if="slow" class="mt-2">Upgraded the box to Phoenix? <a href="setup.html">Connect to it in Setup</a>.</div>
       </div>
 
       <div class="tab-pane fade show active" id="boxes" role="tabpanel" aria-labelledby="boxes-tab">
