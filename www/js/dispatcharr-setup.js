@@ -16,6 +16,15 @@ const dispatcharrSetupElement = {
             info: null, source: '', area: '', playlist: '', guide: '', xtreamUser: '', xtreamPassword: '', agree: false,
             busy: false, error: '', OWN};
     },
+    watch: {
+        address(address) {  // another one, saved below: say how that one stands
+            if (address && address !== this.url) {
+                this.url = address;
+                return this.load();
+            }
+            return null;
+        },
+    },
     computed: {
         job() {
             return this.info?.job;
@@ -50,6 +59,8 @@ const dispatcharrSetupElement = {
             const info = await this.ask('setup/dispatcharr');
             if (info) {
                 this.show(info);
+            } else if (this.job?.running) {
+                this.timer = setTimeout(() => this.load(), POLL_MS);
             }
         },
         show(info) {

@@ -121,6 +121,8 @@ change() {
 before=''
 old_bound=$(setting BIND_ADDRESS)
 old_profiles=$(setting COMPOSE_PROFILES)
+# had SERVICE: whether this setup runs it already
+had() { case ,$old_profiles, in *,"$1",*) return 0 ;; *) return 1 ;; esac; }
 if [ "$*" = change ]; then
     before=$(cat .env)
     put_back() { printf '%s\n' "$before" > .env; }
@@ -201,12 +203,18 @@ if [ -n "$bound" ] && [ -z "$(setting COMPOSE_PROFILES)" ]; then
         [Yy]*)
             profiles=''
             relay_port=$(setting RELAY_PORT)
-            if [ "$(curl -s --noproxy '*' --max-time 3 "http://$bound:${relay_port:-5007}/health" || true)" = ok ]; then
+            if had relay; then
+                profiles=relay
+            elif [ "$(curl -s --noproxy '*' --max-time 3 "http://$bound:${relay_port:-5007}/health" || true)" = ok ]; then
                 say "A relay answers already at http://$bound:${relay_port:-5007}, so that one is used."
             else
                 profiles=relay
             fi
-            ask "Do you already have Dispatcharr? [y/N]"
+            if had dispatcharr; then
+                ask "Do you have another Dispatcharr to use, in place of the one set up here? [y/N]"
+            else
+                ask "Do you already have Dispatcharr? [y/N]"
+            fi
             case $answer in [Yy]*) ;; *) profiles=$profiles${profiles:+,}dispatcharr ;; esac
             [ -z "$profiles" ] || { keep COMPOSE_PROFILES "$profiles"; new_iptv=$profiles; }
             ;;
@@ -229,8 +237,9 @@ if [ -z "$(docker compose ps -q 2>/dev/null)" ]; then
 elif [ -n "$new_guide" ]; then
     to_check='EPG_PORT:5006'
 fi
-case $new_iptv in *relay*) to_check="$to_check RELAY_PORT:5007" ;; esac
-case $new_iptv in *dispatcharr*) to_check="$to_check DISPATCHARR_PORT:9191" ;; esac
+# not for one that runs already: it is what answers on its port
+case $new_iptv in *relay*) had relay || to_check="$to_check RELAY_PORT:5007" ;; esac
+case $new_iptv in *dispatcharr*) had dispatcharr || to_check="$to_check DISPATCHARR_PORT:9191" ;; esac
 if [ -n "$to_check" ]; then
     for each in $to_check; do
         name=${each%:*} wanted=$(setting "${each%:*}")

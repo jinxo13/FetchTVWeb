@@ -166,6 +166,18 @@ class SetupScriptTests(unittest.TestCase):
         self.assertIn('compose --profile relay rm -sf relay', log)
         self.assertIn('compose --profile dispatcharr rm -sf dispatcharr', log)
 
+    def test_iptv_kept_on_a_change_keeps_its_services_and_ports(self):
+        self.assertEqual(self.run_it('', '', 'y', 'y', 'n')[0], 0)
+        before = self.settings()
+        self.program('bin/docker', 'echo "$*" >> docker.log\n' + DOCKER)
+        # the relay that answers is this setup's own, and its port is in use by it
+        self.program('bin/curl', 'case "$*" in */health*) printf ok ;; *) exit 0 ;; esac')
+        status, said = self.run_it('n', 'n', 'y', 'y', 'n', args=['change'], RUNNING='yes')
+        self.assertEqual(status, 0, said)
+        for name in ('COMPOSE_PROFILES', 'RELAY_PORT', 'DISPATCHARR_PORT'):
+            self.assertEqual(self.settings().get(name), before.get(name), name)
+        self.assertNotIn('rm -sf', (self.folder / 'docker.log').read_text())
+
     def test_a_relay_and_dispatcharr_already_there_are_left_alone(self):
         self.program('bin/curl', 'case "$*" in */health*) printf ok ;; *) exit 7 ;; esac')
         status, said = self.run_it('', '', 'y', 'y', 'y')

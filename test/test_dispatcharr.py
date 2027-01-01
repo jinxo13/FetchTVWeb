@@ -63,6 +63,9 @@ class FakeDispatcharr:
                 entries.append({**body, 'id': len(entries) + 1})
                 return 201, entries[-1]
             return 200, entries
+        if method == 'PATCH':
+            self.accounts[int(path.rstrip('/').rsplit('/', 1)[1]) - 1].update(body)
+            return 200, {}
         if path.startswith('/api/m3u/accounts/'):
             return 200, {'status': self.status.pop(0) if self.status else 'success'}
         if path.startswith('/api/epg/sources/'):
@@ -114,13 +117,33 @@ class ClientTests(Case):
         self.assertEqual(len(self.fake.guides), 1)
         self.assertEqual(self.client('k').make_channels(2, 1, sleep=lambda _: None), 3)
         self.assertEqual(self.client('k').make_channels(2, sleep=lambda _: None), 0)
-        self.assertEqual([path for _, path, _ in self.fake.calls].count('/api/epg/import/'), 1)
+        self.assertEqual([path for _, path, _ in self.fake.calls].count('/api/epg/import/'), 2)  # read again, then for the channels
 
     def test_an_xtream_login_and_another_name(self):
         self.fake.accounts.append({'id': 2, 'name': 'FetchTVWeb', 'server_url': 'x'})
         self.client('k').add_source({'playlist': PLAYLIST, 'guide': '', 'user': 'u', 'password': 'p'}, sleep=lambda _: None)
         made = self.fake.accounts[-1]
         self.assertEqual((made['name'], made['account_type'], made['username']), ('FetchTVWeb 2', 'XC', 'u'))
+
+    def test_a_source_that_failed_can_be_tried_again(self):
+        source = {'playlist': PLAYLIST, 'guide': GUIDE, 'user': 'u', 'password': 'wrong'}
+        self.client('k').add_source(source, sleep=lambda _: None)
+        self.fake.status = ['error', 'error', 'success']  # still the old answer until it has started
+        self.fake.calls.clear()
+        self.client('k').add_source({**source, 'password': 'right'}, sleep=lambda _: None)
+        self.assertEqual(self.fake.accounts[-1]['password'], 'right')
+        self.assertEqual(len(self.fake.accounts), 2)
+        paths = [path for _, path, _ in self.fake.calls]
+        self.assertIn('/api/m3u/refresh/2/', paths)
+        self.assertIn('/api/epg/import/', paths)
+        self.fake.status = ['error'] * (dispatcharr.STALE + 1)
+        with self.assertRaisesRegex(dispatcharr.Problem, 'could not read it'):
+            self.client('k').add_source(source, sleep=lambda _: None)
+
+    def test_someone_elses_entry_keeps_its_login(self):
+        self.fake.accounts.append({'id': 2, 'name': 'mine', 'server_url': PLAYLIST, 'password': 'theirs'})
+        self.client('k').add_source({'playlist': PLAYLIST, 'guide': '', 'user': 'u', 'password': 'p'}, sleep=lambda _: None)
+        self.assertEqual(self.fake.accounts[-1]['password'], 'theirs')
 
     def test_says_when_a_list_cannot_be_read(self):
         self.fake.status = ['error']

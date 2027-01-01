@@ -24,7 +24,8 @@ async function open(status = STATUS, replies = {}) {
     const calls = stubFetch((path, params, options) => {
         const key = (options.method || 'GET') + ' ' + path;
         return replies[key] ?? (key === 'GET setup/status' ? status : key === 'GET settings' ? {type: 'phoenix',
-            address: '192.0.2.20', port: 9981, username: 'admin', has_password: true} : {available: false});
+            address: '192.0.2.20', port: 9981, username: 'admin', has_password: true} :
+            key === 'GET setup/dispatcharr' ? {connected: false, sources: [], job: {running: false}} : {available: false});
     });
     const page = mount(setup().setupElement);
     await settle();
@@ -192,6 +193,27 @@ test('adds one IPTV channel to try, then the rest', async () => {
     await settle();
     assert.match(page.root.querySelector('#job').textContent, /Finished: 1 of 1.*Dead: does not play/s);
     assert.match(page.root.querySelector('#addRest').textContent, /Add 1 channels/);
+    page.unmount();
+});
+
+test('keeps the reason when a new address is refused, and what was unticked', async () => {
+    const replies = {'GET setup/iptv': IPTV, 'POST setup/iptv/channels': {channels: [channel('a', 'ready'), channel('b', 'ready')]},
+        'POST setup/iptv/settings': {ok: false, status: 422, json: {error: 'Dispatcharr: no channels there'}}};
+    const page = await open({...STATUS, relay_url: IPTV.settings.relay}, replies);
+    page.root.querySelector('#step-iptv .toggle').click();
+    await settle();
+    page.root.querySelector('#listChannels').click();
+    await settle();
+    page.root.querySelector('#ch-b').click();
+    await tick();
+    page.root.querySelector('#listChannels').click();
+    await settle();
+    assert.equal(page.root.querySelector('#ch-b').checked, false);
+    replies['GET setup/status'] = {...STATUS, relay_url: IPTV.settings.relay, dispatcharr_url: 'http://192.0.2.99:9191'};
+    page.root.querySelector('#saveIptv').click();
+    await settle();
+    assert.match(page.root.querySelector('#step-iptv').textContent, /no channels there/);
+    assert.equal(page.root.querySelector('#relayForm #dispatcharrUrl').value, 'http://192.0.2.99:9191');
     page.unmount();
 });
 

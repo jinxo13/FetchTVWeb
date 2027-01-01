@@ -183,7 +183,7 @@ const setupElement = {
                 <DispatcharrSetup :address="status.dispatcharr_url" @changed="load" />
                 <hr>
                 <h3 class="h6">Add the channels to your box</h3>
-                <IptvSetup :key="status.dispatcharr_url" :dispatcharr-url="status.dispatcharr_url" :relay-url="status.relay_url"
+                <IptvSetup :dispatcharr-url="status.dispatcharr_url" :relay-url="status.relay_url"
                            @changed="load" />
               </template>
             </div>

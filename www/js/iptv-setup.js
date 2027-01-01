@@ -19,6 +19,11 @@ const iptvSetupElement = {
             ready: false, channels: null, chosen: {}, ending: 'IPTV', without: false, user: '', password: '',
             askLogin: false, job: null, busy: '', error: '', SAID, STEPS};
     },
+    watch: {
+        dispatcharrUrl(address) {  // given above, by logging in to Dispatcharr
+            this.dispatcharr_url = address || this.dispatcharr_url;
+        },
+    },
     computed: {
         waiting() {
             return (this.channels || []).filter((channel) => channel.state === 'ready');
@@ -80,7 +85,9 @@ const iptvSetupElement = {
             if (found) {
                 this.channels = found.channels;
                 // those the aerial gives already are not ticked
-                this.chosen = Object.fromEntries(this.waiting.map((channel) => [channel.uuid, !channel.on_box]));
+                // and what the user has ticked or not stays so
+                this.chosen = Object.fromEntries(this.waiting.map(
+                    (channel) => [channel.uuid, this.chosen[channel.uuid] ?? !channel.on_box]));
             }
         },
         async add(channels) {

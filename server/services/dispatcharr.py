@@ -18,6 +18,7 @@ from storage import saved_connection
 logger = logging.getLogger(__name__)
 TIMEOUT_SEC = 30
 POLL_SEC, POLLS = 3, 100  # how often, and how many times, to ask whether Dispatcharr has read a list
+STALE = 5  # looks for which an entry that failed before may still say so
 PAGE = 1000
 SOURCES_FILE = Path(__file__).resolve().parent.parent / 'data' / 'iptv_sources.json'
 NAME = 'FetchTVWeb'  # what is added to Dispatcharr is called after this
@@ -100,21 +101,26 @@ class Client:
         self.headers = {'X-API-Key': key}
         saved_connection.save(key_file(), {'address': self.address, 'key': key})
 
-    def added(self, kind: str, url_field: str, url: str, body: dict) -> int:
-        """The id of the entry for that address, made if there is none"""
+    def added(self, kind: str, url_field: str, url: str, body: dict) -> tuple[int, bool]:
+        """The id of the entry for that address, made if there is none, and whether it was there already. One made here
+        gets the Xtream login given now: the last may have been mistyped."""
         entries = self.rows(kind)
         for entry in entries:
             if entry.get(url_field) == url:
-                return entry['id']
+                login = {name: body[name] for name in ('username', 'password') if name in body}
+                if login and str(entry.get('name', '')).startswith(NAME):
+                    self.call('PATCH', f"{kind}{entry['id']}/", login)
+                return entry['id'], True
         names = {entry.get('name') for entry in entries}
         name = next(name for name in (NAME, *(f'{NAME} {n}' for n in range(2, 100))) if name not in names)
-        return self.call('POST', kind, {**body, url_field: url, 'name': name, 'is_active': True})['id']
+        made = self.call('POST', kind, {**body, url_field: url, 'name': name, 'is_active': True})
+        return made['id'], False
 
-    def wait(self, path: str, until: tuple, sleep=time.sleep) -> dict:
-        """The entry once its status is one of `until`"""
-        for _ in range(POLLS):
+    def wait(self, path: str, until: tuple, sleep=time.sleep, stale: int = 0) -> dict:
+        """The entry once its status is one of `until`. An error seen in the first `stale` looks is from before."""
+        for look in range(POLLS):
             entry = self.call('GET', path)
-            if entry.get('status') == 'error':
+            if entry.get('status') == 'error' and look >= stale:
                 raise Problem(f"Dispatcharr could not read it: {entry.get('last_message') or 'no reason given'}"[:300])
             if entry.get('status') in until:
                 return entry
@@ -126,16 +132,21 @@ class Client:
         account = {'account_type': 'STD'}
         if source.get('user'):  # an Xtream login
             account = {'account_type': 'XC', 'username': source['user'], 'password': source['password']}
-        number = self.added('/api/m3u/accounts/', 'server_url', source['playlist'], account)
+        number, there = self.added('/api/m3u/accounts/', 'server_url', source['playlist'], account)
         path = f'/api/m3u/accounts/{number}/'
-        self.wait(path, ('pending_setup', 'success'), sleep)
+        if not there:
+            self.wait(path, ('pending_setup', 'success'), sleep)
         self.call('POST', f'/api/m3u/refresh/{number}/', {})
         sleep(POLL_SEC)  # until it has started, the status is still the last one
-        self.wait(path, ('success',), sleep)
+        self.wait(path, ('success',), sleep, STALE if there else 0)
         guide, listings = None, 0
         if source.get('guide'):
-            guide = self.added('/api/epg/sources/', 'url', source['guide'], {'source_type': 'xmltv'})
-            listings = self.wait(f'/api/epg/sources/{guide}/', ('success',), sleep).get('epg_data_count', 0)
+            guide, there = self.added('/api/epg/sources/', 'url', source['guide'], {'source_type': 'xmltv'})
+            if there:  # read it again: the last time may have failed
+                self.call('POST', '/api/epg/import/', {'id': guide})
+                sleep(POLL_SEC)
+            found = self.wait(f'/api/epg/sources/{guide}/', ('success',), sleep, STALE if there else 0)
+            listings = found.get('epg_data_count', 0)
         return {'account': number, 'guide': guide, 'streams': len(self.streams(number)), 'listings': listings}
 
     def streams(self, account: int) -> list:
