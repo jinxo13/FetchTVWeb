@@ -77,6 +77,21 @@ def origin(value: str) -> str:
     return f'{scheme}://{host}' + (f':{port}' if port else '')
 
 
+def _said_of_the_guide(given: dict, epg: str | None) -> dict:
+    """What was said of the guide on the TV, kept with the address of the box it was said of"""
+    said = {}
+    for name in ('guide_seen', 'guide_restored'):
+        if name in given:
+            saved = saved_connection.load(connections.connection_file())
+            address = saved_connection.of_type(saved, saved_connection.PHOENIX).get('address', '')
+            said[name] = address if given[name] is True else ''
+    if said.get('guide_restored'):
+        said['guide_seen'] = ''
+    if epg in ('setup', 'own'):  # another guide is wanted again
+        said['guide_restored'] = ''
+    return said
+
+
 def _chosen(given: dict) -> dict:
     """The choices given, each checked"""
     found = {name: given[name] for name in HAVE if name in given}
@@ -84,15 +99,7 @@ def _chosen(given: dict) -> dict:
         raise ValueError('That is not one of the choices')
     if 'iptv_confirmed' in given:
         found['iptv_confirmed'] = given['iptv_confirmed'] is True
-    for name in ('guide_seen', 'guide_restored'):
-        if name in given:
-            saved = saved_connection.load(connections.connection_file())
-            address = saved_connection.of_type(saved, saved_connection.PHOENIX).get('address', '')
-            found[name] = address if given[name] is True else ''
-    if found.get('guide_restored'):
-        found['guide_seen'] = ''
-    if found.get('epg') in ('setup', 'own'):  # another guide is wanted again
-        found['guide_restored'] = ''
+    found.update(_said_of_the_guide(given, found.get('epg')))
     if 'skipped' in given:
         if not isinstance(given['skipped'], list):
             raise ValueError('skipped must be a list')
