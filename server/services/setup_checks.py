@@ -186,9 +186,9 @@ def _built(found: dict, box_address: str) -> dict:
                       './restart.sh. If the TV shows it already, you can skip this step', detail='readers unknown')
     when = _box_read(found['readers'], box_address)
     if when is None:
-        return result(TODO, 'The guide is built, but your box has not read it yet. Press Set up, copy the command shown '
-                      'and run it in a terminal on your computer: it tells your box to use this guide. The box may take a '
-                      'while to read it. If your TV shows this guide already, press Skip', detail='not read')
+        return result(TODO, 'The guide is built, but your box has not read it yet. To tell your box to use it, copy the '
+                      'command in this step, under Enhanced TV guide, and run it in a terminal on your computer. The box '
+                      'may take a while to read it. If your TV shows this guide already, press Skip', detail='not read')
     return result(OK, 'The guide is built. ' + when)
 
 
@@ -273,7 +273,7 @@ def _counted(count: int, confirmed: bool) -> dict:
         return result(TODO, 'No IPTV channels are on your box yet. Press Set up to add one to try, then the rest',
                       detail='0 channels')
     if count == 1 and not confirmed:  # the one to try: has it been seen to work?
-        found = result(TODO, '1 IPTV channel is on your box. Play it on the TV, then press Set up and say whether it works',
+        found = result(TODO, '1 IPTV channel is on your box. Play it on the TV, then press Set up and say if it works',
                        detail='1 channels')
     else:
         words = '1 IPTV channel is' if count == 1 else f'{count} IPTV channels are'
