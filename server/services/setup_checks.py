@@ -399,8 +399,8 @@ def leftover(settings: dict, relay_url: str) -> dict:
     found = imported(settings, relay_url, True)
     if 'count' not in found:
         return found
-    return {**result(TODO, f"{found['message']}. Remove them below, or press Skip to keep them", detail=found['detail']),
-            'count': found['count']}
+    message = f"{found['message']}. Remove them below, or press Skip to keep them"
+    return {**result(TODO, message, detail=found['detail']), 'count': found['count']}
 
 
 def _iptv_progress(steps: list, chosen: dict) -> dict:
