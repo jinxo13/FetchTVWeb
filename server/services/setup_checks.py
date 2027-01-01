@@ -537,7 +537,8 @@ def _have(chosen: dict, actual: str) -> dict:
     """What the user has and wants: what they said, or else what is most likely"""
     addresses = any(chosen[name] for name in ADDRESSES)
     box_type = chosen['box'] or actual
-    iptv = chosen['iptv'] or ('build' if addresses else INSTALLED.get(os.getenv('IPTV_SOURCE', '').strip(), 'none'))
+    # what setup.sh was told goes first: saving the relay's address for a playlist does not make it Dispatcharr's
+    iptv = chosen['iptv'] or INSTALLED.get(os.getenv('IPTV_SOURCE', '').strip()) or ('build' if addresses else 'none')
     # one who has set IPTV up and said nothing of the guide has it in one that holds those channels
     have = {'box': box_type, 'epg': chosen['epg'] or ('standard' if iptv == 'none' else 'setup'),
             'pictures': chosen['pictures'] or _pictures_now(), 'iptv': iptv}

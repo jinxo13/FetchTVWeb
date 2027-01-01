@@ -459,6 +459,17 @@ class RouteTests(Case):
         self.assertEqual((reply.status_code, 'address' in reply.get_json()['error']), (400, True))
 
 
+class InstalledTests(Case):
+    def test_what_setup_was_told_holds_once_the_relay_address_is_saved(self):
+        self.save(PHOENIX)
+        with patch.dict('os.environ', {'IPTV_SOURCE': 'playlist'}):
+            for given in ({}, {'relay_url': 'http://192.0.2.10:5007'}):
+                setup_checks.choose(given)
+                self.assertEqual(setup_checks._have(setup_checks.choices(), 'phoenix')['iptv'], 'existing')
+            setup_checks.choose({'iptv': 'build'})  # what is said on the page goes before it
+            self.assertEqual(setup_checks._have(setup_checks.choices(), 'phoenix')['iptv'], 'build')
+
+
 class NoListingsTests(Case):
     def test_video_without_listings_is_said_as_it_is(self):
         self.pictures.guide.return_value['iptv'] = ''
