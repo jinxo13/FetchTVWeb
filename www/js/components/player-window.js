@@ -36,6 +36,7 @@ const MIN_HEIGHT = 240;
 const DEFAULT_WIDTH = 640;
 const MARGIN = 16;
 const BARS_MSEC = 3000;  // how long the title bar and controls stay over a full screen picture
+const DRAG_END_MSEC = 250;  // by when the browser has said that a drag of the seek bar changed it
 const CONTROLS_HEIGHT = 110;   // title bar, seek bar and padding, added to a 16:9 picture
 const NARROW = 576;            // on a screen narrower than this (a phone) the player fills it
 const GEOMETRY_KEY = 'fetchtvweb.player';
@@ -364,6 +365,17 @@ const playerElement = defineComponent({
                 this.seek(this.adBreak[1])
             }
         },
+        /** Let go of where it was picked up, the seek bar does not say so: it then follows the picture again */
+        startSeekDrag() {
+            clearTimeout(this.dragTimer)
+            const end = () => {
+                globalThis.removeEventListener('pointerup', end)
+                globalThis.removeEventListener('pointercancel', end)
+                this.dragTimer = setTimeout(() => { this.dragging = null }, DRAG_END_MSEC)
+            }
+            globalThis.addEventListener('pointerup', end)
+            globalThis.addEventListener('pointercancel', end)
+        },
         skip(seconds) {
             this.seek(this.position + seconds)
         },
@@ -495,6 +507,16 @@ const playerElement = defineComponent({
             clearTimeout(this.barsTimer)
             this.barsTimer = setTimeout(() => { this.barsShown = false }, BARS_MSEC)
         },
+        /** A tap on a full screen picture with its bars hidden only shows them; see onPictureClick */
+        onPointerDown(event) {
+            this.tapShowedBars = event.pointerType === 'touch' && this.barsHidden
+            this.showBars()
+        },
+        onPictureClick() {
+            if (!this.tapShowedBars) {
+                this.togglePlay()
+            }
+        },
         /** Browsers also report a move when only the page under a still pointer changed: that shows nothing */
         onPointerMove(event) {
             const at = event.screenX + ',' + event.screenY
@@ -587,6 +609,7 @@ const playerElement = defineComponent({
         this.stopReconnecting()
         clearInterval(this.behindTimer)
         clearTimeout(this.barsTimer)
+        clearTimeout(this.dragTimer)
     },
     mounted() {
         this.behindTimer = setInterval(() => this.measureBehind(), 1000)
@@ -642,7 +665,7 @@ const playerElement = defineComponent({
     </div>
     <div v-show="state.player.open && !state.player.external" ref="panel" class="player-window shadow-lg" data-bs-theme="dark"
          :class="{'player-maximised': maximised, 'player-fullscreen': fullscreen, 'player-bars-hidden': barsHidden}"
-         :style="windowStyle" role="dialog" aria-labelledby="playerTitle" tabindex="-1" @keydown="onKey" @pointermove="onPointerMove" @pointerdown="showBars">
+         :style="windowStyle" role="dialog" aria-labelledby="playerTitle" tabindex="-1" @keydown="onKey" @pointermove="onPointerMove" @pointerdown="onPointerDown">
       <div class="player-header d-flex align-items-center gap-1 ps-2 pe-1 py-1"
            @pointerdown="startMove" @dblclick="toggleMaximised">
         <span id="playerTitle" class="flex-grow-1 text-truncate fw-semibold">{{ state.player.title }}</span>
@@ -660,7 +683,7 @@ const playerElement = defineComponent({
       </div>
       <div class="player-screen">
         <video ref="video" autoplay playsinline disablepictureinpicture
-               @click="togglePlay()" @dblclick="fullscreenSupported && toggleFullscreen()"
+               @click="onPictureClick()" @dblclick="fullscreenSupported && toggleFullscreen()"
                @play="playing = true" @pause="onPause" @emptied="playing = false" @volumechange="onVolumeChange"
                @waiting="onWaiting" @canplay="waiting = false" @error="onError" @ended="onEnded" @playing="onPlaying" @timeupdate="onTimeUpdate"></video>
         <button v-if="adBreak" type="button" class="btn btn-light player-skip-ad" @click="skipAd()">Skip ad
@@ -688,7 +711,7 @@ const playerElement = defineComponent({
             <button type="button" class="btn btn-sm btn-outline-light text-nowrap" @click="skip(-skipSec)"
                     :aria-label="'Back ' + skipSec + ' seconds'" :title="'Back ' + skipSec + ' seconds (left arrow)'">&minus;{{ skipSec }} s</button>
             <input type="range" class="form-range flex-grow-1" min="0" :max="state.player.seek.duration" step="1"
-                   :value="shownPosition" aria-label="Position in the recording"
+                   :value="shownPosition" aria-label="Position in the recording" @pointerdown="startSeekDrag()"
                    @input="dragging = Number($event.target.value)" @change="seek($event.target.value)">
             <button type="button" class="btn btn-sm btn-outline-light text-nowrap" @click="skip(skipSec)"
                     :aria-label="'Forward ' + skipSec + ' seconds'" :title="'Forward ' + skipSec + ' seconds (right arrow)'">+{{ skipSec }} s</button>

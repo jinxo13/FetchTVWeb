@@ -756,6 +756,58 @@ test('full screen shows only the picture while it plays, and the bars when the m
     assert.equal(hidden(), false);  // and so does an error
 });
 
+test('a tap on a full screen picture shows the bars, and only the next one pauses', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    view = mount(playerElement);
+    watch.showPlayer('Show', 'stream?x=1');
+    await tick();
+    const video = view.root.querySelector('video');
+    const toggled = t.mock.method(video, 'pause', () => {});
+    Object.defineProperty(video, 'paused', { value: false, configurable: true });
+    const tap = async (pointerType) => {
+        const down = new window.MouseEvent('pointerdown', { bubbles: true });
+        Object.defineProperty(down, 'pointerType', { value: pointerType });
+        video.dispatchEvent(down);
+        video.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+        await tick();
+    };
+    Object.defineProperty(document, 'fullscreenElement', { value: panel(), configurable: true });
+    t.after(() => delete document.fullscreenElement);
+    document.dispatchEvent(new window.Event('fullscreenchange'));
+    video.dispatchEvent(new window.Event('play'));
+    await tick();
+    await tap('touch');
+    assert.equal(panel().classList.contains('player-bars-hidden'), false);
+    assert.equal(toggled.mock.callCount(), 0);
+    await tap('touch');
+    assert.equal(toggled.mock.callCount(), 1);
+    t.mock.timers.tick(3000);
+    await tick();
+    assert.equal(panel().classList.contains('player-bars-hidden'), true);
+    await tap('mouse');  // a click pauses, as its move has already shown them
+    assert.equal(toggled.mock.callCount(), 2);
+});
+
+test('a seek bar put back where it was follows the picture again', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    view = mount(playerElement);
+    watch.showPlayer('Show', 'stream?x=1');
+    state.player.seek = { url: 'stream?x=1', duration: 600, offset: 0, breaks: [] };
+    await tick();
+    const bar = view.root.querySelector('input[aria-label="Position in the recording"]');
+    for (const release of ['pointerup', 'pointercancel']) {
+        bar.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true }));
+        bar.value = '0';
+        bar.dispatchEvent(new window.Event('input'));
+        assert.equal(view.vm.dragging, 0);
+        t.mock.timers.tick(1000);
+        assert.equal(view.vm.dragging, 0);  // still held
+        window.dispatchEvent(new window.Event(release));
+        t.mock.timers.tick(250);
+        assert.equal(view.vm.dragging, null);
+    }
+});
+
 test('closing the player leaves full screen', async (t) => {
     let exited = 0;
     window.HTMLElement.prototype.requestFullscreen = () => Promise.resolve();

@@ -63,9 +63,13 @@ def probe_streams(url: str, data: bytes | None = None) -> dict | None:
     return chosen
 
 
+def _copied(chosen: dict) -> bool:
+    """Progressive H.264 is sent as it is; anything else is converted"""
+    return chosen.get('codec') == 'h264' and bool(chosen.get('progressive'))
+
+
 def _video_options(chosen: dict, live: bool) -> list:
-    """Copies progressive H.264, converts anything else"""
-    if chosen.get('codec') == 'h264' and chosen.get('progressive'):
+    if _copied(chosen):
         return ['-c:v', 'copy']
     height = chosen.get('height') or 0
     large = height > config.MAX_ENCODED_HEIGHT
@@ -88,8 +92,9 @@ def ffmpeg_command(chosen: dict, *, live: bool = False, aerial: bool = False) ->
     threads = str(config.DECODER_THREADS)
     command = [config.FFMPEG, '-v', 'warning', '-protocol_whitelist', 'pipe', '-filter_threads', threads,
                '-threads', threads]
-    if live and aerial:
-        # Already probed, and a broadcast arrives steadily: do not spend longer looking before starting
+    if live and aerial and not _copied(chosen):
+        # Already probed, and a broadcast arrives steadily: do not spend longer looking before starting. Not when
+        # the video is copied: that cannot begin until a keyframe, maybe seconds away, has told the picture's size
         command += ['-analyzeduration', '1000000']
     command += ['-f', 'mpegts', '-i', 'pipe:0', '-map', f"0:{chosen['video']}"]
     if chosen.get('audio') is not None:

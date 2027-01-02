@@ -1102,14 +1102,18 @@ class StreamCommandTests(unittest.TestCase):
                 self.assertLess(command.index(option), command.index('-i'))
                 self.assertEqual(command[command.index(option) + 1], '4')
 
-    def test_live_fragments_and_probe_budget_do_not_change_recordings(self):
+    def test_only_a_converted_aerial_channel_is_analysed_for_less_time(self):
+        interlaced = dict(H264, progressive=False)
+        cmd = ffmpeg.ffmpeg_command(interlaced, live=True, aerial=True)
+        self.assertLess(cmd.index('-analyzeduration'), cmd.index('-i'))
+        self.assertEqual(cmd[cmd.index('-analyzeduration') + 1], '1000000')
+        self.assertNotIn('-analyzeduration', ffmpeg.ffmpeg_command(interlaced, live=True))
+        # copied video cannot start until a keyframe gives its size, which may take longer than that
+        self.assertNotIn('-analyzeduration', ffmpeg.ffmpeg_command(H264, live=True, aerial=True))
+
+    def test_live_fragments_do_not_change_recordings(self):
         for aerial in (True, False):
             cmd = ffmpeg.ffmpeg_command(H264, live=True, aerial=aerial)
-            if aerial:
-                self.assertLess(cmd.index('-analyzeduration'), cmd.index('-i'))
-                self.assertEqual(cmd[cmd.index('-analyzeduration') + 1], '1000000')
-            else:
-                self.assertNotIn('-analyzeduration', cmd)
             self.assertNotIn('-probesize', cmd)
             self.assertEqual(cmd[cmd.index('-frag_duration') + 1], '500000')
             self.assertNotIn('-tune', cmd)
