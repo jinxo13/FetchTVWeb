@@ -716,6 +716,46 @@ test('full screen shows the whole player, with its seek bar', async (t) => {
     assert.equal(view.vm.fullscreen, false);
 });
 
+test('full screen shows only the picture while it plays, and the bars when the mouse or a key is used', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const hidden = () => panel().classList.contains('player-bars-hidden');
+    const move = (x) => panel().dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, screenX: x, screenY: 5 }));
+    view = mount(playerElement);
+    watch.showPlayer('Show', 'stream?x=1');
+    await tick();
+    const video = view.root.querySelector('video');
+    video.dispatchEvent(new window.Event('play'));
+    move(1);
+    await tick();
+    assert.equal(hidden(), false);  // in its window the bars always show
+    Object.defineProperty(document, 'fullscreenElement', { value: panel(), configurable: true });
+    t.after(() => delete document.fullscreenElement);
+    document.dispatchEvent(new window.Event('fullscreenchange'));
+    await tick();
+    assert.match(panel().className, /player-fullscreen/);
+    assert.equal(hidden(), true);
+    move(1);  // the pointer has not moved
+    await tick();
+    assert.equal(hidden(), true);
+    move(2);
+    await tick();
+    assert.equal(hidden(), false);
+    t.mock.timers.tick(3000);
+    await tick();
+    assert.equal(hidden(), true);
+    panel().dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Shift', bubbles: true }));
+    await tick();
+    assert.equal(hidden(), false);
+    t.mock.timers.tick(3000);
+    video.dispatchEvent(new window.Event('pause'));
+    await tick();
+    assert.equal(hidden(), false);  // paused, they stay
+    video.dispatchEvent(new window.Event('play'));
+    state.player.error = 'Lost the box';
+    await tick();
+    assert.equal(hidden(), false);  // and so does an error
+});
+
 test('closing the player leaves full screen', async (t) => {
     let exited = 0;
     window.HTMLElement.prototype.requestFullscreen = () => Promise.resolve();

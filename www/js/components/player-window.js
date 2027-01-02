@@ -35,6 +35,7 @@ const MIN_WIDTH = 320;
 const MIN_HEIGHT = 240;
 const DEFAULT_WIDTH = 640;
 const MARGIN = 16;
+const BARS_MSEC = 3000;  // how long the title bar and controls stay over a full screen picture
 const CONTROLS_HEIGHT = 110;   // title bar, seek bar and padding, added to a 16:9 picture
 const NARROW = 576;            // on a screen narrower than this (a phone) the player fills it
 const GEOMETRY_KEY = 'fetchtvweb.player';
@@ -45,6 +46,15 @@ const STYLE = `
   border-radius: .5rem; }
 .player-window.player-maximised { inset: 0 !important; width: auto !important; height: auto !important; border-radius: 0; }
 .player-window:fullscreen { inset: 0; width: 100% !important; height: 100% !important; border-radius: 0; }
+.player-window.player-fullscreen { border: 0; outline: 0; background: #000; }
+.player-fullscreen .player-header, .player-fullscreen .player-bottom { position: absolute; left: 0; right: 0; z-index: 3;
+  background: rgba(0, 0, 0, .7); transition: opacity .2s; }
+.player-window.player-fullscreen .player-header { top: 0; border-bottom: 0; }
+.player-fullscreen .player-bottom { bottom: 0; }
+.player-window.player-fullscreen .player-skip-ad { bottom: 6rem; transition: opacity .2s; }
+.player-bars-hidden .player-header, .player-bars-hidden .player-bottom, .player-bars-hidden .player-skip-ad { opacity: 0;
+  pointer-events: none; }
+.player-window.player-bars-hidden, .player-window.player-bars-hidden video { cursor: none; }
 .player-window .player-header { cursor: move; user-select: none; touch-action: none;
   border-bottom: 1px solid var(--bs-border-color); }
 .player-window.player-maximised .player-header, .player-window:fullscreen .player-header { cursor: default; }
@@ -133,6 +143,7 @@ const playerElement = defineComponent({
             geometry: saved ? clampGeometry(saved, vw, vh) : defaultGeometry(vw, vh),
             maximised: saved ? !!saved.maximised : vw < NARROW,
             fullscreen: false,
+            barsShown: false,  // the title bar and controls, over a full screen picture
             playing: false,
             waiting: false,  // there is a video to play and no picture yet, or it has stalled
             behind: 0,  // seconds a channel is being watched behind the broadcast
@@ -148,6 +159,10 @@ const playerElement = defineComponent({
         adBreak() {
             return this.state.player.seek?.breaks?.find(([start, end]) =>
                 this.position >= start && this.position < end - AD_END_SEC)
+        },
+        /** Full screen shows only the picture while it plays, until the mouse or a key is used */
+        barsHidden() {
+            return this.fullscreen && this.playing && !this.barsShown && this.dragging === null && !this.state.player.error
         },
         behindText() {
             return this.behind >= BEHIND_SEC ? formatTime(this.behind) : ''
@@ -447,8 +462,8 @@ const playerElement = defineComponent({
             this.saveGeometry()
         },
         /**
-         * The whole player goes full screen, with its seek bar. Safari on an iPhone can only show the video
-         * itself full screen, with Apple's controls.
+         * The whole player goes full screen, so that its own controls can be shown over the picture.
+         * Safari on an iPhone can only show the video itself full screen, with Apple's controls.
          */
         toggleFullscreen() {
             const panel = this.$refs.panel
@@ -469,8 +484,27 @@ const playerElement = defineComponent({
         },
         onFullscreenChange() {
             this.fullscreen = !!fullscreenElement() && fullscreenElement() === this.$refs.panel
+            clearTimeout(this.barsTimer)
+            this.barsShown = false
+        },
+        showBars() {
+            if (!this.fullscreen) {
+                return
+            }
+            this.barsShown = true
+            clearTimeout(this.barsTimer)
+            this.barsTimer = setTimeout(() => { this.barsShown = false }, BARS_MSEC)
+        },
+        /** Browsers also report a move when only the page under a still pointer changed: that shows nothing */
+        onPointerMove(event) {
+            const at = event.screenX + ',' + event.screenY
+            if (at !== this.pointerAt) {
+                this.pointerAt = at
+                this.showBars()
+            }
         },
         onKey(event) {
+            this.showBars()
             const target = event.target
             const typing = target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName)
             if (event.key === 'Escape' && !this.fullscreen) {
@@ -552,6 +586,7 @@ const playerElement = defineComponent({
     beforeUnmount() {
         this.stopReconnecting()
         clearInterval(this.behindTimer)
+        clearTimeout(this.barsTimer)
     },
     mounted() {
         this.behindTimer = setInterval(() => this.measureBehind(), 1000)
@@ -606,8 +641,8 @@ const playerElement = defineComponent({
       </div>
     </div>
     <div v-show="state.player.open && !state.player.external" ref="panel" class="player-window shadow-lg" data-bs-theme="dark"
-         :class="{'player-maximised': maximised}" :style="windowStyle" role="dialog" aria-labelledby="playerTitle"
-         tabindex="-1" @keydown="onKey">
+         :class="{'player-maximised': maximised, 'player-fullscreen': fullscreen, 'player-bars-hidden': barsHidden}"
+         :style="windowStyle" role="dialog" aria-labelledby="playerTitle" tabindex="-1" @keydown="onKey" @pointermove="onPointerMove" @pointerdown="showBars">
       <div class="player-header d-flex align-items-center gap-1 ps-2 pe-1 py-1"
            @pointerdown="startMove" @dblclick="toggleMaximised">
         <span id="playerTitle" class="flex-grow-1 text-truncate fw-semibold">{{ state.player.title }}</span>
@@ -640,44 +675,46 @@ const playerElement = defineComponent({
           <span class="small">{{ loadingText }}</span>
         </div>
       </div>
-      <div class="player-controls d-flex align-items-center gap-2 px-2 pt-2">
-        <button type="button" class="btn btn-sm btn-light" @click="togglePlay()" :aria-label="canPause ? 'Pause' : 'Play'"
-                :title="(canPause ? 'Pause' : 'Play') + ' (Space)'">
-          <i class="bi" :class="canPause ? 'bi-pause-fill' : 'bi-play-fill'"></i></button>
-        <button v-if="canSpeedUp" type="button" class="btn btn-sm text-nowrap player-speed" @click="fastForward()"
-                :class="speed > 1 ? 'btn-light' : 'btn-outline-light'" title="Fast forward: 2, 4 or 8 times the speed (right arrow)"
-                :aria-label="speed > 1 ? 'Fast forward, now ' + speed + ' times the speed' : 'Fast forward'">
-          <i class="bi bi-fast-forward-fill" aria-hidden="true"></i><span v-if="speed > 1" class="ms-1">{{ speed }}&times;</span></button>
-        <template v-if="state.player.seek">
-          <button type="button" class="btn btn-sm btn-outline-light text-nowrap" @click="skip(-skipSec)"
-                  :aria-label="'Back ' + skipSec + ' seconds'" :title="'Back ' + skipSec + ' seconds (left arrow)'">&minus;{{ skipSec }} s</button>
-          <input type="range" class="form-range flex-grow-1" min="0" :max="state.player.seek.duration" step="1"
-                 :value="shownPosition" aria-label="Position in the recording"
-                 @input="dragging = Number($event.target.value)" @change="seek($event.target.value)">
-          <button type="button" class="btn btn-sm btn-outline-light text-nowrap" @click="skip(skipSec)"
-                  :aria-label="'Forward ' + skipSec + ' seconds'" :title="'Forward ' + skipSec + ' seconds (right arrow)'">+{{ skipSec }} s</button>
-          <span class="small text-body-secondary text-nowrap" aria-live="off">{{ formatTime(shownPosition) }} / {{ formatTime(state.player.seek.duration) }}</span>
-        </template>
-        <span v-else class="flex-grow-1"></span>
-        <template v-if="state.player.channel && state.player.src">
-          <span v-if="behindText" class="small text-warning text-nowrap player-behind" title="How far behind the broadcast this is">{{ behindText }}<span class="player-behind-words"> behind live</span></span>
-          <button v-if="behindText" type="button" class="btn btn-sm btn-outline-light text-nowrap player-go-live" @click="goLive()"
-                  title="Skip to what is being broadcast now">Go live<i class="bi bi-skip-end-fill ms-1" aria-hidden="true"></i></button>
-          <span v-else class="badge text-bg-danger player-live">Live</span>
-        </template>
-        <player-record v-if="state.player.open && state.player.channelId" :channel-id="state.player.channelId"></player-record>
-        <button type="button" class="btn btn-sm btn-link text-reset" @click="toggleMute()"
-                :aria-label="muted ? 'Unmute' : 'Mute'" :title="(muted ? 'Unmute' : 'Mute') + ' (M)'">
-          <i class="bi" :class="muted || volume === 0 ? 'bi-volume-mute-fill' : 'bi-volume-up-fill'"></i></button>
-        <input type="range" class="form-range player-volume" min="0" max="1" step="0.05" :value="muted ? 0 : volume"
-               aria-label="Volume" @input="setVolume($event.target.value)">
-      </div>
-      <div class="px-2 pb-2">
-        <div v-if="state.player.status && !loadingText" class="text-body-secondary small mt-2" role="status">{{ state.player.status }}</div>
-        <div v-if="state.player.error" class="alert alert-danger py-1 px-2 mt-2 mb-0 small" role="alert">{{ state.player.error }}</div>
-        <div v-if="state.player.cleanup" class="form-check mt-2 mb-0">
-          <input class="form-check-input" type="checkbox" id="keepRecording" v-model="state.player.keep">
-          <label class="form-check-label small" for="keepRecording">Keep this recording</label>
+      <div class="player-bottom">
+        <div class="player-controls d-flex align-items-center gap-2 px-2 pt-2">
+          <button type="button" class="btn btn-sm btn-light" @click="togglePlay()" :aria-label="canPause ? 'Pause' : 'Play'"
+                  :title="(canPause ? 'Pause' : 'Play') + ' (Space)'">
+            <i class="bi" :class="canPause ? 'bi-pause-fill' : 'bi-play-fill'"></i></button>
+          <button v-if="canSpeedUp" type="button" class="btn btn-sm text-nowrap player-speed" @click="fastForward()"
+                  :class="speed > 1 ? 'btn-light' : 'btn-outline-light'" title="Fast forward: 2, 4 or 8 times the speed (right arrow)"
+                  :aria-label="speed > 1 ? 'Fast forward, now ' + speed + ' times the speed' : 'Fast forward'">
+            <i class="bi bi-fast-forward-fill" aria-hidden="true"></i><span v-if="speed > 1" class="ms-1">{{ speed }}&times;</span></button>
+          <template v-if="state.player.seek">
+            <button type="button" class="btn btn-sm btn-outline-light text-nowrap" @click="skip(-skipSec)"
+                    :aria-label="'Back ' + skipSec + ' seconds'" :title="'Back ' + skipSec + ' seconds (left arrow)'">&minus;{{ skipSec }} s</button>
+            <input type="range" class="form-range flex-grow-1" min="0" :max="state.player.seek.duration" step="1"
+                   :value="shownPosition" aria-label="Position in the recording"
+                   @input="dragging = Number($event.target.value)" @change="seek($event.target.value)">
+            <button type="button" class="btn btn-sm btn-outline-light text-nowrap" @click="skip(skipSec)"
+                    :aria-label="'Forward ' + skipSec + ' seconds'" :title="'Forward ' + skipSec + ' seconds (right arrow)'">+{{ skipSec }} s</button>
+            <span class="small text-body-secondary text-nowrap" aria-live="off">{{ formatTime(shownPosition) }} / {{ formatTime(state.player.seek.duration) }}</span>
+          </template>
+          <span v-else class="flex-grow-1"></span>
+          <template v-if="state.player.channel && state.player.src">
+            <span v-if="behindText" class="small text-warning text-nowrap player-behind" title="How far behind the broadcast this is">{{ behindText }}<span class="player-behind-words"> behind live</span></span>
+            <button v-if="behindText" type="button" class="btn btn-sm btn-outline-light text-nowrap player-go-live" @click="goLive()"
+                    title="Skip to what is being broadcast now">Go live<i class="bi bi-skip-end-fill ms-1" aria-hidden="true"></i></button>
+            <span v-else class="badge text-bg-danger player-live">Live</span>
+          </template>
+          <player-record v-if="state.player.open && state.player.channelId" :channel-id="state.player.channelId"></player-record>
+          <button type="button" class="btn btn-sm btn-link text-reset" @click="toggleMute()"
+                  :aria-label="muted ? 'Unmute' : 'Mute'" :title="(muted ? 'Unmute' : 'Mute') + ' (M)'">
+            <i class="bi" :class="muted || volume === 0 ? 'bi-volume-mute-fill' : 'bi-volume-up-fill'"></i></button>
+          <input type="range" class="form-range player-volume" min="0" max="1" step="0.05" :value="muted ? 0 : volume"
+                 aria-label="Volume" @input="setVolume($event.target.value)">
+        </div>
+        <div class="px-2 pb-2">
+          <div v-if="state.player.status && !loadingText" class="text-body-secondary small mt-2" role="status">{{ state.player.status }}</div>
+          <div v-if="state.player.error" class="alert alert-danger py-1 px-2 mt-2 mb-0 small" role="alert">{{ state.player.error }}</div>
+          <div v-if="state.player.cleanup" class="form-check mt-2 mb-0">
+            <input class="form-check-input" type="checkbox" id="keepRecording" v-model="state.player.keep">
+            <label class="form-check-label small" for="keepRecording">Keep this recording</label>
+          </div>
         </div>
       </div>
       <div class="player-grip" @pointerdown="startResize" aria-hidden="true"></div>

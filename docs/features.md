@@ -86,8 +86,9 @@ the binaries.
 - **The player window**: the player opens in a window on the page, in the bottom right corner,
   and works the same in every browser. Drag its title bar to move it and its bottom right corner to
   resize it; it opens where you left it next time. The title bar has Cast, Maximise (fills the
-  browser tab; double-clicking the title bar does the same) and Full screen, which keeps the seek
-  bar. Below the picture are the player's own controls (play/pause, skip, seek bar and volume),
+  browser tab; double-clicking the title bar does the same) and Full screen, which shows only
+  the picture while it plays: move the mouse or press a key for the title bar and controls, which go
+  again after three seconds. Below the picture are the player's own controls (play/pause, skip, seek bar and volume),
   in place of the browser's, whose progress bar would only count from the last seek. Click the picture to play or pause and double-click it for full screen. Keys: Space plays
   and pauses, left and right arrows skip 30 seconds, M mutes, F toggles full screen and Escape
   closes the player, which stops playing. On a phone it fills the screen. Safari on an iPhone can
