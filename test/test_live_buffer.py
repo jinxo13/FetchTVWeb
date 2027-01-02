@@ -82,9 +82,9 @@ class FillTests(unittest.TestCase):
         held = LiveBuffer(1000)
         held.close()
         output = Mock()
-        output.read.return_value = b"more"
+        output.read1.return_value = b"more"
         ffmpeg.fill(held, output)
-        output.read.assert_called_once()
+        output.read1.assert_called_once()
 
     def test_a_full_disk_ends_the_stream(self):
         held = LiveBuffer(1000)

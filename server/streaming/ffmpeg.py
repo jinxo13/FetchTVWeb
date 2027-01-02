@@ -63,25 +63,41 @@ def probe_streams(url: str, data: bytes | None = None) -> dict | None:
     return chosen
 
 
-def ffmpeg_command(chosen: dict) -> list:
+def _video_options(chosen: dict, live: bool) -> list:
+    """Copies progressive H.264, converts anything else"""
+    if chosen.get('codec') == 'h264' and chosen.get('progressive'):
+        return ['-c:v', 'copy']
+    height = chosen.get('height') or 0
+    large = height > config.MAX_ENCODED_HEIGHT
+    filters = 'yadif=0:-1:1' + (f',scale=-2:{config.MAX_ENCODED_HEIGHT}' if large else '')
+    options = ['-c:v', 'libx264', '-preset', 'superfast' if large or not height else 'veryfast', '-crf', '23',
+               '-pix_fmt', 'yuv420p', '-vf', filters, '-g', '50']
+    if live:
+        options += ['-threads:v', '4', '-tune', 'zerolatency']
+    return options
+
+
+def ffmpeg_command(chosen: dict, *, live: bool = False, aerial: bool = False) -> list:
     """Ffmpeg reading the recording's transport stream on its input and writing MP4 to its output.
 
     Progressive H.264 is copied. Anything else is converted to progressive H.264: MPEG-2, and also interlaced
     H.264 (HD broadcasts are 1080i), which browsers cannot decode (Chrome stops with a decode error, Firefox
     after a few frames). To keep up on a couple of CPUs, a picture taller than 720 lines is scaled down to 720.
     """
-    command = [config.FFMPEG, '-v', 'warning', '-protocol_whitelist', 'pipe', '-f', 'mpegts', '-i', 'pipe:0',
-               '-map', f"0:{chosen['video']}"]
+    # left to itself ffmpeg takes a thread for each of the computer's cores, and each holds pictures in memory
+    threads = str(config.DECODER_THREADS)
+    command = [config.FFMPEG, '-v', 'warning', '-protocol_whitelist', 'pipe', '-filter_threads', threads,
+               '-threads', threads]
+    if live and aerial:
+        # Already probed, and a broadcast arrives steadily: do not spend longer looking before starting
+        command += ['-analyzeduration', '1000000']
+    command += ['-f', 'mpegts', '-i', 'pipe:0', '-map', f"0:{chosen['video']}"]
     if chosen.get('audio') is not None:
         command += ['-map', f"0:{chosen['audio']}"]
-    if chosen.get('codec') == 'h264' and chosen.get('progressive'):
-        command += ['-c:v', 'copy']
-    else:
-        height = chosen.get('height') or 0
-        large = height > config.MAX_ENCODED_HEIGHT
-        filters = 'yadif=0:-1:1' + (f',scale=-2:{config.MAX_ENCODED_HEIGHT}' if large else '')
-        command += ['-c:v', 'libx264', '-preset', 'superfast' if large or not height else 'veryfast', '-crf', '23',
-                    '-pix_fmt', 'yuv420p', '-vf', filters, '-g', '50']
+    command += _video_options(chosen, live)
+    if live:
+        # Send half-second fragments even when keyframes are several seconds apart.
+        command += ['-frag_duration', '500000']
     command += ['-c:a', 'aac', '-ac', '2', '-b:a', '128k',
                 '-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-flush_packets', '1',
                 '-f', 'mp4', 'pipe:1']
@@ -122,7 +138,7 @@ def feed(source, pipe):
 def fill(held: LiveBuffer, output):
     """Copy ffmpeg's output into the buffer as it is made, however slowly the browser reads it"""
     try:
-        while chunk := output.read(config.STREAM_CHUNK_SIZE):
+        while chunk := output.read1(config.STREAM_CHUNK_SIZE):
             if not held.write(chunk):
                 return
     except (OSError, ValueError) as err:  # the disk is full, say

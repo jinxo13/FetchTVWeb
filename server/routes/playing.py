@@ -249,18 +249,63 @@ def live_info():
     _, error = _live_channel()
     if error:
         return error
-    return replies.valid_response({'url': _live_link('live')})
+    return replies.valid_response({'url': _live_link('live'), 'source': _channel_source()})
+
+
+def _channel_source():
+    box = replies.first_box()
+    return state.backend.sources(box).get(request.args['channel_id']) if box else None
+
+
+def _open_live(url: str):
+    """Phoenix may disconnect while a previous viewer's tuner is being released. Retry once before sending data."""
+    try:
+        return box_reader.open_at(url, 0)[0]
+    except requests.ConnectionError:
+        time.sleep(1)
+        return box_reader.open_at(url, 0)[0]
+
+
+def _live_error():
+    box = replies.first_box()
+    channel = request.args.get('channel_id')
+    source = state.backend.sources(box).get(channel) if box else None
+    if source == 'Aerial':
+        box.is_alive()  # Refresh Phoenix's shared tuner slots after the failed tune.
+        tuners = box.tuners or {}
+        if tuners.get('total') and tuners.get('in_use') == tuners['total']:
+            response = replies.error_response(
+                'All shared aerial tuners appear busy. Try IPTV or wait for a tuner to become free.', 503)
+            response.headers['Retry-After'] = '5'
+            return response
+        return replies.error_response('The aerial channel did not start. Check reception and tuner availability.', 502)
+    if source == 'IPTV':
+        return replies.error_response('The IPTV channel did not start. Check its source and try again.', 502)
+    return replies.error_response('The channel did not start. Check its source and tuner availability.', 502)
 
 
 def _live_source(url: str):
-    """The first PROBE_SIZE bytes of a channel, and all of it from the start (one tuner for both)"""
-    response, _ = box_reader.open_at(url, 0)
+    """Probe a short sample first. Keep reading the same connection if we still need video or audio details."""
+    response = _open_live(url)
     chunks = box_reader.raw_chunks(response)
     start = bytearray()
-    for chunk in chunks:
-        start += chunk
-        if len(start) >= config.PROBE_SIZE:
-            break
+    chosen = None
+    try:
+        for chunk in chunks:
+            previous = len(start)
+            start += chunk
+            if len(start) >= config.PROBE_SIZE:
+                break
+            if previous < 512 * 1024 <= len(start):
+                sample = ffmpeg.probe_streams(url, bytes(start))
+                if sample and sample.get('height') and sample.get('audio') is not None and sample.get('codec'):
+                    chosen = sample
+                    break
+        if start and not chosen:
+            chosen = ffmpeg.probe_streams(url, bytes(start))
+    except BaseException:
+        response.close()
+        raise
 
     def everything():
         try:
@@ -268,7 +313,7 @@ def _live_source(url: str):
             yield from chunks
         finally:
             response.close()
-    return response, bytes(start), everything()
+    return response, chosen, everything()
 
 
 @bp.get("/live")
@@ -283,20 +328,20 @@ def live():
         return replies.error_response(replies.TOO_MANY_STREAMS, 429)
     release = ffmpeg.release_once(state.stream_slots.release)
     try:
-        opened, start, source = _live_source(url)
-        chosen = ffmpeg.probe_streams(url, start) if start else None
+        opened, chosen, source = _live_source(url)
         if not chosen:
             opened.close()
             release()
-            return replies.error_response('The box sent no picture for this channel. Its tuners may all be busy.', 502)
+            return _live_error()
         held = LiveBuffer(config.LIVE_BUFFER_BYTES) if config.LIVE_BUFFER_BYTES else None
-        converted = ffmpeg.run_ffmpeg(ffmpeg.ffmpeg_command(chosen), release, source, held)
+        command = ffmpeg.ffmpeg_command(chosen, live=True, aerial=_channel_source() == 'Aerial')
+        converted = ffmpeg.run_ffmpeg(command, release, source, held)
         response = Response(stream_with_context(converted),
                             mimetype='video/mp4')
     except (requests.RequestException, BoxReadError) as err:
         release()
         config.logger.warning(replies.COULD_NOT_READ, url, err)
-        return replies.error_response(replies.CANNOT_READ_BOX, 502)
+        return _live_error()
     except BaseException:
         release()
         raise
@@ -341,10 +386,10 @@ def live_ts():
     if error:
         return error
     try:
-        opened, _ = box_reader.open_at(url, 0)
+        opened = _open_live(url)
     except (requests.RequestException, BoxReadError) as err:
         config.logger.warning(replies.COULD_NOT_READ, url, err)
-        return replies.error_response(replies.CANNOT_READ_BOX, 502)
+        return _live_error()
     response = Response(stream_with_context(box_reader.raw_chunks(opened)), content_type=config.TS_TYPE)
     response.call_on_close(opened.close)
     response.headers['Accept-Ranges'] = 'none'

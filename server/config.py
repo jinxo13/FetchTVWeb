@@ -56,6 +56,7 @@ STREAM_CHUNK_SIZE = 64 * 1024
 # How much of a recording or channel ffprobe is given when it cannot fetch it itself (it needs a login)
 PROBE_SIZE = 2 * 1024 * 1024
 MAX_ENCODED_HEIGHT = 720  # converted video is scaled down to this many lines
+DECODER_THREADS = 4  # the CPUs the compose file gives the container; more only take memory
 # Seeking starts a new stream before the server notices that the browser dropped the old one, so a new
 # stream waits a little for a slot. Each stream holds a server thread while it plays: leave enough for the rest.
 STREAM_WAIT_SEC = 5

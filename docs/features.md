@@ -77,7 +77,7 @@ browsers cannot decode (Chrome stops with an error, Firefox after a few frames).
 lines so that it converts faster than it plays. Audio becomes AAC. At most 2 streams run at once
 (`MAX_STREAMS`; a seek waits up to 5 seconds for the stream it replaces to finish), and at most 4 more in
 players of your own such as VLC (`MAX_DIRECT_STREAMS`); the compose file
-lets the container use up to 4 CPUs (one HD stream needs about 1.5) and 768 MB for transcoding. Set `FFMPEG` / `FFPROBE` to override
+lets the container use up to 4 CPUs (one HD stream needs about 1.5) and 2 GiB for transcoding. Set `FFMPEG` / `FFPROBE` to override
 the binaries.
 
 - **Interruptions**: if the connection drops, such as while FetchTVWeb restarts, what is already loaded plays on, and the
@@ -93,7 +93,11 @@ the binaries.
   closes the player, which stops playing. On a phone it fills the screen. Safari on an iPhone can
   only show the video itself full screen, with Apple's controls. The browser's picture-in-picture
   is turned off: its window could not seek through the recording.
-- **Live TV**: the box cannot stream live TV, so Watch Live records the current program on the
+- **Phoenix live channels** play directly from Tvheadend without booking a recording. For browser playback,
+  FetchTVWeb sends video in fragments of up to half a second, and spends less time analysing an aerial
+  channel before it starts. Changing channels takes a few seconds. These settings leave recordings and direct
+  transport streams unchanged.
+- **Live TV on a Fetch box** uses a recording. Watch Live records the current program on the
   box's channel (or joins one already recording) and plays that recording as it grows. A recording
   that Watch Live started is stopped and deleted when you close the player; tick "Keep this
   recording" to keep it. A recording that was already running or booked is never touched. The stream ends
@@ -105,8 +109,8 @@ the binaries.
   `LIVE_BUFFER_MB` to change that, 0 to keep nothing, or `TMPDIR` to keep it in another folder). The player then shows how far behind you are, with **Go live** and a fast forward
   button: 2, 4 or 8 times the speed (right arrow). Play goes back to normal speed (so does the left arrow). It also returns to normal speed once you have
   caught up. A recording that is still being made has the same fast forward button.
-- **Watch live from the guide**: a programme that is on now has a Watch live button in the guide
-  (and in search results). It books that programme on the box's best id for its channel and plays
+- **Watch live from the guide** opens the channel directly on Phoenix. On a Fetch box, the Watch live
+  button in the guide and search results books that programme on the box's best id for its channel and plays
   the recording as it grows, the same way, without changing the channel on the TV. A booking or
   recording of it that was already there is used as it is and left alone.
 - **Which video is played**: a recording lists many services, but only the recorded service's

@@ -1207,6 +1207,13 @@ test('the player shows that it is loading until the picture starts, and says whe
     await send('error');
     assert.equal(loading(), undefined);
     assert.match(state.player.error, /channel did not start/);
+    state.player.channelSource = 'IPTV';
+    await send('error');
+    assert.match(state.player.error, /IPTV stream/);
+    state.player.channelSource = 'Aerial';
+    await send('error');
+    assert.match(state.player.error, /shared tuners/);
+    state.player.channelSource = '';
     Object.assign(state.player, { open: false, src: '', channel: false, live: false, error: '' });
     await tick();
     view.unmount();

@@ -28,7 +28,7 @@ services:
       resources:
         limits:
           cpus: "4.0"
-          memory: 768M
+          memory: 2G
 
   # Pictures, show details and an enhanced TV guide: it needs a TMDB key, given on the Setup page or in .env.
   # See "Better pictures and show details" in docs/setup.md

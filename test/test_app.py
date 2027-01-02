@@ -1095,6 +1095,30 @@ class StreamCommandTests(unittest.TestCase):
         maps = [command[i + 1] for i, arg in enumerate(command) if arg == "-map"]
         self.assertEqual(maps, ["0:2"])
 
+    def test_the_decoder_and_filters_are_held_to_a_few_threads(self):
+        for chosen in (H264, dict(H264, progressive=False)):
+            command = ffmpeg.ffmpeg_command(chosen)
+            for option in ('-threads', '-filter_threads'):
+                self.assertLess(command.index(option), command.index('-i'))
+                self.assertEqual(command[command.index(option) + 1], '4')
+
+    def test_live_fragments_and_probe_budget_do_not_change_recordings(self):
+        for aerial in (True, False):
+            cmd = ffmpeg.ffmpeg_command(H264, live=True, aerial=aerial)
+            if aerial:
+                self.assertLess(cmd.index('-analyzeduration'), cmd.index('-i'))
+                self.assertEqual(cmd[cmd.index('-analyzeduration') + 1], '1000000')
+            else:
+                self.assertNotIn('-analyzeduration', cmd)
+            self.assertNotIn('-probesize', cmd)
+            self.assertEqual(cmd[cmd.index('-frag_duration') + 1], '500000')
+            self.assertNotIn('-tune', cmd)
+            self.assertIn('copy', cmd)
+        interlaced = dict(H264, progressive=False)
+        self.assertIn('zerolatency', ffmpeg.ffmpeg_command(interlaced, live=True))
+        for option in ('-tune', '-analyzeduration', '-frag_duration'):
+            self.assertNotIn(option, ffmpeg.ffmpeg_command(interlaced))
+
     def test_output_is_browser_playable_fragmented_mp4_on_stdout(self):
         command = ffmpeg.ffmpeg_command(H264)
         self.assertEqual(command[command.index("-c:a") + 1], "aac")
@@ -2125,6 +2149,19 @@ class SettingsTests(unittest.TestCase):
                 patch.dict(app.app.config, PROPAGATE_EXCEPTIONS=False):
             self.assertEqual(self.http.get("/recordings").status_code, 500, "any other mistake is still one")
 
+    def test_live_probe_reuses_input_and_falls_back_for_incomplete_video(self):
+        chunks = [b'a' * 524288, b'b' * 1572864, b'c']
+        ready = {'height': 1080, 'audio': 1, 'codec': 'h264'}
+        for samples in ([ready], [None, ready], [dict(ready, height=0), ready], [dict(ready, audio=None), ready]):
+            with patch.object(playing, '_open_live') as opened, patch.object(box_reader, 'raw_chunks', return_value=iter(chunks)), \
+                    patch.object(ffmpeg, 'probe_streams', side_effect=samples) as probe:
+                response, chosen, source = playing._live_source('channel')
+                self.assertEqual(chosen, ready)
+                self.assertEqual(probe.call_count, len(samples))
+                self.assertEqual(b''.join(source), b''.join(chunks))
+                opened.assert_called_once()
+                response.close.assert_called_once()
+
     def test_watching_a_phoenix_box(self):
         library(self.fake)
         data = clocked_stream(4)
@@ -2184,6 +2221,17 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(self.http.get("/live_ts?channel_id=1").status_code, 422)
         with patch.object(box_reader, "open_at", side_effect=box_reader.BoxReadError("busy")):
             self.assertEqual(visitor.get(path).status_code, 502)
+        box = state.backend.get_box('phoenix')
+        with patch.object(box, 'tuners', {'total': 3, 'in_use': 3}), patch.object(box, 'sources', {str(news): 'Aerial'}), \
+                patch.object(box_reader, 'open_at', side_effect=requests.ConnectionError()), patch.object(playing.time, 'sleep') as sleep:
+            busy = visitor.get(path)
+            self.assertEqual(busy.status_code, 503)
+            self.assertEqual(busy.headers['Retry-After'], '5')
+            sleep.assert_called_once_with(1)
+            box.sources[str(news)] = 'IPTV'
+            failed = visitor.get(path)
+            self.assertEqual(failed.status_code, 502)
+            self.assertIn('IPTV', failed.json['error'])
         with patch.object(state, "direct_slots", threading.BoundedSemaphore(1)) as slots, \
                 patch.object(config, "STREAM_WAIT_SEC", 0.01):
             slots.acquire()

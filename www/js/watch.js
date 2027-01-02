@@ -211,6 +211,7 @@ function showPlayer(title, src, options = {}) {
     state.player.live = !!options.live;
     state.player.channel = !!options.channel;  // a channel as broadcast, not a recording
     state.player.channelId = '';
+    state.player.channelSource = '';
     state.player.cleanup = null;
     state.player.keep = false;
     state.player.seek = null;
@@ -642,6 +643,7 @@ async function watchChannel(channelId, title, deps = {}) {
         state.player.error = error;
         return false;
     }
+    state.player.channelSource = info.source || '';
     state.player.src = info.url;
     return true;
 }

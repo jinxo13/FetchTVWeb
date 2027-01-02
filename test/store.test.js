@@ -44,7 +44,7 @@ test('recording and series lookups', () => {
 });
 
 test('the player starts closed', () => {
-    assert.deepEqual(store.state.player, { external: false, playlist: '', link: '', open: false, title: '', src: '', status: '', error: '', live: false, channel: false, channelId: '', cleanup: null, keep: false, seek: null, recording: null, watched: null, resume: null });
+    assert.deepEqual(store.state.player, { external: false, playlist: '', link: '', open: false, title: '', src: '', status: '', error: '', live: false, channel: false, channelId: '', channelSource: '', cleanup: null, keep: false, seek: null, recording: null, watched: null, resume: null });
 });
 
 test('a box that has gone quiet is not counted as just heard from', () => {

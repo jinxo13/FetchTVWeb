@@ -221,7 +221,14 @@ const playerElement = defineComponent({
                 // nothing is being recorded that could turn up later
                 this.waiting = false
                 this.state.player.status = ''
-                this.state.player.error = 'The channel did not start. Its source may be down, or all the tuners are busy.'
+                const source = this.state.player.channelSource
+                if (source === 'IPTV') {
+                    this.state.player.error = 'The IPTV stream is unavailable. Try again or switch to an aerial channel.'
+                } else if (source === 'Aerial') {
+                    this.state.player.error = 'The aerial channel is unavailable. Check the shared tuners and reception, or try IPTV.'
+                } else {
+                    this.state.player.error = 'The channel did not start. Check its source and tuner availability.'
+                }
                 return
             }
             const seek = this.state.player.seek
